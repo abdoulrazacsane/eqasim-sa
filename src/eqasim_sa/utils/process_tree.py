@@ -1,6 +1,10 @@
 """Supervise a launched process together with every descendant it starts.
 
 POSIX places the child in a new session and signals its whole process group.
+The group is empty once signalling it fails with ``ESRCH``.  macOS refuses
+(``EPERM``) to signal a group whose only members are zombies, such as a
+child that has exited but is not yet reaped; such a group is waited for, as
+it empties once they are reaped.
 Windows places the child in a Job Object before it executes a single
 instruction: the child is created suspended, assigned to the job, then
 resumed, so no descendant can start outside the job.  Closing the job handle
@@ -40,9 +44,9 @@ __all__ = ("CREATE_NEW_PROCESS_GROUP", "CREATE_SUSPENDED", "ProcessTree")
 CREATE_SUSPENDED = 0x00000004
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 POLL_SECONDS = 0.02
-# Time a terminated Windows job gets for every process to exit; a process
-# still running after it leaves the tree in an unknown state.
-WINDOWS_EXIT_SECONDS = 60.0
+# Time a terminated tree gets for every process to exit (after SIGKILL on
+# POSIX); a process still there after it leaves the tree in an unknown state.
+EXIT_SECONDS = 60.0
 
 
 class ProcessTree:
@@ -89,6 +93,14 @@ class ProcessTree:
                         return
                     time.sleep(POLL_SECONDS)
                 self._signal_group(signal.SIGKILL)
+                deadline = time.monotonic() + EXIT_SECONDS
+                while not self.is_empty():
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(
+                            "process tree state is unknown: its process group "
+                            f"still had members {EXIT_SECONDS:g} s after SIGKILL"
+                        )
+                    time.sleep(POLL_SECONDS)
             else:
                 self._terminate_job()
             while not self.is_empty():
@@ -106,6 +118,10 @@ class ProcessTree:
                     os.killpg(self._process.pid, 0)
                 except ProcessLookupError:
                     self._empty = True
+                except PermissionError:
+                    # macOS: every member left is a zombie (an exited child
+                    # not yet reaped, here or by launchd), so not empty yet.
+                    pass
             else:
                 if self._job is None:
                     raise RuntimeError(
@@ -139,6 +155,10 @@ class ProcessTree:
             os.killpg(self._process.pid, signum)
         except ProcessLookupError:
             self._empty = True
+        except PermissionError:
+            # No member could be signalled: on macOS, all are zombies.
+            # is_empty() goes on waiting for the group to empty.
+            pass
 
     def _terminate_job(self) -> None:
         """Terminate the job and wait until each of its processes has exited.
@@ -151,7 +171,7 @@ class ProcessTree:
         """
         api, job = self._api, self._job
         assert api is not None and job is not None
-        deadline = time.monotonic() + WINDOWS_EXIT_SECONDS
+        deadline = time.monotonic() + EXIT_SECONDS
         while True:
             self._open_members()
             api.terminate(job)
@@ -164,7 +184,7 @@ class ProcessTree:
             ):
                 raise RuntimeError(
                     "process tree state is unknown: its processes were still "
-                    f"running {WINDOWS_EXIT_SECONDS:g} s after the job was "
+                    f"running {EXIT_SECONDS:g} s after the job was "
                     "terminated"
                 )
             if not api.process_ids(job):

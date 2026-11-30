@@ -1,7 +1,9 @@
 """Supervision of a launched process and every descendant it starts."""
 
 import ctypes
+import errno
 import importlib
+import os
 import subprocess
 import sys
 import time
@@ -137,6 +139,48 @@ def test_tree_cannot_be_started_twice() -> None:
             tree.start([sys.executable, "-c", "pass"])
     finally:
         tree.close()
+
+
+@pytest.mark.posix_only
+def test_exited_but_unreaped_child_is_waited_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # macOS refuses (EPERM, not ESRCH) to signal a group whose only member is
+    # a zombie: the tree must report it as not empty yet, not raise.
+    tree = ProcessTree()
+    process = tree.start([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL)
+    try:
+        # Wait for the exit without reaping, so the child stays a zombie.
+        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+        with monkeypatch.context() as patch:
+            patch.setattr(process, "poll", lambda: None)
+            assert not tree.is_empty()
+        assert tree.is_empty()
+    finally:
+        tree.close()
+
+
+@pytest.mark.posix_only
+def test_group_that_cannot_be_signalled_leaves_the_state_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(pid: int, signum: int) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    tree = ProcessTree()
+    tree.start(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.DEVNULL,
+    )
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(process_tree, "EXIT_SECONDS", 0.2)
+            patch.setattr(process_tree.os, "killpg", refuse)
+            with pytest.raises(RuntimeError, match="state is unknown"):
+                tree.terminate(grace_seconds=0.0)
+    finally:
+        tree.close()
+    assert tree.is_empty()
 
 
 @pytest.mark.posix_only

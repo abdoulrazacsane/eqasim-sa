@@ -189,6 +189,12 @@ no compatibility layer for the old options.
   One narrow case remains: a process started between the listing and the
   termination that has already left the job when it is listed again is only
   known to have left the job.
+- Interrupting a run on macOS no longer fails with `[Errno 1] Operation not
+  permitted` instead of stopping as interrupted. macOS refuses to signal a
+  process group whose only members are zombies (an eqasim process that has
+  exited but is not yet reaped), and eqasim-sa took that refusal for an error.
+  It now waits for such a group to empty; a group still there 60 s after
+  `SIGKILL` stops the run with `process tree state is unknown`.
 
 ## 0.4.4 - 2026-11-25
 
