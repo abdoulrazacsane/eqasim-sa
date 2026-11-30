@@ -173,6 +173,11 @@ no compatibility layer for the old options.
   invalid when the campaign was read on Windows. A POSIX root path or a fully
   qualified Windows path (`C:\...` or `\\server\share\...`) is now accepted on
   every system; a bare name, `C:python` or `\python` is still refused.
+- `eqasim-sa fake-run` finds its pipeline on Windows when the virtual
+  environment's `Scripts` folder is not on `PATH`. It looked next to Python for
+  `eqasim-sa-fake-pipeline` without the `.exe` suffix that Windows console
+  scripts carry, so running `.venv\Scripts\eqasim-sa.exe fake-run` directly
+  failed with `installed eqasim-sa-fake-pipeline not found`.
 
 ## 0.4.4 - 2026-11-25
 

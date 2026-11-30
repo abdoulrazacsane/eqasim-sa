@@ -3,6 +3,7 @@ import importlib.metadata
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from importlib.resources import files
@@ -641,11 +642,21 @@ def test_installed_cli_completes_then_skips(tmp_path: Path) -> None:
 
 
 def test_fake_simulator_prefers_script_next_to_python(tmp_path: Path) -> None:
-    injected = tmp_path / "eqasim-sa-fake-pipeline"
-    injected.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
-    injected.chmod(0o755)
+    # A decoy that fails when run, placed first on PATH: the run only succeeds
+    # if the pipeline installed next to Python wins. Windows finds commands on
+    # PATH through PATHEXT, so its decoy needs a ``.cmd`` extension.
+    if sys.platform == "win32":
+        injected = tmp_path / "eqasim-sa-fake-pipeline.cmd"
+        injected.write_bytes(b"@exit /b 99\r\n")
+    else:
+        injected = tmp_path / "eqasim-sa-fake-pipeline"
+        injected.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+        injected.chmod(0o755)
     environment = os.environ.copy()
-    environment["PATH"] = f"{tmp_path}:{environment['PATH']}"
+    environment["PATH"] = os.pathsep.join([str(tmp_path), environment["PATH"]])
+    found = shutil.which("eqasim-sa-fake-pipeline", path=environment["PATH"])
+    assert found is not None
+    assert os.path.normcase(found) == os.path.normcase(str(injected))
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"run": [], "config": {}}), encoding="utf-8")
     command = [
@@ -671,6 +682,34 @@ def test_fake_simulator_prefers_script_next_to_python(tmp_path: Path) -> None:
     )
     assert result.returncode == 0
     assert json.loads(result.stdout)["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("is_windows", "name"),
+    [(False, "eqasim-sa-fake-pipeline"), (True, "eqasim-sa-fake-pipeline.exe")],
+)
+def test_fake_simulator_finds_sibling_by_console_script_name(
+    tmp_path: Path, monkeypatch, is_windows: bool, name: str
+) -> None:
+    from eqasim_sa.adapters.fake import simulator as fake_simulator
+    from eqasim_sa.utils import platform
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / name).write_bytes(b"")
+    launched: list[list[str]] = []
+
+    def record(argv, **_kwargs):
+        launched.append(argv)
+        raise RuntimeError("stop after launch")
+
+    monkeypatch.setattr(platform, "IS_WINDOWS", is_windows)
+    monkeypatch.setattr(sys, "executable", str(scripts / "python"))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(fake_simulator.subprocess, "run", record)
+    with pytest.raises(RuntimeError, match="stop after launch"):
+        FakeSimulator().simulate({}, 1, tmp_path / "work")
+    assert launched[0][0] == str(scripts / name)
 
 
 def test_cli_reports_non_object_config_as_structured_failure(tmp_path: Path) -> None:
