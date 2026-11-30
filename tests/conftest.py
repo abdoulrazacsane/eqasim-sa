@@ -56,6 +56,41 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+class WindowsProcessWatch:
+    """A handle on a Windows process, held so its fate can be observed.
+
+    Tells apart the two ways a process can outlive the job meant to kill it:
+    it was never in the job, or it was killed but had not finished exiting.
+    """
+
+    def __init__(self, pid: int) -> None:
+        self._kernel32 = kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+        kernel32.IsProcessInJob.restype = ctypes.c_int
+        kernel32.IsProcessInJob.argtypes = (
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)
+        )
+        kernel32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+        synchronize, query_limited = 0x00100000, 0x00001000
+        self._handle = kernel32.OpenProcess(synchronize | query_limited, False, pid)
+        if not self._handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def in_job(self, job: int) -> bool:
+        member = ctypes.c_int(0)
+        if not self._kernel32.IsProcessInJob(self._handle, job, ctypes.byref(member)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return bool(member.value)
+
+    def exits_within(self, seconds: float) -> bool:
+        return self._kernel32.WaitForSingleObject(self._handle, int(seconds * 1000)) == 0
+
+    def close(self) -> None:
+        self._kernel32.CloseHandle(self._handle)
+
+
 @pytest.fixture
 def synthetic_indicator(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make ``tv_distance`` return the first synthetic cell of its artifact.

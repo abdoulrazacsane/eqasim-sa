@@ -178,6 +178,17 @@ no compatibility layer for the old options.
   `eqasim-sa-fake-pipeline` without the `.exe` suffix that Windows console
   scripts carry, so running `.venv\Scripts\eqasim-sa.exe fake-run` directly
   failed with `installed eqasim-sa-fake-pipeline not found`.
+- Interrupting a run on Windows now waits until the descendants of the
+  simulation have really exited. A Windows job counts a process as gone as soon
+  as it leaves the job, before it has finished exiting and released its files,
+  so eqasim-sa could go on to clean the scratch while a killed process still
+  held files in it. eqasim-sa now holds a handle on each process of the job
+  before terminating it, and on each process still listed right after (one
+  started just before the termination), and waits for each of them; a process
+  still running 60 s later stops the run with `process tree state is unknown`.
+  One narrow case remains: a process started between the listing and the
+  termination that has already left the job when it is listed again is only
+  known to have left the job.
 
 ## 0.4.4 - 2026-11-25
 

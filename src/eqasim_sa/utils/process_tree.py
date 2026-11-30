@@ -6,6 +6,18 @@ instruction: the child is created suspended, assigned to the job, then
 resumed, so no descendant can start outside the job.  Closing the job handle
 kills whatever is left (``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``).
 
+A Windows job counts a process as gone as soon as the process leaves it, which
+happens before the process has released its handles and files and before its
+process object is signalled.  ``TerminateJobObject`` only starts the
+termination.  So a Windows termination opens a handle on every process of the
+job, terminates the job, opens a handle on every process still listed (those
+started just before the termination, which it is killing), then waits on all
+those handles; processes that appear meanwhile are terminated by the next
+round.  Two cases are only known to have left the job, not to have exited: a
+descendant that exits on its own before the termination, and one started
+between the first listing and ``TerminateJobObject`` that has already left the
+job when the job is listed again right after it.
+
 The platform is read from ``eqasim_sa.utils.platform.IS_WINDOWS`` when a tree
 is started.  The Windows API is loaded lazily, so this module imports (but
 never calls ``kernel32``/``ntdll``) on POSIX.
@@ -28,6 +40,9 @@ __all__ = ("CREATE_NEW_PROCESS_GROUP", "CREATE_SUSPENDED", "ProcessTree")
 CREATE_SUSPENDED = 0x00000004
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 POLL_SECONDS = 0.02
+# Time a terminated Windows job gets for every process to exit; a process
+# still running after it leaves the tree in an unknown state.
+WINDOWS_EXIT_SECONDS = 60.0
 
 
 class ProcessTree:
@@ -38,6 +53,8 @@ class ProcessTree:
         self._process: subprocess.Popen | None = None
         self._job: int | None = None
         self._api: _WindowsApi | None = None
+        # Windows: SYNCHRONIZE handles on the job's processes, by PID.
+        self._members: dict[int, int] = {}
         self._empty = False
         self._closed = False
 
@@ -57,8 +74,9 @@ class ProcessTree:
         """Stop every process of the tree; return only once the tree is empty.
 
         POSIX sends ``SIGTERM`` to the group, waits up to ``grace_seconds``,
-        then sends ``SIGKILL``.  Windows terminates the whole job at once: a
-        console interrupt cannot ask a JVM to stop cleanly.
+        then sends ``SIGKILL``.  Windows terminates the whole job at once (a
+        console interrupt cannot ask a JVM to stop cleanly), then waits until
+        each of its processes has exited, not merely left the job.
         """
         with self._lock:
             if self.is_empty():
@@ -72,8 +90,7 @@ class ProcessTree:
                     time.sleep(POLL_SECONDS)
                 self._signal_group(signal.SIGKILL)
             else:
-                assert self._job is not None
-                self._api.terminate(self._job)
+                self._terminate_job()
             while not self.is_empty():
                 time.sleep(POLL_SECONDS)
 
@@ -95,7 +112,14 @@ class ProcessTree:
                         "process tree state is unknown: its job handle was "
                         "released after a failed termination"
                     )
-                self._empty = self._api.active_processes(self._job) == 0
+                # Leaving the job precedes exiting: the processes opened by
+                # a termination must also be signalled.
+                left_job = self._api.active_processes(self._job) == 0
+                self._empty = left_job and self._api.wait(
+                    tuple(self._members.values()), 0.0
+                )
+                if self._empty:
+                    self._release_members()
             return self._empty
 
     def close(self) -> None:
@@ -115,6 +139,39 @@ class ProcessTree:
             os.killpg(self._process.pid, signum)
         except ProcessLookupError:
             self._empty = True
+
+    def _terminate_job(self) -> None:
+        """Terminate the job and wait until each of its processes has exited.
+
+        Handles are opened before ``TerminateJobObject``: once a process has
+        left the job its PID is no longer listed, although it may still be
+        exiting.  The job is listed again right after the termination, so a
+        process started just before it, which it is killing, is waited for
+        too.  A process started after a round is terminated by the next.
+        """
+        api, job = self._api, self._job
+        assert api is not None and job is not None
+        deadline = time.monotonic() + WINDOWS_EXIT_SECONDS
+        while True:
+            self._open_members()
+            api.terminate(job)
+            # A process being terminated can still be opened until it has
+            # left the job.
+            self._open_members()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not api.wait(
+                tuple(self._members.values()), remaining
+            ):
+                raise RuntimeError(
+                    "process tree state is unknown: its processes were still "
+                    f"running {WINDOWS_EXIT_SECONDS:g} s after the job was "
+                    "terminated"
+                )
+            if not api.process_ids(job):
+                self._empty = True
+                self._release_members()
+                return
+            time.sleep(POLL_SECONDS)
 
     def _start_windows(
         self, command: Sequence[str], popen_options: dict
@@ -158,10 +215,29 @@ class ProcessTree:
             raise
         return process
 
+    def _open_members(self) -> None:
+        """Hold a SYNCHRONIZE handle on each process the job lists now."""
+        api, job = self._api, self._job
+        assert api is not None and job is not None
+        for pid in api.process_ids(job):
+            if pid not in self._members:
+                handle = api.open_member(job, pid)
+                if handle is not None:
+                    self._members[pid] = handle
+
+    def _release_members(self) -> None:
+        assert self._api is not None
+        while self._members:
+            _, handle = self._members.popitem()
+            self._api.close(handle)
+
     def _release_job(self) -> None:
         if self._api is not None and self._job is not None:
-            job, self._job = self._job, None
-            self._api.close(job)
+            try:
+                self._release_members()
+            finally:
+                job, self._job = self._job, None
+                self._api.close(job)
 
 
 _WINDOWS_API: _WindowsApi | None = None
@@ -175,9 +251,18 @@ def _windows_api() -> _WindowsApi:
 
 
 _JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
+_JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 _TERMINATED_EXIT_CODE = 1
+_SYNCHRONIZE = 0x00100000
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
+_ERROR_ACCESS_DENIED = 5
+_ERROR_INVALID_PARAMETER = 87
+_ERROR_MORE_DATA = 234
+_MAXIMUM_WAIT_OBJECTS = 64
+_WAIT_TIMEOUT = 0x00000102
+_WAIT_FAILED = 0xFFFFFFFF
 
 
 class _IoCounters(ctypes.Structure):
@@ -229,6 +314,17 @@ class _BasicAccountingInformation(ctypes.Structure):
     ]
 
 
+def _process_id_list(capacity: int) -> ctypes.Structure:
+    class _BasicProcessIdList(ctypes.Structure):
+        _fields_ = [
+            ("NumberOfAssignedProcesses", ctypes.c_uint32),
+            ("NumberOfProcessIdsInList", ctypes.c_uint32),
+            ("ProcessIdList", ctypes.c_size_t * capacity),
+        ]
+
+    return _BasicProcessIdList()
+
+
 class _WindowsApi:
     """Thin ``ctypes`` binding of the Job Object calls (Windows only)."""
 
@@ -257,6 +353,15 @@ class _WindowsApi:
         self._terminate = kernel32.TerminateJobObject
         self._terminate.argtypes = (handle, ctypes.c_uint)
         self._terminate.restype = boolean
+        self._open = kernel32.OpenProcess
+        self._open.argtypes = (dword, boolean, dword)
+        self._open.restype = handle
+        self._in_job = kernel32.IsProcessInJob
+        self._in_job.argtypes = (handle, handle, ctypes.POINTER(boolean))
+        self._in_job.restype = boolean
+        self._wait = kernel32.WaitForMultipleObjects
+        self._wait.argtypes = (dword, ctypes.POINTER(handle), boolean, dword)
+        self._wait.restype = dword
         self._close = kernel32.CloseHandle
         self._close.argtypes = (handle,)
         self._close.restype = boolean
@@ -312,5 +417,66 @@ class _WindowsApi:
         )
         return int(information.ActiveProcesses)
 
-    def close(self, job: int) -> None:
-        self._check(self._close(job))
+    def process_ids(self, job: int) -> list[int]:
+        """PIDs of the processes in the job and in its nested jobs."""
+        capacity = 64
+        while True:
+            information = _process_id_list(capacity)
+            if self._query(
+                job,
+                _JOB_OBJECT_BASIC_PROCESS_ID_LIST,
+                ctypes.byref(information),
+                ctypes.sizeof(information),
+                None,
+            ):
+                count = int(information.NumberOfProcessIdsInList)
+                return [int(pid) for pid in information.ProcessIdList[:count]]
+            error = ctypes.get_last_error()
+            if error != _ERROR_MORE_DATA:
+                raise ctypes.WinError(error)  # type: ignore[attr-defined]
+            capacity = max(
+                2 * capacity, int(information.NumberOfAssignedProcesses) + 16
+            )
+
+    def open_member(self, job: int, pid: int) -> int | None:
+        """A SYNCHRONIZE handle on ``pid`` if it is still a member of the job.
+
+        ``None`` when the process has already gone, when the PID now names a
+        process outside the job, or when it cannot be opened; the caller
+        then relies on the job's own list.
+        """
+        process = self._open(
+            _SYNCHRONIZE | _PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+        )
+        if not process:
+            error = ctypes.get_last_error()
+            if error in (_ERROR_INVALID_PARAMETER, _ERROR_ACCESS_DENIED):
+                return None
+            raise ctypes.WinError(error)  # type: ignore[attr-defined]
+        try:
+            member = ctypes.c_int(0)
+            self._check(self._in_job(process, job, ctypes.byref(member)))
+        except BaseException:
+            self._close(process)
+            raise
+        if not member.value:
+            self._close(process)
+            return None
+        return int(process)
+
+    def wait(self, handles: Sequence[int], timeout: float) -> bool:
+        """True once every handle is signalled, False after ``timeout`` s."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        for start in range(0, len(handles), _MAXIMUM_WAIT_OBJECTS):
+            chunk = handles[start : start + _MAXIMUM_WAIT_OBJECTS]
+            array = (ctypes.c_void_p * len(chunk))(*chunk)
+            milliseconds = int(max(0.0, deadline - time.monotonic()) * 1000)
+            status = self._wait(len(chunk), array, True, milliseconds)
+            if status == _WAIT_TIMEOUT:
+                return False
+            if status == _WAIT_FAILED:
+                raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined]
+        return True
+
+    def close(self, handle: int) -> None:
+        self._check(self._close(handle))
