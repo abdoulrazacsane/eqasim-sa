@@ -1190,7 +1190,7 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
     current = design(campaign)
     barrier = threading.Barrier(2)
     real_publish = plan_module.write_parquet_exclusive
-    real_fsync = durable_publication.os.fsync
+    real_fsync_directory = durable_publication.fsync_directory
     failed = False
     failure_lock = threading.Lock()
     local = threading.local()
@@ -1203,17 +1203,18 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
             barrier.wait(5)
         return real_publish(table, path, **options)
 
-    def fail_first_commit(descriptor: int) -> None:
+    # Injected at fsync_directory, not os.fsync: on Windows the directory
+    # flush is a no-op that never reaches os.fsync, but the exclusive commit
+    # still calls it on the campaign directory on every OS.
+    def fail_first_commit(path: Path) -> None:
         nonlocal failed
-        info = os.fstat(descriptor)
-        visible = campaign.stat(follow_symlinks=False)
-        if (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino):
+        if Path(os.path.abspath(path)) == campaign:
             with failure_lock:
                 if not failed:
                     failed = True
                     threading.Event().wait(0.05)
                     raise OSError("injected commit failure")
-        real_fsync(descriptor)
+        real_fsync_directory(path)
 
     def publish() -> None:
         try:
@@ -1222,7 +1223,7 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
             errors.append(error)
 
     monkeypatch.setattr(plan_module, "write_parquet_exclusive", synchronized_publish)
-    monkeypatch.setattr(durable_publication.os, "fsync", fail_first_commit)
+    monkeypatch.setattr(durable_publication, "fsync_directory", fail_first_commit)
     threads = [threading.Thread(target=publish) for _ in range(2)]
     for thread in threads:
         thread.start()

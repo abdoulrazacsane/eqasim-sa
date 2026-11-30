@@ -1,6 +1,8 @@
 import ctypes
 import os
 import sys
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -54,6 +56,41 @@ def pid_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def fail_directory_fsync(
+    monkeypatch: pytest.MonkeyPatch,
+    error: BaseException,
+    when: Callable[[Path], bool] = lambda path: True,
+) -> Callable[[], bool]:
+    """Make one directory flush of a durable publication raise ``error``.
+
+    The first ``fsync_directory`` call for which ``when(path)`` holds (with
+    ``path`` made absolute) raises; every other call, rollback flushes
+    included, runs normally.  Injected at
+    ``filesystem.fsync_directory`` rather than ``os.fsync``: on Windows the
+    directory flush is a documented no-op that never reaches ``os.fsync``,
+    while the publication code still calls it at the same commit points on
+    every OS.  Returns a probe telling whether the failure fired.
+    """
+
+    import eqasim_sa.utils.filesystem as filesystem
+
+    real = filesystem.fsync_directory
+    guard = threading.Lock()
+    fired = False
+
+    def flush(path: Path) -> None:
+        nonlocal fired
+        with guard:
+            fire = not fired and when(Path(os.path.abspath(path)))
+            fired = fired or fire
+        if fire:
+            raise error
+        real(path)
+
+    monkeypatch.setattr(filesystem, "fsync_directory", flush)
+    return lambda: fired
 
 
 class WindowsProcessWatch:

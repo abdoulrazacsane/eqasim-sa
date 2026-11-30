@@ -60,7 +60,7 @@ from tests.provenance_helpers import (
     scientific_indicator,
     write_verified_run,
 )
-from tests.conftest import make_symlink
+from tests.conftest import fail_directory_fsync, make_symlink
 from tests.conftest import cli_project
 
 
@@ -2160,29 +2160,15 @@ def test_manifest_post_replace_fsync_failure_restores_previous_pointer(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import eqasim_sa.utils.filesystem as durable_module
-
     root, _ = _campaign(tmp_path)
     _analyze(root, (_age_indicator(),))
     pointer = root / "analysis-generation.json"
     before = pointer.read_bytes()
-    real_fsync = durable_module.os.fsync
-    failed = False
-
-    def fail_new_pointer(descriptor: int) -> None:
-        nonlocal failed
-        info = os.fstat(descriptor)
-        visible = root.stat(follow_symlinks=False)
-        if (
-            (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino)
-            and pointer.read_bytes() != before
-            and not failed
-        ):
-            failed = True
-            raise OSError("injected post-replace fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(durable_module.os, "fsync", fail_new_pointer)
+    failed = fail_directory_fsync(
+        monkeypatch,
+        OSError("injected post-replace fsync failure"),
+        when=lambda path: path == root and pointer.read_bytes() != before,
+    )
 
     with pytest.raises(OSError, match="post-replace"):
         _analyze(
@@ -2190,7 +2176,7 @@ def test_manifest_post_replace_fsync_failure_restores_previous_pointer(
             (_age_indicator("alternate"),),
         )
 
-    assert failed
+    assert failed()
     assert pointer.read_bytes() == before
 
 
@@ -2198,32 +2184,18 @@ def test_manifest_post_replace_fsync_failure_removes_new_pointer_when_none_exist
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import eqasim_sa.utils.filesystem as durable_module
-
     root, _ = _campaign(tmp_path)
     pointer = root / "analysis-generation.json"
-    real_fsync = durable_module.os.fsync
-    failed = False
-
-    def fail_new_pointer(descriptor: int) -> None:
-        nonlocal failed
-        info = os.fstat(descriptor)
-        visible = root.stat(follow_symlinks=False)
-        if (
-            (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino)
-            and pointer.exists()
-            and not failed
-        ):
-            failed = True
-            raise OSError("injected post-replace fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(durable_module.os, "fsync", fail_new_pointer)
+    failed = fail_directory_fsync(
+        monkeypatch,
+        OSError("injected post-replace fsync failure"),
+        when=lambda path: path == root and pointer.exists(),
+    )
 
     with pytest.raises(OSError, match="post-replace"):
         _analyze(root, (_age_indicator(),))
 
-    assert failed and not pointer.exists()
+    assert failed() and not pointer.exists()
 
 
 def test_manifest_failed_rollback_raises_distinct_outcome_unknown_error(
@@ -2236,29 +2208,18 @@ def test_manifest_failed_rollback_raises_distinct_outcome_unknown_error(
     _analyze(root, (_age_indicator(),))
     pointer = root / "analysis-generation.json"
     before = pointer.read_bytes()
-    real_fsync = durable_module.os.fsync
     real_replace = durable_module.os.replace
-    fsync_failed = False
-
-    def fail_new_pointer(descriptor: int) -> None:
-        nonlocal fsync_failed
-        info = os.fstat(descriptor)
-        visible = root.stat(follow_symlinks=False)
-        if (
-            (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino)
-            and pointer.read_bytes() != before
-            and not fsync_failed
-        ):
-            fsync_failed = True
-            raise OSError("injected post-replace fsync failure")
-        real_fsync(descriptor)
 
     def fail_rollback(source, destination, **options):  # type: ignore[no-untyped-def]
         if re.fullmatch(r"\.b[0-9a-f]{8}", Path(source).name):
             raise OSError("injected rollback failure")
         return real_replace(source, destination, **options)
 
-    monkeypatch.setattr(durable_module.os, "fsync", fail_new_pointer)
+    fsync_failed = fail_directory_fsync(
+        monkeypatch,
+        OSError("injected post-replace fsync failure"),
+        when=lambda path: path == root and pointer.read_bytes() != before,
+    )
     monkeypatch.setattr(durable_module.os, "replace", fail_rollback)
 
     with pytest.raises(PublicationOutcomeUnknown):
@@ -2267,7 +2228,7 @@ def test_manifest_failed_rollback_raises_distinct_outcome_unknown_error(
             (_age_indicator("alternate"),),
         )
 
-    assert fsync_failed
+    assert fsync_failed()
     assert tuple((root / "analysis/staging").glob(".b????????"))
 
 

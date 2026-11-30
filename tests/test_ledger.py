@@ -17,7 +17,7 @@ from eqasim_sa.core.ledger import ArtifactManifestEntry, RunRecord, run_path, wr
 from eqasim_sa.ports.simulator import Artifact
 from eqasim_sa.core.run import RunSpec, compute_run_id, pending_run_specs
 from eqasim_sa.ports.simulator import EXECUTION_EVIDENCE_DOMAIN, ExecutionEvidence
-from tests.conftest import make_symlink
+from tests.conftest import fail_directory_fsync, make_symlink
 from tests.provenance_helpers import write_archive, write_verified_run
 
 # Any well-formed manifest: record validation must fail before it is used.
@@ -153,17 +153,7 @@ def test_directory_fsync_failure_rolls_back_new_destination(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     destination = tmp_path / "value.parquet"
-    real_fsync = ledger.os.fsync
-    calls = 0
-
-    def fail_second_fsync(descriptor: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("directory fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(ledger.os, "fsync", fail_second_fsync)
+    fail_directory_fsync(monkeypatch, OSError("directory fsync failure"))
     with pytest.raises(OSError, match="directory fsync failure"):
         durable_publication.write_parquet_atomic(
             pa.table({"value": [2]}), destination
@@ -177,17 +167,7 @@ def test_directory_fsync_failure_restores_existing_destination(
 ) -> None:
     destination = tmp_path / "value.parquet"
     pq.write_table(pa.table({"value": [1]}), destination, compression="zstd")
-    real_fsync = ledger.os.fsync
-    calls = 0
-
-    def fail_second_fsync(descriptor: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("directory fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(ledger.os, "fsync", fail_second_fsync)
+    fail_directory_fsync(monkeypatch, OSError("directory fsync failure"))
     with pytest.raises(OSError, match="directory fsync failure"):
         durable_publication.write_parquet_atomic(
             pa.table({"value": [2]}), destination
@@ -201,17 +181,8 @@ def test_failed_rollback_preserves_backup(
 ) -> None:
     destination = tmp_path / "value.parquet"
     pq.write_table(pa.table({"value": [1]}), destination, compression="zstd")
-    real_fsync = ledger.os.fsync
     real_replace = ledger.os.replace
-    fsync_calls = 0
     replace_calls = 0
-
-    def fail_directory_fsync(descriptor: int) -> None:
-        nonlocal fsync_calls
-        fsync_calls += 1
-        if fsync_calls == 2:
-            raise OSError("directory fsync failure")
-        real_fsync(descriptor)
 
     def fail_rollback(source, target, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         nonlocal replace_calls
@@ -220,7 +191,7 @@ def test_failed_rollback_preserves_backup(
             raise OSError("rollback failure")
         real_replace(source, target, *args, **kwargs)
 
-    monkeypatch.setattr(ledger.os, "fsync", fail_directory_fsync)
+    fail_directory_fsync(monkeypatch, OSError("directory fsync failure"))
     monkeypatch.setattr(ledger.os, "replace", fail_rollback)
     with pytest.raises(
         durable_publication.PublicationOutcomeUnknown, match="rollback"
