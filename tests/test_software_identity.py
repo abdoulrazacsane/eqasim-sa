@@ -123,6 +123,49 @@ def test_execution_evidence_binds_runner_digest() -> None:
     assert ExecutionEvidence.from_bytes(payload) == evidence
 
 
+def _evidence_with_executable(executable: str) -> ExecutionEvidence:
+    return ExecutionEvidence(
+        context_hash="c" * 64,
+        data_tree_sha256="1" * 64,
+        environment_sha256="2" * 64,
+        environment_variables=("PATH",),
+        executable_sha256="3" * 64,
+        invocation=(executable, "-m", "synpp"),
+        model_source_sha256="4" * 64,
+        model_config_sha256="5" * 64,
+        eqasim_sa_sha256="6" * 64,
+    )
+
+
+@pytest.mark.parametrize(
+    "executable",
+    [
+        "/usr/bin/python3",
+        "C:\\Python\\python.exe",
+        "C:/Python/python.exe",
+        "\\\\server\\share\\python.exe",
+    ],
+)
+def test_execution_evidence_absolute_executable_is_valid_on_every_host(
+    executable: str,
+) -> None:
+    # Evidence recorded on Linux/Slurm must stay readable on Windows and the
+    # reverse: since Python 3.13, ntpath.isabs("/usr/bin/python3") is False.
+    evidence = _evidence_with_executable(executable)
+
+    assert ExecutionEvidence.from_bytes(evidence.canonical_bytes()) == evidence
+
+
+@pytest.mark.parametrize(
+    "executable", ["python", "bin/python3", "C:python", "\\python", "C:"]
+)
+def test_execution_evidence_refuses_relative_executable_on_every_host(
+    executable: str,
+) -> None:
+    with pytest.raises(ValueError, match="absolute executable"):
+        _evidence_with_executable(executable)
+
+
 def test_scientific_run_refuses_no_seal_before_design_or_simulation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

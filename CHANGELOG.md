@@ -166,6 +166,13 @@ no compatibility layer for the old options.
 - The data-manifest digest refuses JSON nested deeper than 500 levels on every
   Python version. Python 3.14 parses documents that earlier versions refused
   with a recursion error, so the refusal no longer depends on the interpreter.
+- The execution evidence of a run accepts the executable recorded by the
+  machine that ran it, whatever machine reads it. With Python 3.13 or later on
+  Windows, a POSIX path such as `/usr/bin/python3` is no longer absolute, so
+  the completion markers of a campaign run on Linux or macOS were refused as
+  invalid when the campaign was read on Windows. A POSIX root path or a fully
+  qualified Windows path (`C:\...` or `\\server\share\...`) is now accepted on
+  every system; a bare name, `C:python` or `\python` is still refused.
 
 ## 0.4.4 - 2026-11-25
 

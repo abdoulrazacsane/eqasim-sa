@@ -2,10 +2,9 @@
 
 import hashlib
 import json
-import os
 import re
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Protocol, TypeAlias
 
 JsonScalar: TypeAlias = None | bool | int | float | str
@@ -15,6 +14,20 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 CHILD_ENVIRONMENT_DOMAIN = b"eqasim-sa:child-environment:v1\0"
 EXECUTION_EVIDENCE_DOMAIN = b"eqasim-sa:execution-evidence:v3\0"
 EXECUTION_EVIDENCE_SCHEMA_VERSION = 3
+
+
+def _recorded_absolute(path: str) -> bool:
+    """Whether a recorded executable is absolute on the OS that recorded it.
+
+    Evidence is a portable record read on any host, so the test must not
+    depend on the reader's OS: since Python 3.13, ``ntpath.isabs`` no longer
+    treats ``/usr/bin/python3`` as absolute. A POSIX root path or a fully
+    qualified Windows path (drive and root, or UNC) is accepted everywhere;
+    a bare name, a drive-relative ``C:python`` or a rootless ``\\python`` is
+    refused everywhere.
+    """
+
+    return PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute()
 
 
 @dataclass(frozen=True)
@@ -75,7 +88,7 @@ class ExecutionEvidence:
                 type(item) is str and item and "\0" not in item
                 for item in self.invocation
             )
-            or not os.path.isabs(self.invocation[0])
+            or not _recorded_absolute(self.invocation[0])
         ):
             raise ValueError("execution evidence invocation must use an absolute executable")
         if (
