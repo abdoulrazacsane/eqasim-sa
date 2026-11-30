@@ -1297,7 +1297,7 @@ def _snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
     paths.extend(sorted((root / "runs").glob("*")))
     paths.extend(sorted((root / "archives").glob("*/*")))
     return {
-        str(path.relative_to(root)): (path.read_bytes(), path.stat().st_mtime_ns)
+        path.relative_to(root).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
         for path in paths
     }
 
@@ -2417,8 +2417,10 @@ def test_adapter_preflights_current_plan_and_uses_committed_generation_paths(
     )
     payload = analyze_from_meta_config(tmp_path / "changed-meta.yml")
     assert payload["values"] == 2
-    assert payload["dispersionPath"].endswith("/replication-dispersion.parquet")
-    assert "/analysis/generations/" in payload["dispersionPath"]
+    # The payload reports a native path: compare its components, not separators.
+    dispersion = Path(payload["dispersionPath"])
+    assert dispersion.name == "replication-dispersion.parquet"
+    assert dispersion.parent.parent.parts[-2:] == ("analysis", "generations")
     assert payload["sensitivityMethod"] is None and payload["sensitivityPath"] is None
     assert payload | {} == {
         **payload,

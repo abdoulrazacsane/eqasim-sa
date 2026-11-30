@@ -17,6 +17,7 @@ from eqasim_sa.adapters.project_init import init_from_project
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters.meta_config_defaults import DEFAULT_INVOCATION
 from eqasim_sa.cli import dispatch, parser
+from eqasim_sa.utils import platform
 from tests.conftest import cli_project, make_symlink
 
 
@@ -410,7 +411,9 @@ def test_init_rerun_accepts_figures_written_by_plot(tmp_path: Path) -> None:
     [
         "notes.txt",
         "not-a-generation",
-        "B" * 64,
+        # Uppercase hex is not a generation name. "D" has no lowercase twin in
+        # the fixture, so it cannot collide on case-insensitive file systems.
+        "D" * 64,
         "b" * 64 + "/notes.txt",
         "b" * 64 + "/nested",
         ".staging-short",
@@ -442,14 +445,22 @@ def test_init_rerun_rejects_symlinked_figures(tmp_path: Path) -> None:
         init_from_inputs("project", root, model, data, None, invocation())
 
 
-@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize(
+    "windows",
+    [
+        # The POSIX private-mode refusal can only be exercised on a POSIX host:
+        # forcing IS_WINDOWS=False on Windows would run the filesystem layer with
+        # POSIX uid and ctime semantics that do not exist there. The True case
+        # covers the Windows branch on every host.
+        pytest.param(False, marks=pytest.mark.posix_only),
+        True,
+    ],
+)
 def test_init_rerun_private_mode_check_is_posix_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
 ) -> None:
     # Windows reports 0o666 (or 0o444) for every regular file, so the POSIX
     # "private file" mode test cannot apply there, like the owner check.
-    from eqasim_sa.utils import platform
-
     _, root, model, data = initialize(tmp_path, "project")
     campaign = root / "campaigns/project-grid"
     campaign.mkdir()
@@ -522,7 +533,9 @@ def test_init_technical_inventory_requires_runtime_directory_ownership(
     technical = tmp_path / ".eqasim-sa"
     technical.mkdir()
     uid = technical.stat().st_uid
-    monkeypatch.setattr(project_init_module.os, "getuid", lambda: uid + 1)
+    # The product reads the current user only through platform.current_uid, so
+    # this exercises the ownership refusal on every OS (st_uid is 0 on Windows).
+    monkeypatch.setattr(platform, "current_uid", lambda: uid + 1)
 
     with pytest.raises(FileExistsError, match="foreign content"):
         project_init_module._technical_state_allowed(technical, set(), "grid")

@@ -13,6 +13,7 @@ from eqasim_sa.adapters.eqasim.workspace import (
     workspace_prefix_length,
     WorkerWorkspace,
 )
+from eqasim_sa.utils import platform
 from tests.conftest import make_symlink
 
 
@@ -247,7 +248,10 @@ def test_scratch_inventory_requires_owned_directories(
         current.prepare_cache()
         current.mark_clean()
 
-    monkeypatch.setattr(os, "getuid", lambda: current.root.stat().st_uid + 1)
+    # The product reads the current user only through platform.current_uid, so
+    # this exercises the ownership refusal on every OS (st_uid is 0 on Windows).
+    uid = current.root.stat().st_uid
+    monkeypatch.setattr(platform, "current_uid", lambda: uid + 1)
     with pytest.raises(FileExistsError, match="owned"):
         WorkerWorkspace.validate_scratch(tmp_path)
 

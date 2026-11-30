@@ -470,15 +470,18 @@ def test_application_estimate_rejects_target_plan_mutation(
     plan_reads = 0
 
     def replace_after_validation(path: Path):  # type: ignore[no-untyped-def]
+        # The swap lands after inspect_plan captured the plan's stable identity
+        # and before the parquet is opened: replacing a file that is already
+        # open is refused on Windows, so swapping after the open would make the
+        # test's own mutation fail there instead of exercising the check.
         nonlocal plan_reads
-        result = original(path)
         if isinstance(path, (str, Path)) and Path(path).name == "plan.parquet":
             plan_reads += 1
             if plan_reads == 1:
                 replacement = Path(path).with_suffix(".replacement")
                 replacement.write_bytes(Path(path).read_bytes())
                 replacement.replace(path)
-        return result
+        return original(path)
 
     monkeypatch.setattr(
         "eqasim_sa.core.campaign_snapshot.pq.ParquetFile", replace_after_validation

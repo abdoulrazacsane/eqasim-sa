@@ -53,6 +53,9 @@ def test_refuses_overwrite_and_changes_only_after_explicit_regeneration(tmp_path
     destination = tmp_path / "data.manifest.json"
     generate_data_manifest(data, destination)
     destination.chmod(0o640)
+    # Windows maps chmod to the read-only attribute only (0o640 reads back as
+    # 0o666), so assert the mode observed after chmod is preserved.
+    mode = stat.S_IMODE(destination.stat().st_mode)
     before = destination.read_bytes()
     source.write_text("second")
 
@@ -62,7 +65,7 @@ def test_refuses_overwrite_and_changes_only_after_explicit_regeneration(tmp_path
 
     generate_data_manifest(data, destination, replace=True)
     assert destination.read_bytes() != before
-    assert stat.S_IMODE(destination.stat().st_mode) == 0o640
+    assert stat.S_IMODE(destination.stat().st_mode) == mode
 
 
 def test_rejects_symlinks_special_entries_and_destination_inside_tree(tmp_path: Path) -> None:

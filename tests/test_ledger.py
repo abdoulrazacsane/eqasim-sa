@@ -720,9 +720,15 @@ def test_v2_reader_ignores_os_metadata_written_into_the_archive_while_hashing(
             is_complete(tmp_path, spec)
 
 
+@pytest.mark.posix_only
 def test_v2_reader_rejects_campaign_root_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # POSIX only: Windows refuses to rename a directory while a file beneath
+    # it is open, and the verifier keeps the completion marker under
+    # campaign/runs open for the whole check (core/ledger.py, completion_state),
+    # so the root swap injected here cannot happen on Windows: the OS itself
+    # enforces the property this test checks.
     campaign = tmp_path / "campaign"
     spec = run_spec(rate=1)
     complete_v2(campaign, spec)

@@ -427,12 +427,19 @@ def test_execution_seal_rejects_model_source_and_executable_drift(
     meta, _, _, _ = meta_fixture(executable_root)
     scratch = executable_root / "scratch"
     scratch.mkdir()
-    executable = executable_root / "runner"
-    executable.write_text("#!/bin/sh\nexit 0\n")
+    # Windows resolves executables only through PATHEXT suffixes, as cmd.exe
+    # does, so an extensionless shebang script is not an executable there.
+    if sys.platform == "win32":
+        executable = executable_root / "runner.cmd"
+        script = "@exit /b {}\r\n"
+    else:
+        executable = executable_root / "runner"
+        script = "#!/bin/sh\nexit {}\n"
+    executable.write_text(script.format(0), newline="")
     executable.chmod(0o700)
     add_execution(meta, scratch, workers=1, invocation=[str(executable)])
     seal = create_execution_seal(load_meta_config(meta))
-    executable.write_text("#!/bin/sh\nexit 1\n")
+    executable.write_text(script.format(1), newline="")
     executable.chmod(0o700)
     with pytest.raises(RuntimeError, match="executable changed"):
         seal.guard()
