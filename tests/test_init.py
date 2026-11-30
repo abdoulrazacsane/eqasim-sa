@@ -35,7 +35,9 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
     (model / "uv.lock").write_text("version = 1\n")
     data = tmp_path / "data"
     data.mkdir()
-    (data / "input.txt").write_text("first\n")
+    # Byte-exact: the data manifest seals raw bytes, and the expected size and
+    # sha256 in the tests are those of the LF file on every OS.
+    (data / "input.txt").write_bytes(b"first\n")
     return model, data
 
 
