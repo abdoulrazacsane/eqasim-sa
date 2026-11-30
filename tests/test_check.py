@@ -638,7 +638,7 @@ def _deep_scratch(tmp_path: Path) -> Path:
 def test_path_length_fails_on_windows_without_long_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "win32")
     monkeypatch.setattr(platform, "windows_long_paths_enabled", lambda: False)
     payload = _static_payload(tmp_path, monkeypatch, _deep_scratch(tmp_path))
     item = _entry(payload, "path_length")
@@ -650,7 +650,7 @@ def test_path_length_fails_on_windows_without_long_paths(
 def test_path_length_says_no_windows_scratch_fits_the_eqasim_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "win32")
     monkeypatch.setattr(platform, "windows_long_paths_enabled", lambda: False)
     monkeypatch.setattr(check_service, "resolve_root", lambda path, name: Path("C:\\"))
     item = _entry(_static_payload(tmp_path, monkeypatch, tmp_path), "path_length")
@@ -667,7 +667,7 @@ def test_path_length_says_no_windows_scratch_fits_the_eqasim_cache(
 def test_path_length_suggests_a_scratch_only_when_one_fits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "win32")
     monkeypatch.setattr(platform, "windows_long_paths_enabled", lambda: False)
     monkeypatch.setattr(check_service, "EQASIM_RELATIVE_PATH_BUDGET", 200)
     payload = _static_payload(tmp_path, monkeypatch, _deep_scratch(tmp_path))
@@ -702,7 +702,7 @@ def test_path_length_estimate_covers_the_smoke_layout(
 def test_path_length_passes_on_windows_with_long_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "win32")
     monkeypatch.setattr(platform, "windows_long_paths_enabled", lambda: True)
     payload = _static_payload(tmp_path, monkeypatch, _deep_scratch(tmp_path))
     item = _entry(payload, "path_length")
@@ -714,8 +714,7 @@ def test_path_length_passes_on_windows_with_long_paths(
 def test_path_length_warns_on_posix_above_linux_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", False)
-    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "linux")
     monkeypatch.setattr(
         check_service, "resolve_root", lambda path, name: Path("/" + "d" * 4100)
     )
@@ -729,8 +728,7 @@ def test_path_length_warns_on_posix_above_linux_limit(
 def test_path_length_warns_on_darwin_above_1024(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", False)
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "darwin")
     monkeypatch.setattr(
         check_service, "resolve_root", lambda path, name: Path("/" + "d" * 1000)
     )
@@ -743,8 +741,7 @@ def test_path_length_warns_on_darwin_above_1024(
 def test_path_length_passes_on_posix_within_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", False)
-    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "linux")
     payload = _static_payload(tmp_path, monkeypatch, _deep_scratch(tmp_path))
     item = _entry(payload, "path_length")
     assert item["status"] == "passed"
@@ -755,7 +752,7 @@ def test_path_length_passes_on_posix_within_limit(
 def test_path_length_passes_on_windows_within_260_with_a_note(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "win32")
     monkeypatch.setattr(check_service, "EQASIM_RELATIVE_PATH_BUDGET", 100)
     monkeypatch.setattr(check_service, "resolve_root", lambda path, name: Path("C:\\"))
     item = _entry(_static_payload(tmp_path, monkeypatch, tmp_path), "path_length")
@@ -768,8 +765,7 @@ def test_only_failed_or_warning_items_carry_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A passed or skipped item explains itself in "note", never in "error".
-    monkeypatch.setattr(platform, "IS_WINDOWS", False)
-    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "linux")
     payload = _static_payload(tmp_path, monkeypatch, _deep_scratch(tmp_path))
     assert payload["status"] == "valid"
     for item in payload["checks"]:
@@ -813,7 +809,7 @@ def test_run_rejects_slurm_off_linux_before_importing_backend(
 def test_slurm_backend_rejected_off_linux(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "win32")
     payload = _static_payload(tmp_path, monkeypatch, tmp_path, backend="slurm")
     item = _entry(payload, "backend")
     assert item["status"] == "failed"
@@ -824,7 +820,7 @@ def test_slurm_backend_rejected_off_linux(
 def test_slurm_backend_accepted_on_linux(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(check_service, "_host_platform", lambda: "linux")
     payload = _static_payload(tmp_path, monkeypatch, tmp_path, backend="slurm")
     assert _entry(payload, "backend")["status"] == "passed"
 

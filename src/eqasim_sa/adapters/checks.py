@@ -87,13 +87,19 @@ def _windows_path_length_error(length: int, campaign: str) -> str:
     )
 
 
+def _host_platform() -> str:
+    """Name the host OS the readiness checks reason about ("win32", "darwin", ...)."""
+    return "win32" if platform.IS_WINDOWS else sys.platform
+
+
 def _path_length_item(meta) -> dict:  # type: ignore[no-untyped-def]
     item = {"name": "path_length", "status": "passed", "error": None}
     try:
         length = estimate_max_path_length(meta.execution.scratch, meta.campaign)
     except Exception as error:
         return {"name": "path_length", "status": "failed", "error": _safe_error(error)}
-    if platform.IS_WINDOWS:
+    host = _host_platform()
+    if host == "win32":
         if length <= WINDOWS_PATH_LIMIT:
             item["note"] = (
                 f"estimated path length {length} is within the limit of {WINDOWS_PATH_LIMIT}"
@@ -108,7 +114,7 @@ def _path_length_item(meta) -> dict:  # type: ignore[no-untyped-def]
         item["status"] = "failed"
         item["error"] = _windows_path_length_error(length, meta.campaign)
         return item
-    limit = DARWIN_PATH_LIMIT if sys.platform == "darwin" else POSIX_PATH_LIMIT
+    limit = DARWIN_PATH_LIMIT if host == "darwin" else POSIX_PATH_LIMIT
     if length <= limit:
         item["note"] = f"estimated path length {length} is within the limit of {limit}"
         return item
@@ -121,7 +127,7 @@ def _path_length_item(meta) -> dict:  # type: ignore[no-untyped-def]
 
 
 def _backend_item(meta) -> dict:  # type: ignore[no-untyped-def]
-    if getattr(meta.execution, "backend", "local") == "slurm" and sys.platform != "linux":
+    if getattr(meta.execution, "backend", "local") == "slurm" and _host_platform() != "linux":
         return {
             "name": "backend",
             "status": "failed",
