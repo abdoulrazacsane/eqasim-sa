@@ -204,7 +204,9 @@ the run archives exactly these files. Response: `runId`, `status`, `error`.
 The SLURM tests do not demonstrate operation on a real cluster. The GitHub
 Actions CI workflow `.github/workflows/tests.yml` runs the suite on Ubuntu, macOS, and Windows with Python
 3.13 and 3.14, and no
-Windows or macOS result is claimed until CI has run. Platform test
+Windows or macOS result is claimed until CI has run. The Windows jobs first
+enable long paths (`LongPathsEnabled` in the registry and git
+`core.longpaths`), as a real eqasim run on Windows requires. Platform test
 markers: `posix_only`, `windows_only`, and `linux_only` (slurm backend) are skipped
 automatically elsewhere.
 

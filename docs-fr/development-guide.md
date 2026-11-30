@@ -208,7 +208,9 @@ le run archive exactement ces fichiers. Réponse : `runId`, `status`, `error`.
 Les tests SLURM ne démontrent pas le fonctionnement sur un cluster réel. Le
 flux d'intégration continue GitHub Actions `.github/workflows/tests.yml`
 exécute la suite sous Ubuntu, macOS et Windows avec Python 3.13 et 3.14, et aucun résultat
-Windows ou macOS n'est revendiqué tant que l'intégration continue n'a pas tourné. Marqueurs de
+Windows ou macOS n'est revendiqué tant que l'intégration continue n'a pas tourné. Les tâches
+Windows activent d'abord les chemins longs (`LongPathsEnabled` dans le registre
+et `core.longpaths` de git), comme l'exige un vrai run eqasim sous Windows. Marqueurs de
 plateforme : `posix_only`, `windows_only` et `linux_only` (backend slurm) sont
 ignorés automatiquement ailleurs.
 

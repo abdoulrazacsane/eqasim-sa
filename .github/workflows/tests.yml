@@ -16,6 +16,14 @@ jobs:
     env:
       UV_PYTHON: ${{ matrix.python }}
     steps:
+      # Before checkout so that git, uv and Python all start with long paths
+      # enabled; a real eqasim run on Windows needs them (docs/getting-started.md).
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
+          git config --system core.longpaths true
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv python install ${{ matrix.python }}
