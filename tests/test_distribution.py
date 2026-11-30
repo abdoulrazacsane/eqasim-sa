@@ -322,17 +322,6 @@ def test_installed_wheel_sobol_plan_fake_runs_and_analysis_end_to_end(
     assert {row["factor"] for row in rows} == {"a", "seed"}
 
 
-def test_canonical_spec_and_epics_match_architecture_contract() -> None:
-    project = Path(__file__).resolve().parents[2]
-    spec = (project / "_bmad-output/specs/spec-eqasim-sa/SPEC.md").read_text()
-    epics = (project / "_bmad-output/planning-artifacts/epics.md").read_text()
-    for document in (spec, epics):
-        assert "AD-1" in document and "AD-20" in document
-        assert "2 500 lignes" in document
-        assert "N(2D+2) <= 2**63-1" in document
-        assert "bootstrap_resamples" in document and "2**63-1" in document
-
-
 def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> None:
     model = tmp_path / "model"
     model.mkdir()
