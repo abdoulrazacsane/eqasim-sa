@@ -19,7 +19,7 @@ from eqasim_sa.utils.filesystem import (
     stable_file_bytes,
     write_bytes_atomic,
 )
-from eqasim_sa.utils.names import validate_portable_name
+from eqasim_sa.utils.names import is_os_metadata_file, validate_portable_name
 
 
 CAMPAIGN_MAX = 64
@@ -43,6 +43,13 @@ _CACHE = re.compile(r"^c[0-9a-f]{12}$")
 _IDENTITY = re.compile(r"^c[0-9a-f]{12}\.json$")
 _STATE = re.compile(r"^s[0-9a-f]{12}\.json$")
 _DURABLE_TEMP = re.compile(r"^\.[tb][0-9a-f]{8}$")
+
+
+def _entries(path: Path) -> tuple[Path, ...]:
+    """Entries of a scratch folder, without Finder and Explorer metadata files
+    (``is_os_metadata_file``): the scratch is disposable and never sealed."""
+
+    return tuple(entry for entry in path.iterdir() if not is_os_metadata_file(entry))
 
 
 class WorkerWorkspace:
@@ -335,10 +342,15 @@ class WorkerWorkspace:
             raise FileExistsError(f"{description} must be an owned directory")
 
     @classmethod
-    def validate_scratch(cls, root: Path, campaigns: set[str]) -> None:
-        """Validate all disposable eqasim workspaces accepted by project init."""
+    def validate_scratch(cls, root: Path) -> None:
+        """Validate all disposable eqasim workspaces accepted by project init.
+
+        Any safe campaign name is accepted under ``esa/``: the starters and
+        the user's own configurations share the scratch. What each campaign
+        folder holds is checked.
+        """
         cls._validate_owned_directory(root, "scratch")
-        entries = tuple(root.iterdir())
+        entries = _entries(root)
         if not entries:
             return
         if (
@@ -349,15 +361,16 @@ class WorkerWorkspace:
         ):
             raise FileExistsError("foreign content in init scratch")
         cls._validate_owned_directory(entries[0], "scratch/esa")
-        for campaign in entries[0].iterdir():
+        for campaign in _entries(entries[0]):
             if (
-                campaign.name not in campaigns
+                _CAMPAIGN.fullmatch(campaign.name) is None
+                or len(campaign.name) > CAMPAIGN_MAX
                 or platform.is_link(campaign)
                 or not campaign.is_dir()
             ):
                 raise FileExistsError("foreign content in init scratch")
             cls._validate_owned_directory(campaign, "scratch campaign")
-            for slot in campaign.iterdir():
+            for slot in _entries(campaign):
                 if (
                     platform.is_link(slot)
                     or not slot.is_dir()
@@ -369,7 +382,7 @@ class WorkerWorkspace:
 
     @classmethod
     def _validate_slot_inventory(cls, slot: Path) -> None:
-        for item in slot.iterdir():
+        for item in _entries(slot):
             name = item.name
             attempt = _ATTEMPT.fullmatch(name) is not None
             cache = _CACHE.fullmatch(name) is not None
@@ -398,7 +411,7 @@ class WorkerWorkspace:
                 except ValueError as error:
                     raise FileExistsError("foreign content in init scratch") from error
             else:
-                if not item.is_dir() or {path.name for path in item.iterdir()} - {
+                if not item.is_dir() or {path.name for path in _entries(item)} - {
                     "config.yml", "run.log", "output", "collected"
                 }:
                     raise FileExistsError("foreign content in init scratch")

@@ -10,7 +10,8 @@ fichiers.
 
 Vous n'écrivez que ce qui compte pour votre étude. Tout ce qui n'a qu'une valeur
 raisonnable, ou qu'`init` connaît déjà, a une valeur par défaut. La commande
-`eqasim-sa show-config FICHIER` affiche le fichier complet, toutes valeurs par
+`uv run eqasim-sa show-config NOM`, lancée depuis le dossier eqasim, affiche le
+fichier `configs/NOM.yml` de l'étude complet, toutes valeurs par
 défaut remplies (voir [Valeurs par défaut et `show-config`](#valeurs-par-défaut-et-show-config)).
 
 Il n'existe pas de JSON Schema dans le projet :
@@ -18,8 +19,14 @@ Il n'existe pas de JSON Schema dans le projet :
 la norme exécutable, et `src/eqasim_sa/adapters/meta_config_defaults.py`
 contient toutes les valeurs par défaut.
 
+Les méta-configurations se trouvent dans le dossier `configs/` de l'étude, et
+une commande les nomme sans chemin ni extension obligatoire (`01-grid` ou
+`01-grid.yml`). Le fichier de projet `eqasim-sa.yml`, décrit d'abord, n'est pas
+une méta-configuration : il relie le dossier eqasim à l'étude.
+
 ## Sommaire
 
+- [Le fichier de projet `eqasim-sa.yml`](#le-fichier-de-projet-eqasim-sayml)
 - [Un premier fichier](#un-premier-fichier)
 - [Valeurs par défaut et `show-config`](#valeurs-par-défaut-et-show-config)
 - [Règles générales](#règles-générales)
@@ -36,6 +43,50 @@ contient toutes les valeurs par défaut.
 - [`charter`](#charter)
 - [Exemples complets valides](#exemples-complets-valides)
 - [Exemples invalides](#exemples-invalides)
+
+## Le fichier de projet `eqasim-sa.yml`
+
+Le fichier de projet se place dans le dossier eqasim (la racine du modèle) ;
+il est à eqasim-sa ce que `config.yml` est à synpp. Chaque commande le lit dans
+le dossier courant, ou à l'emplacement donné par l'option globale
+`--config FICHIER` placée avant la commande ; il n'est pas cherché dans les
+dossiers parents. `init` en tire toutes ses entrées et les écrit dans les
+fichiers de départ ; les autres commandes y lisent l'emplacement de l'étude.
+
+```yaml
+study: ../mon-analyse-sa      # requis
+data_path: ../eqasim-data     # requis
+model_config: config.yml      # facultatif
+scratch: ../mon-analyse-sa/scratch   # facultatif
+invocation: [uv, run, --locked, python, -m, synpp]   # facultatif
+```
+
+| Clé | Type | Requise | Défaut | Écrite dans les fichiers de départ comme |
+| --- | --- | --- | --- | --- |
+| `study` | chaîne (chemin) | oui | aucun | dossier de l'étude ; son nom donne `campaign` (`<nom>-grid`, ...) et `model.data_manifest` est son `manifest.json` |
+| `data_path` | chaîne (chemin) | oui | aucun | `execution.machine_options.data_path` ; `init` hache cet arbre dans `manifest.json` |
+| `model_config` | chaîne (chemin) | non | `config.yml` | `model.config`, tel qu'écrit (relatif au dossier eqasim, ou absolu) |
+| `scratch` | chaîne (chemin) | non | `<study>/scratch` | `execution.scratch` |
+| `invocation` | liste non vide de chaînes non vides | non | `[uv, run, --locked, python, -m, synpp]` | `execution.invocation`, seulement si elle diffère de la valeur par défaut |
+
+Le dossier du fichier est la racine du modèle, écrite comme `model.root`.
+`study`, `data_path` et `scratch` sont lus relativement à ce dossier quand ils
+sont relatifs ; `/` et `\` conviennent tous deux sous Windows. Le nom du
+dossier de l'étude est le nom du projet : un segment sûr de 1 à 64 lettres,
+chiffres, `.`, `_` et `-`, commençant par une lettre ou un chiffre. L'étude et
+le scratch doivent se trouver hors du dossier eqasim. `init` écrit
+`data_path` et `scratch` dans les fichiers de départ en absolu s'ils sont
+écrits en absolu, sinon relativement à leur dossier `configs/` (en absolu
+aussi sous Windows quand le dossier est sur un autre lecteur).
+
+Une clé inconnue, une clé requise absente, une valeur du mauvais type, une clé
+dupliquée ou un document qui n'est pas un mapping est refusé avec un message qui
+nomme la clé et le fichier, par exemple
+`unknown key 'datapath' in project file eqasim-sa.yml; allowed keys: study,
+data_path, model_config, scratch, invocation`. Une relance d'`init` avec une
+valeur qui diffère de ce qu'enregistrent les fichiers de départ est refusée
+(`init inputs changed: <clé> in configs/<fichier>`, voir la
+[référence CLI](cli-reference.md#relancer-init-sur-un-projet-existant)).
 
 ## Un premier fichier
 
@@ -83,9 +134,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -114,7 +165,7 @@ Lisez-le de haut en bas :
   configuration officielle d'eqasim contient déjà.
 - `outputs` liste les fichiers de chaque run qu'eqasim-sa conserve. `init`
   déclare tous les fichiers qu'écrit l'étape eqasim `synthesis.output` avec la
-  configuration eqasim donnée par `--model-config` : les six tables CSV quand
+  configuration eqasim donnée par `model_config` dans `eqasim-sa.yml` : les six tables CSV quand
   `output_formats` contient `csv`, leurs copies `<table>_parquet` quand il
   contient `parquet`, les quatre fichiers `<table>_spatial` quand il contient
   `gpkg` ou `geoparquet` (la valeur par défaut d'eqasim pour `output_formats`
@@ -134,7 +185,7 @@ Lisez-le de haut en bas :
 - La partie sous le commentaire « Machine-specific values » contient les
   chemins du dossier eqasim, de son fichier de configuration, des données et
   du répertoire de travail temporaire sur cette machine. `init` les remplit
-  (avec `campaign`) et une relance d'`init` les compare : ne les modifiez que
+  (avec `campaign`) à partir d'`eqasim-sa.yml` et une relance d'`init` les compare : ne les modifiez que
   si la machine change ; `workers` et `machine_options.processes` sont à vous
   et se modifient librement. `config: "config.yml"` est lu depuis le dossier
   eqasim (`model.root`). `init` écrit ces chemins entre guillemets ; avec ou
@@ -191,8 +242,8 @@ une campagne avec une autre version). Rien de plus n'est écrit sur le disque.
 
 Pour voir le fichier complet qu'eqasim-sa utilise réellement :
 
-```bash
-"${SA[@]}" show-config configs/01-grid.yml
+```
+uv run eqasim-sa show-config 01-grid
 ```
 
 La commande valide le fichier comme le fait `plan` (dossier eqasim et
@@ -300,7 +351,12 @@ côté :
   donc jamais l'empreinte ;
 - les dossiers `working_directory` (cache) et `config.output_path` de la
   configuration eqasim, quand ils se trouvent sous `root` ;
-- les liens symboliques et les jonctions Windows, ni suivis ni hachés.
+- les liens symboliques et les jonctions Windows, ni suivis ni hachés ;
+- les fichiers qu'écrivent le Finder de macOS et l'Explorateur de Windows :
+  `.DS_Store`, `Thumbs.db`, `desktop.ini`, et les fichiers AppleDouble
+  `._<nom>` (comme `._output.py` ou `._Foo.java`) que macOS écrit à côté d'un
+  fichier sur un volume qui n'est ni APFS ni HFS+ (exFAT, FAT, certains partages
+  réseau) ; un tel fichier ne peut être ni importé ni une étape synpp.
 
 Le contenu des fichiers est haché avec des fins de ligne normalisées en LF, et
 les chemins sont triés, écrits avec `/` et normalisés en Unicode NFC : un même
@@ -675,18 +731,18 @@ canoniques peuvent être numériques ou textuels, car la projection passe par la
 distribution déclarée.
 
 Pour inspecter les clés candidates et leurs types réels avant d'écrire
-`parameters`, exécutez depuis le dossier eqasim (remplacez `config.yml` par
-votre fichier de configuration) :
+`parameters`, enregistrez le script suivant sous `list_config.py` à côté du
+dossier eqasim (pas dedans : ses fichiers `*.py` font partie de l'empreinte du
+code eqasim), remplacez `config.yml` par votre fichier de configuration, et
+lancez `uv run --locked python ../list_config.py` depuis le dossier eqasim :
 
-```bash
-uv run --locked python - <<'PY'
+```python
 from pathlib import Path
 import yaml
 
-document = yaml.safe_load(Path("config.yml").read_text())
+document = yaml.safe_load(Path("config.yml").read_text(encoding="utf-8"))
 for name, value in sorted(document["config"].items()):
     print(f"{name}: {type(value).__name__} = {value!r}")
-PY
 ```
 
 Ne gardez qu'une clé scientifique active et non réservée, avec des valeurs du
@@ -955,7 +1011,8 @@ nomme la colonne. Les libellés de classe restent du texte : une classe écrite
 `0` dans le fichier est la chaîne `"0"`.
 
 Pour voir les noms exacts des colonnes, ouvrez un fichier archivé dans un
-tableur ou affichez sa première ligne :
+tableur ou affichez sa première ligne, depuis le dossier de l'étude, dans Bash
+ou zsh (dans PowerShell, `Get-Content <fichier> -TotalCount 1`) :
 
 ```bash
 head -n 1 campaigns/mon-analyse-sa-calibration/archives/<runId>/age.csv
@@ -1571,9 +1628,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -1632,9 +1689,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -1724,9 +1781,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: ../../eqasim-france
   config: config.yml
@@ -1889,11 +1946,11 @@ parameters:
   sampling_rate: [0.001, 0.002]
 ```
 
-> cannot parse meta-config configs/01-grid.yml: ParserError at line 9, column
-> 11: expected ',' or ']', but got ':'
+> cannot parse meta-config <étude>/configs/01-grid.yml: ParserError at line 9,
+> column 11: expected ',' or ']', but got ':'
 
-Le message nomme le fichier tel qu'il a été donné sur la ligne de commande,
-puis la ligne et la colonne où le lecteur YAML s'est arrêté, et la cause. Cette
+Le message nomme le chemin complet du fichier dans le dossier `configs/` de
+l'étude (ici abrégé en `<étude>`), puis la ligne et la colonne où le lecteur YAML s'est arrêté, et la cause. Cette
 position peut se trouver après l'erreur réelle : le lecteur ne remarque le `]`
 manquant qu'au deux-points de la clé suivante, `parameters:` (ligne 9 du
 fichier de départ). La même forme sert pour une configuration eqasim illisible
@@ -1906,9 +1963,12 @@ depuis lequel un chemin relatif est lu :
 > model.root)
 
 La même forme sert pour `model.root`, `model.data_manifest` et
-`model.lockfile` (lus depuis le dossier de la méta-configuration), et pour le
-fichier de méta-configuration lui-même
-(`meta-config not found: configs/01-gird.yml`).
+`model.lockfile` (lus depuis le dossier de la méta-configuration). Un nom de
+configuration inconnu sur la ligne de commande est refusé avant toute lecture,
+avec la liste des noms disponibles :
+
+> unknown configuration '01-gird': no 01-gird.yml in <étude>/configs;
+> available configurations: 00-calibration, 01-grid, 02-discrete-oat, 03-sobol
 
 Une clé dupliquée (ici avec en plus un alias YAML, refusé lui aussi) est
 détectée avant toute autre vérification :

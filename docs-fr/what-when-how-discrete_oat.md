@@ -32,8 +32,10 @@ par la taille relative du pas dans le domaine déclaré.
 
 Ce guide suppose que vous avez déjà suivi les étapes de génération du
 [cas Grid](what-when-how-grid.md#2-générer-le-projet-de-départ). Les commandes
-sont lancées depuis `mon-analyse-sa/`, avec `$ROOT` et le tableau Bash `SA`
-définis comme dans le [guide de démarrage](getting-started.md#installer-avec-uv).
+sont lancées depuis le dossier eqasim, où eqasim-sa est installé comme dans le
+[guide de démarrage](getting-started.md#installer-avec-uv) ; les chemins
+`configs/` et `campaigns/` sont relatifs au dossier de l'étude,
+`mon-analyse-sa/`.
 
 ### 1. Poser la question
 
@@ -114,18 +116,17 @@ doivent rester interprétés comme des changements locaux.
 
 ### 5. Planifier, vérifier et exécuter
 
-Depuis le projet généré, commencez par la calibration de ressources :
+Depuis le dossier eqasim, commencez par la calibration de ressources :
 
-```bash
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
 
-TARGET=configs/02-discrete-oat.yml
-"${SA[@]}" plan --meta-config "$TARGET"
-"${SA[@]}" check --meta-config "$TARGET"
-"${SA[@]}" estimate --meta-config "$TARGET"
-"${SA[@]}" run --meta-config "$TARGET"
-"${SA[@]}" analyze --meta-config "$TARGET"
+uv run eqasim-sa plan 02-discrete-oat
+uv run eqasim-sa check 02-discrete-oat
+uv run eqasim-sa estimate 02-discrete-oat
+uv run eqasim-sa run 02-discrete-oat
+uv run eqasim-sa analyze 02-discrete-oat
 ```
 
 `check` est statique sauf avec `--smoke`. `analyze` calcule les indicateurs et
@@ -163,8 +164,8 @@ Les autres fichiers servent à vérifier la lecture :
 
 En option, dessiner les figures de l'analyse publiée :
 
-```bash
-"${SA[@]}" plot --meta-config "$TARGET"
+```
+uv run eqasim-sa plot 02-discrete-oat
 ```
 
 Valides pour `discrete_oat` : `output-summary` (une ligne par indicateur : médiane, q05 à q95 et min à max sur les positions du plan, jamais une incertitude du modèle), et `oat-effects` (`mu_star` par facteur, `sigma` en marqueur, `seed_std` en repère ; la figure est titrée « local normalized OAT effects, not global »). Elle ne revendique aucune importance globale. Voir [Figures](workflow-and-results.md#figures).

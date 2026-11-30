@@ -239,8 +239,9 @@ def _static_check(path: Path, calibrations: tuple[Path, ...]):  # type: ignore[n
             raise ValueError("meta-config unavailable")
         require_plan(meta)
         snapshot = []
+        captured = []
         estimate, _, _, durable = _estimate_state(
-            path, calibrations, meta, deadline, snapshot
+            path, calibrations, meta, deadline, snapshot, captured
         )
         ancestor = meta.campaign_root
         while not ancestor.exists():
@@ -256,6 +257,7 @@ def _static_check(path: Path, calibrations: tuple[Path, ...]):  # type: ignore[n
             or path_state(ancestor).identity != before.identity
             or path_state(meta.execution.scratch) != scratch_before
             or any(path_state(item) != state for item, state in snapshot)
+            or not all(campaign.archives_unchanged() for campaign in captured)
         ):
             raise RuntimeError("campaign snapshot changed while measuring disk space")
         required = max(0, estimate["estimatedDiskBytes"] - durable)

@@ -20,6 +20,7 @@ from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import Artifact, Manifest
 from eqasim_sa.utils import platform
 from tests.provenance_helpers import context_hash
+from tests.conftest import cli_project
 
 
 def design(
@@ -141,7 +142,7 @@ def test_discrete_oat_position_check_fails_when_sealed_plan_validation_failed(
     assert "sealedPlan" in checks["uniqueConfigSeedPairs"]["error"]
 
 
-def test_check_cli_has_exact_deterministic_schema(monkeypatch, capsys) -> None:
+def test_check_cli_has_exact_deterministic_schema(tmp_path, monkeypatch, capsys) -> None:
     from eqasim_sa.cli import dispatch
 
     payload = {
@@ -164,17 +165,11 @@ def test_check_cli_has_exact_deterministic_schema(monkeypatch, capsys) -> None:
         "error": None,
     }
     seen = []
+    configs = cli_project(tmp_path, monkeypatch, "target", "cal")
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "eqasim-sa",
-            "check",
-            "--meta-config",
-            "target.yml",
-            "--calibration-meta-config",
-            "cal.yml",
-        ],
+        ["eqasim-sa", "check", "target", "--calibration", "cal"],
     )
     assert (
         dispatch(
@@ -189,7 +184,7 @@ def test_check_cli_has_exact_deterministic_schema(monkeypatch, capsys) -> None:
     output = capsys.readouterr().out
     # The same formatting as every other command's JSON response.
     assert output == json.dumps(payload, sort_keys=True, allow_nan=False) + "\n"
-    assert seen == [(Path("target.yml"), (Path("cal.yml"),), False)]
+    assert seen == [(configs / "target.yml", (configs / "cal.yml",), False)]
 
 
 def test_check_aggregates_duplicate_and_disk_errors(

@@ -216,3 +216,13 @@ def test_builtin_indicator_definition_ignores_crlf(
 def test_manifest_hash_rejects_deeply_nested_json() -> None:
     with pytest.raises(ValueError, match="cannot be canonicalized"):
         canonical_json_sha256(b"[" * 100_000 + b"]" * 100_000)
+
+
+def test_manifest_hash_depth_limit_does_not_depend_on_the_python_version() -> None:
+    from eqasim_sa.utils.text_identity import MAX_JSON_DEPTH
+
+    nested = b"[" * MAX_JSON_DEPTH + b"]" * MAX_JSON_DEPTH
+    assert len(canonical_json_sha256(nested)) == 64
+    deeper = b'{"a":' * (MAX_JSON_DEPTH + 1) + b"1" + b"}" * (MAX_JSON_DEPTH + 1)
+    with pytest.raises(ValueError, match="cannot be canonicalized"):
+        canonical_json_sha256(deeper)

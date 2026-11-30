@@ -32,8 +32,9 @@ the relative size of the step within the declared domain.
 
 This guide assumes that you have completed the project-generation steps in the
 [Grid example](what-when-how-grid.md#2-generate-the-starter-project). Run the
-commands from `mon-analyse-sa/`, with `$ROOT` and the Bash array `SA` defined as
-shown in the [getting-started guide](getting-started.md#install-with-uv).
+commands from the eqasim folder, where eqasim-sa is installed and
+`eqasim-sa.yml` names the study `../mon-analyse-sa`, as shown in the
+[getting-started guide](getting-started.md#install-in-the-eqasim-folder).
 
 ### 1. Ask the question
 
@@ -112,18 +113,17 @@ still be interpreted as local changes.
 
 ### 5. Plan, check, and run
 
-From the generated project, start with resource calibration:
+From the eqasim folder, start with resource calibration:
 
-```bash
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
 
-TARGET=configs/02-discrete-oat.yml
-"${SA[@]}" plan --meta-config "$TARGET"
-"${SA[@]}" check --meta-config "$TARGET"
-"${SA[@]}" estimate --meta-config "$TARGET"
-"${SA[@]}" run --meta-config "$TARGET"
-"${SA[@]}" analyze --meta-config "$TARGET"
+uv run eqasim-sa plan 02-discrete-oat
+uv run eqasim-sa check 02-discrete-oat
+uv run eqasim-sa estimate 02-discrete-oat
+uv run eqasim-sa run 02-discrete-oat
+uv run eqasim-sa analyze 02-discrete-oat
 ```
 
 `check` is static unless you use `--smoke`. `analyze` computes the indicators
@@ -131,7 +131,7 @@ and effects; it also creates the governed report.
 
 ### 6. Read the results
 
-The results are stored under `campaigns/mon-analyse-sa-discrete_oat/`. The main file is
+The results are stored under `campaigns/mon-analyse-sa-discrete_oat/` of the study. The main file is
 `discrete-oat-effects.parquet`. It contains one row per factor and indicator,
 including:
 
@@ -161,8 +161,8 @@ The other files help you verify this interpretation:
 
 Optionally, draw the figures of the published analysis:
 
-```bash
-"${SA[@]}" plot --meta-config "$TARGET"
+```
+uv run eqasim-sa plot 02-discrete-oat
 ```
 
 Valid for `discrete_oat`: `output-summary` (one row per indicator: median, q05 to q95 and min to max across the plan positions, never model uncertainty), and `oat-effects` (`mu_star` per factor, `sigma` as a marker, `seed_std` as a reference tick; titled "local normalized OAT effects, not global" in the figure). It does not claim a global importance. See [Figures](workflow-and-results.md#figures).

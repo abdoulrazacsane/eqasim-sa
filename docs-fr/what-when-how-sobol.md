@@ -33,10 +33,11 @@ entrent dans la décomposition de variance au lieu d'être des réplications.
 
 ## Cas pratique de bout en bout
 
-Ce guide suppose que vous avez déjà généré `mon-analyse-sa/` et défini `$ROOT`
-et le tableau Bash `SA` en suivant le
+Ce guide suppose que vous avez déjà installé eqasim-sa dans le dossier eqasim
+et généré `mon-analyse-sa/` en suivant le
 [cas Grid](what-when-how-grid.md#2-générer-le-projet-de-départ). Lancez les
-commandes depuis ce projet généré.
+commandes depuis le dossier eqasim ; les chemins `configs/` et `campaigns/`
+sont relatifs au dossier de l'étude.
 
 ### 1. Comprendre la démonstration générée
 
@@ -109,16 +110,15 @@ petite démonstration ; elles ne rendent pas le design scientifiquement suffisan
 
 ### 4. Calibrer, planifier et exécuter
 
-```bash
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
 
-TARGET=configs/03-sobol.yml
-"${SA[@]}" plan --meta-config "$TARGET"
-"${SA[@]}" check --meta-config "$TARGET"
-"${SA[@]}" estimate --meta-config "$TARGET"
-"${SA[@]}" run --meta-config "$TARGET"
-"${SA[@]}" analyze --meta-config "$TARGET"
+uv run eqasim-sa plan 03-sobol
+uv run eqasim-sa check 03-sobol
+uv run eqasim-sa estimate 03-sobol
+uv run eqasim-sa run 03-sobol
+uv run eqasim-sa analyze 03-sobol
 ```
 
 `analyze` crée directement les indicateurs, les indices et le rapport gouverné.
@@ -160,8 +160,8 @@ Le rapport `governed-report.json` l'indique avec
 
 En option, dessiner les figures de l'analyse publiée :
 
-```bash
-"${SA[@]}" plot --meta-config "$TARGET"
+```
+uv run eqasim-sa plot 03-sobol
 ```
 
 Valides pour `sobol` : `output-summary` (une ligne par indicateur : médiane, q05 à q95 et min à max sur les positions du plan, jamais une incertitude du modèle), et `sobol-indices` (barres `first_order` et `total_order` avec l'IC bootstrap, jamais tronqué). La figure porte le bandeau « demonstration: single scramble, non-inferential CIs » : les intervalles ne sont pas inférentiels. Voir [Figures](workflow-and-results.md#figures).

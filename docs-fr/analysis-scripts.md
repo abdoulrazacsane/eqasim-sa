@@ -369,7 +369,7 @@ l'invocation d'eqasim, y compris sous Windows. Le petit programme d'exécution
 qu'eqasim-sa copie à côté de votre script tourne avec le Python d'eqasim, qui
 doit être en version 3.9 ou plus récente. Le processus du script reçoit les
 variables d'environnement d'eqasim-sa sauf `VIRTUAL_ENV`, qui désigne
-l'environnement d'eqasim-sa lui-même : `uv run` dans le dossier eqasim utilise
+l'environnement qui exécute eqasim-sa : `uv run` dans le dossier eqasim utilise
 alors l'environnement d'eqasim sans avertissement à ce sujet.
 
 ## Ce que fait `analyze`
@@ -400,11 +400,12 @@ script défaillant n'apparaît qu'à `analyze` : essayez-le d'abord à la main.
 ## Essayer un script à la main
 
 Dès qu'un run est archivé, appelez `compute` sur ses fichiers avec
-l'interpréteur d'eqasim. Enregistrez ce fichier sous `try_commute.py` hors du
-dossier du projet, par exemple dans le dossier qui contient le projet ou dans
-un dossier temporaire : une relance d'`init` refuse tout fichier qu'elle n'a
-pas créé (`foreign content in init project: try_commute.py`). Remplacez
-ensuite les deux valeurs à compléter :
+l'interpréteur d'eqasim. Enregistrez ce fichier sous `try_commute.py` à côté du
+dossier eqasim et de l'étude, dans le dossier qui les contient : pas dans le
+dossier eqasim, dont les fichiers `*.py` font partie de l'empreinte du code
+eqasim, ni à la racine de l'étude, où une relance d'`init` refuse un fichier à
+vous (`foreign content in init project: try_commute.py`). Remplacez ensuite les
+deux valeurs à compléter :
 
 - `<campaign>` par la `campaign` de la méta-configuration, qui est aussi le nom
   du dossier sous `campaigns/` (par exemple `mon-analyse-sa-grid`) ;
@@ -416,8 +417,10 @@ import importlib.util
 
 CAMPAIGN = "<campaign>"
 RUN_ID = "<runId>"
-archive = f"campaigns/{CAMPAIGN}/archives/{RUN_ID}"
-spec = importlib.util.spec_from_file_location("commute", "configs/analyses/commute.py")
+archive = f"../mon-analyse-sa/campaigns/{CAMPAIGN}/archives/{RUN_ID}"
+spec = importlib.util.spec_from_file_location(
+    "commute", "../mon-analyse-sa/configs/analyses/commute.py"
+)
 commute = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(commute)
 print(
@@ -433,23 +436,15 @@ print(
 ```
 
 La seed et les facteurs sont seulement transmis à `compute` ; `commute.py` les
-ignore. Les chemins du script sont relatifs au dossier du projet : lancez-le
-depuis le dossier du projet en remplaçant `<chemin vers eqasim>` par le dossier
-eqasim, absolu ou relatif au dossier du projet (et non à `configs/`, dossier
-auquel `model.root` est relatif : par exemple, `../../eqasim-france` dans un
-fichier de départ devient `../eqasim-france` ici), et
-`<chemin vers try_commute.py>` par le chemin du fichier, absolu ou relatif au
-dossier du projet (`../try_commute.py` s'il est dans le dossier qui contient le
-projet) :
+ignore. Les chemins du script sont relatifs au dossier eqasim, comme pour toute
+commande : `../mon-analyse-sa` est l'étude placée à côté (écrivez le chemin de
+votre étude, absolu ou relatif au dossier eqasim, si elle est ailleurs).
+Lancez-le depuis le dossier eqasim, de la même façon dans bash, zsh, PowerShell
+et cmd :
 
-```bash
-uv run --project <chemin vers eqasim> --locked python <chemin vers try_commute.py>
 ```
-
-Si uv affiche ``Project directory `...` does not exist``, le chemin est faux et
-uv lance un autre Python, hors de l'environnement d'eqasim : le script échoue
-alors avec une erreur trompeuse comme `No module named 'geopandas'`. Corrigez le
-chemin.
+uv run --locked python ../try_commute.py
+```
 
 Ici le script lit l'archive elle-même : il doit seulement la lire.
 
@@ -508,12 +503,14 @@ rien n'est perdu, `analyze` le recalcule.
 3. Adaptez à votre ordinateur les chemins machine de la méta-configuration
    (les valeurs sous le commentaire « Machine-specific values »), écrivez les
    scripts et ajoutez `analyses` et les indicateurs qui les lisent.
-4. Lancez `eqasim-sa analyze --meta-config configs/01-grid.yml`.
+4. Depuis le dossier eqasim, lancez `uv run eqasim-sa analyze 01-grid`.
 
-L'ordinateur a besoin : du dossier de campagne, de la méta-configuration, des
-scripts, d'un fichier manifeste de données (le petit fichier JSON, pas les
-données) et du dossier eqasim avec son environnement Python, qui exécute les
-scripts (`uv run --locked` le crée à la première utilisation). Le code, la
+L'ordinateur a besoin : du dossier de campagne, de la méta-configuration (dans
+le dossier `configs/` de l'étude), des scripts, d'un fichier manifeste de
+données (le petit fichier JSON, pas les données) et du dossier eqasim avec son
+environnement Python, qui exécute les scripts (`uv run --locked` le crée à la
+première utilisation), eqasim-sa installé dans cet environnement et un
+`eqasim-sa.yml` qui désigne l'étude. Le code, la
 configuration et le `uv.lock` d'eqasim peuvent différer de ceux des runs :
 `analyze` vérifie la méta-configuration par rapport à ce que le plan a scellé
 (`modelDocument` et contexte), pas par rapport au dossier eqasim courant.

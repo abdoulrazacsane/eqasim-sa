@@ -32,10 +32,10 @@ decomposition instead of being replications.
 
 ## End-to-end practical example
 
-This guide assumes that you generated `mon-analyse-sa/` and defined `$ROOT` and
-the Bash array `SA` by following the
-[Grid example](what-when-how-grid.md#2-generate-the-starter-project). Run the
-commands from that generated project.
+This guide assumes that you generated `mon-analyse-sa/` by following the
+[Grid example](what-when-how-grid.md#2-generate-the-starter-project), with
+eqasim-sa installed in the eqasim folder and `eqasim-sa.yml` naming that study.
+Run the commands from the eqasim folder.
 
 ### 1. Understand the generated demonstration
 
@@ -107,16 +107,17 @@ they do not make the design scientifically sufficient.
 
 ### 4. Calibrate, plan, and run
 
-```bash
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+From the eqasim folder:
 
-TARGET=configs/03-sobol.yml
-"${SA[@]}" plan --meta-config "$TARGET"
-"${SA[@]}" check --meta-config "$TARGET"
-"${SA[@]}" estimate --meta-config "$TARGET"
-"${SA[@]}" run --meta-config "$TARGET"
-"${SA[@]}" analyze --meta-config "$TARGET"
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
+
+uv run eqasim-sa plan 03-sobol
+uv run eqasim-sa check 03-sobol
+uv run eqasim-sa estimate 03-sobol
+uv run eqasim-sa run 03-sobol
+uv run eqasim-sa analyze 03-sobol
 ```
 
 `analyze` directly creates the indicators, indices, and governed report. There
@@ -124,7 +125,7 @@ is no separate `report` command.
 
 ### 5. Read the results without overinterpreting them
 
-The files are stored under `campaigns/mon-analyse-sa-sobol/`. For each factor and indicator,
+The files are stored under `campaigns/mon-analyse-sa-sobol/` of the study. For each factor and indicator,
 `sobol-indices.parquet` contains:
 
 | Column | Meaning in this demonstration |
@@ -157,8 +158,8 @@ The `governed-report.json` report records this as
 
 Optionally, draw the figures of the published analysis:
 
-```bash
-"${SA[@]}" plot --meta-config "$TARGET"
+```
+uv run eqasim-sa plot 03-sobol
 ```
 
 Valid for `sobol`: `output-summary` (one row per indicator: median, q05 to q95 and min to max across the plan positions, never model uncertainty), and `sobol-indices` (`first_order` and `total_order` bars with the bootstrap CI, never clamped). The figure carries the banner "demonstration: single scramble, non-inferential CIs": the intervals are not inferential. See [Figures](workflow-and-results.md#figures).

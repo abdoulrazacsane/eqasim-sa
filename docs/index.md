@@ -7,14 +7,14 @@ The Python parser is authoritative: the project does not provide a JSON Schema.
 
 ## User documentation
 
-1. [Getting started](getting-started.md): installation, `init`, and the first campaign.
+1. [Getting started](getting-started.md): installation in the eqasim folder, the project file `eqasim-sa.yml`, `init`, and the first campaign.
 2. [Named structured configurations tutorial](structured-configurations-tutorial.md): compare ordered `matching_attributes` lists end to end.
 3. [YAML reference](yaml-reference.md): the complete meta-configuration contract.
 4. [Writing an analysis script](analysis-scripts.md): add quantities computed from the archived files, even after the runs.
 5. [Archiving the output of another pipeline step](archiving-pipeline-steps.md): keep the result of any eqasim step with a small export stage of your own.
 6. [Parameters and methods](parameters-and-methods.md): Grid, discrete OAT, canonical Morris, Sobol, and seeds.
 7. [Workflow and results](workflow-and-results.md): identities, storage, resumption, and figures.
-8. [CLI reference](cli-reference.md): commands, JSON, and exit codes.
+8. [CLI reference](cli-reference.md): the project file, configuration names, commands, JSON, and exit codes.
 9. [Troubleshooting](troubleshooting.md): common errors and safe remedies.
 10. [Glossary](glossary.md): precise project terminology.
 11. [Release compatibility](compatibility.md): schema, method, inference, refusal, and release matrices.
@@ -46,9 +46,13 @@ Return to the [home page](../README.md).
 
 ## Quick reference matrix
 
+Every command runs from the eqasim folder, next to `eqasim-sa.yml`, as
+`uv run eqasim-sa <command> <NAME>`, where `NAME` is a configuration of
+`<study>/configs/` (`01-grid` or `01-grid.yml`); `init` takes no `NAME`.
+
 | Need | Command | Durable prerequisite | Primary effect |
 | --- | --- | --- | --- |
-| Generate a project | `init` | model, data | prepares files and hashes data without running the pipeline |
+| Generate a project | `init` | project file `eqasim-sa.yml`, model, data | prepares files and hashes data without running the pipeline |
 | Seal a design | `plan` | valid meta-configuration | immutable `plan.parquet` |
 | Validate statically | `check` | plan, and at least one completed run of the referenced calibration (of the campaign itself when none is referenced, as for `00-calibration.yml`) | checks without a target run |
 | Run an actual test | `check --smoke` | `check` conditions | two actual temporary runs |

@@ -2,12 +2,36 @@
 
 [English](../docs/compatibility.md) | **Français**
 
-Cette page décrit `eqasim-sa` 0.4.4 ; le [journal des modifications](../CHANGELOG.md)
+Cette page décrit `eqasim-sa` 0.5.0 ; le [journal des modifications](../CHANGELOG.md)
 liste ses changements depuis la 0.3.0, parmi lesquels
 les facteurs structurés, le modèle eqasim identifié sans Git, les scripts
-d'analyse, `show-config` et `plot`. L'analyseur syntaxique Python et le code
+d'analyse, `show-config`, `plot` et, en 0.5.0, l'usage à la manière de synpp :
+eqasim-sa s'installe dans le dossier eqasim, lit le fichier de projet
+`eqasim-sa.yml` et nomme les configurations, comme dans
+`uv run eqasim-sa plan 01-grid`. L'analyseur syntaxique Python et le code
 d'analyse font foi. Il n'y a aucune rétrocompatibilité : seuls les formats
 courants sont lus et rien n'est migré.
+
+## Ligne de commande
+
+La 0.5.0 ne change que la ligne de commande ; les méta-configurations, les
+plans, les archives de runs et les générations d'analyse gardent leurs
+formats, et les chemins relatifs des méta-configurations sont inchangés. Les
+options `--meta-config`, `--calibration-meta-config` et les options d'`init`
+`--project-name`, `--directory`, `--model-root`, `--model-config`,
+`--data-path`, `--scratch` et `--invocation` sont supprimées, sans alias :
+`init` lit le fichier de projet `eqasim-sa.yml` et n'a plus que l'option
+`--regenerate-data-manifest`, les autres commandes prennent la configuration
+comme `NAME` positionnel de `<étude>/configs/`, et `check` et `estimate`
+prennent `--calibration NAME`. Voir la
+[référence CLI](cli-reference.md#options-globales-et-fichier-de-projet). Les
+starters écrits par la 0.5.0 ne diffèrent de ceux de la 0.4 que par leur
+commentaire au-dessus des valeurs propres à la machine : relancer `init` sur
+une étude créée par la 0.4 les liste donc dans `kept`. Installer ou mettre à
+jour eqasim-sa avec `uv add` modifie le `pyproject.toml` et le `uv.lock` du
+dossier eqasim, qui font partie de l'empreinte du code eqasim, et la version
+d'eqasim-sa fait partie du contexte : une campagne planifiée avec la 0.4 n'est
+pas reprise par la 0.5.0 ; planifiez une nouvelle campagne.
 
 ## Matrice des plans et méthodes
 
@@ -98,10 +122,9 @@ actionnable et exclue des rangs de décision FP/FF.
 ## Plateformes et domaines de hachage
 
 `eqasim-sa` prend en charge nativement Windows 10+, macOS 13+ et Linux avec le
-backend `local` (la suite est testée sous Linux, Python 3.13 : 1599 réussis,
-4 ignorés ; le flux d'intégration continue GitHub Actions
-`.github/workflows/tests.yml` l'exécute sous Ubuntu, macOS et Windows, et aucun
-résultat Windows ou macOS n'est revendiqué tant que l'intégration continue n'a
+backend `local` (le flux d'intégration continue GitHub Actions
+`.github/workflows/tests.yml` exécute la suite de tests sous Ubuntu, macOS et Windows avec
+Python 3.13 et 3.14, et aucun résultat Windows ou macOS n'est revendiqué tant que l'intégration continue n'a
 pas tourné) ; `slurm` est réservé à Linux. Les plans et leurs preuves utilisent exactement les domaines
 ci-dessous :
 
@@ -170,6 +193,7 @@ protocole Nantes réel a été planifié ou exécuté.
 
 | Version | Python | Schémas de plan lus/écrits | Manifeste d'analyse | Migration |
 | --- | --- | --- | --- | --- |
+| 0.5.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.4.4 | `>=3.13,<3.14` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.4.3 | `>=3.13,<3.14` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.4.2 | `>=3.13,<3.14` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |

@@ -32,9 +32,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: @MODEL_ROOT@
   config: @MODEL_CONFIG@

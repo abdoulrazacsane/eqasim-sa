@@ -20,6 +20,7 @@ from eqasim_sa.core.plan import (
 from eqasim_sa.core.run import compute_run_id
 from tests.provenance_helpers import context_hash, write_verified_run
 from tests.conftest import make_symlink
+from tests.conftest import cli_project
 
 
 def test_estimate_plan_uses_unique_runs_and_observed_arithmetic_means() -> None:
@@ -487,23 +488,18 @@ def test_application_estimate_rejects_target_plan_mutation(
 
 
 def test_estimate_cli_serializes_exact_success_and_failure_schema(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     from eqasim_sa.cli import dispatch
 
     expected = estimate_plan(1, ("run",), 1, ((1.0, 2, 3),), 1, "grid", GRID_ONE)
+    cli_project(tmp_path, monkeypatch, "target", "calibration")
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "eqasim-sa",
-            "estimate",
-            "--meta-config",
-            "target.yml",
-            "--calibration-meta-config",
-            "calibration.yml",
-        ],
+        ["eqasim-sa", "estimate", "target", "--calibration", "calibration"],
     )
     assert dispatch(None, None, estimate_factory=lambda target, sources: expected) == 0
     first = capsys.readouterr().out
@@ -513,7 +509,7 @@ def test_estimate_cli_serializes_exact_success_and_failure_schema(
     )
 
     monkeypatch.setattr(
-        sys, "argv", ["eqasim-sa", "estimate", "--meta-config", "target.yml"]
+        sys, "argv", ["eqasim-sa", "estimate", "target.yml"]
     )
     assert (
         dispatch(

@@ -12,7 +12,8 @@ results. Every command below is an explicit manual step.
 - `configs/02-discrete-oat.yml`: adjacent-level discrete OAT target, 8 positions and 6 unique runs.
 - `configs/03-sobol.yml`: Sobol target, 48 positions and 4 unique runs.
 - `campaigns/`: initially empty; manual `plan` commands create campaign state.
-- `scratch/`: initially empty and disposable unless `--scratch` selected another path.
+- `scratch/`: initially empty and disposable unless `scratch` in `eqasim-sa.yml`
+  selected another path.
 
 All four starters are demonstration campaigns. They validate configuration,
 execution, and storage plumbing, but cannot support inferential or decision
@@ -36,21 +37,23 @@ Sobol and Morris), execution is local with one worker when `workers` is absent
 (the starters write `workers: 2`, two runs at a time), and when `indicators` is
 absent every output with references gets a total-variation indicator. The block
 under the "Machine-specific values" comment holds machine-specific paths,
-filled in by `init`, as is `campaign`. A rerun of `init` compares these values,
-as written, with what its arguments would write and refuses any difference
+filled in by `init` from the project file `eqasim-sa.yml` of the eqasim folder,
+as is `campaign`. A rerun of `init` compares these values, as written, with what
+`eqasim-sa.yml` would write and refuses any difference
 (`init inputs changed: <key> in configs/<file>`). So edit them only when the
 machine changes: to move the project to another machine, edit these values by
-hand in every starter; from then on, rerun `init` only with the arguments that
-write the new values, since a rerun with the old arguments is refused. You never
-need to rerun `init` to keep working. `workers` and `machine_options.processes`
-are yours to change.
+hand in every starter and update `eqasim-sa.yml` to match; a rerun with an
+`eqasim-sa.yml` that still holds the old values is refused. You never need to
+rerun `init` to keep working. `workers` and `machine_options.processes` are
+yours to change.
 
-Run all commands from this directory. This generated array uses the source
-checkout runner when available and the installed command otherwise.
-
-```bash
-SA=(@RUNNER@)
-```
+Run every command below from the eqasim folder: the folder that contains
+`eqasim-sa.yml`, in whose environment eqasim-sa is installed (for example as a
+development dependency with `uv add --dev`). A command names a configuration of
+`configs/`, with or without `.yml`: `01-grid` and `01-grid.yml` are the same.
+The commands are identical in a POSIX shell, PowerShell and cmd. A project file
+with another name or location is given with `--config FILE` before the command
+(`uv run eqasim-sa --config FILE plan 01-grid`).
 
 ## 1. Calibrate resource estimates
 
@@ -59,38 +62,45 @@ It is not scientific calibration of eqasim parameters. Seal and run it first so
 target checks and estimates have observations. A static calibration check is
 optional afterward.
 
-```bash
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
-# Optional after the first calibration run:
-"${SA[@]}" check --meta-config configs/00-calibration.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
+```
+
+Optional after the first calibration run:
+
+```
+uv run eqasim-sa check 00-calibration
 ```
 
 ## 2. Seal target plans
 
-```bash
-"${SA[@]}" plan --meta-config configs/01-grid.yml
-"${SA[@]}" plan --meta-config configs/02-discrete-oat.yml
-"${SA[@]}" plan --meta-config configs/03-sobol.yml
+```
+uv run eqasim-sa plan 01-grid
+uv run eqasim-sa plan 02-discrete-oat
+uv run eqasim-sa plan 03-sobol
 ```
 
 ## 3. Execute and analyze each target
 
-```bash
-"${SA[@]}" check --meta-config configs/01-grid.yml
-"${SA[@]}" estimate --meta-config configs/01-grid.yml
-"${SA[@]}" run --meta-config configs/01-grid.yml
-"${SA[@]}" analyze --meta-config configs/01-grid.yml
+```
+uv run eqasim-sa check 01-grid
+uv run eqasim-sa estimate 01-grid
+uv run eqasim-sa run 01-grid
+uv run eqasim-sa analyze 01-grid
+uv run eqasim-sa plot 01-grid
 
-"${SA[@]}" check --meta-config configs/02-discrete-oat.yml
-"${SA[@]}" estimate --meta-config configs/02-discrete-oat.yml
-"${SA[@]}" run --meta-config configs/02-discrete-oat.yml
-"${SA[@]}" analyze --meta-config configs/02-discrete-oat.yml
+uv run eqasim-sa check 02-discrete-oat
+uv run eqasim-sa estimate 02-discrete-oat
+uv run eqasim-sa run 02-discrete-oat
+uv run eqasim-sa analyze 02-discrete-oat
+uv run eqasim-sa plot 02-discrete-oat
 
-"${SA[@]}" check --meta-config configs/03-sobol.yml
-"${SA[@]}" estimate --meta-config configs/03-sobol.yml
-"${SA[@]}" run --meta-config configs/03-sobol.yml
-"${SA[@]}" analyze --meta-config configs/03-sobol.yml
+uv run eqasim-sa check 03-sobol
+uv run eqasim-sa estimate 03-sobol
+uv run eqasim-sa run 03-sobol
+uv run eqasim-sa analyze 03-sobol
+uv run eqasim-sa plot 03-sobol
 ```
 
 Never edit a `plan.parquet` or completion marker. Rerunning the same campaign
@@ -100,7 +110,7 @@ a changed design, and a new project when the sealed model or data context change
 ## Prepare your eqasim configuration
 
 The starters work with the official, unmodified eqasim: `model.config` is
-`@MODEL_CONFIG_PATH@` (the `--model-config` given to `init`; a relative path is
+`@MODEL_CONFIG_PATH@` (`model_config` in `eqasim-sa.yml`; a relative path is
 read from the eqasim folder). Two things to check in that configuration:
 
 - `run:` must include `analysis.synthesis.population`, because the `age`,
@@ -113,7 +123,7 @@ read from the eqasim folder). Two things to check in that configuration:
   `parameters` (each starter shows the commented line).
 
 The starters also keep every file eqasim's `synthesis.output` stage writes with
-the eqasim configuration given to `init` (`@MODEL_CONFIG_PATH@`): the six CSV
+the eqasim configuration named in `eqasim-sa.yml` (`@MODEL_CONFIG_PATH@`): the six CSV
 tables when `output_formats` has `csv`, their `<table>_parquet` copies when it
 has `parquet`, the four `<table>_spatial` files when it has `gpkg` or
 `geoparquet` (eqasim's default `output_formats` is `[csv, gpkg]`), and `legs`

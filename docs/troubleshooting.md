@@ -2,17 +2,67 @@
 
 [Français](../docs-fr/troubleshooting.md)
 
-## `eqasim-sa requires Python 3.13, but this environment runs Python ...` or `No module named 'pyarrow.lib'`
+## `project file not found: ...`
 
-The interpreter of eqasim-sa's environment is not the Python 3.13 the
-packages were installed for. This happens when the link `.venv/bin/python`
+Cause: the command did not find the project file: `eqasim-sa.yml` in the
+current directory, or the file given with `--config`. eqasim-sa does not search
+parent folders. Remedy: run the command from the eqasim folder, the folder that
+contains `eqasim-sa.yml`, or pass `--config FILE` before the command
+(`uv run eqasim-sa --config FILE plan 01-grid`). If the file does not exist yet,
+create it; a minimal one is:
+
+```yaml
+study: ../my-study
+data_path: ../eqasim-data
+```
+
+`--version` and `--help` work without a project file.
+
+## `unknown key '...' in project file ...` and other project-file errors
+
+Cause: `eqasim-sa.yml` has a key other than `study`, `data_path`,
+`model_config`, `scratch`, and `invocation` (the message lists them), lacks a
+required key (`missing required key 'study' in project file eqasim-sa.yml`),
+has a value of the wrong type (`key 'invocation' in project file ... must be a
+non-empty list of non-empty strings`), is not valid YAML, or names a study
+folder that is not a safe project name (`key 'study' in project file ...:
+project name ... must be one safe path segment of 1 to 64 characters`).
+Remedy: correct the named key, as described in the
+[CLI reference](cli-reference.md#project-file-and-configuration-names).
+
+## `unknown configuration '...'`
+
+Cause: the `NAME` given to a command is not a file of `<study>/configs/`.
+`NAME` is a file name, with or without `.yml`, with its exact case: `01-grid`
+or `01-grid.yml`, not `configs/01-grid.yml`, not an absolute path, and not a
+path with `..`. The message lists the available configurations. Remedy: give
+one of them. Accents never cause this error: `04-mobilité` finds the file
+whether its name stores `é` as one character or, as macOS often does, as `e`
+followed by an accent. `ambiguous configuration '...'` means that two files of
+`configs/` have names that differ only by this form: keep one of them. `the study has no configs folder` means that `init` has not been
+run for the study of `eqasim-sa.yml`: run `uv run eqasim-sa init` first.
+
+## The options `--meta-config`, `--project-name`, `--model-root` are refused
+
+Cause: these options were removed in 0.5.0, and `argparse` refuses them with
+exit code 2. Remedy: write the values of the old `init` options in
+`eqasim-sa.yml` and name the configuration as a positional `NAME`:
+`uv run eqasim-sa plan 01-grid` instead of `--meta-config configs/01-grid.yml`,
+and `--calibration 00-calibration` instead of `--calibration-meta-config`.
+See the [CLI reference](cli-reference.md).
+
+## `eqasim-sa requires Python 3.13 or later, but this environment runs Python ...` or `No module named 'pyarrow.lib'`
+
+The interpreter of the environment that runs eqasim-sa (the environment of your
+eqasim folder) is older than Python 3.13, or is not the Python the packages
+were installed for. This happens when the link `.venv/bin/python`
 (or `.venv\Scripts\python.exe`) points to another Python after the
 installation, for example after the Python versions managed by uv were
 reinstalled. Since 0.4.1, eqasim-sa reports it with the first message;
-version 0.4.0 fails inside pyarrow with the second one. In the eqasim-sa
-folder, recreate the environment with Python 3.13:
+version 0.4.0 fails inside pyarrow with the second one. In the eqasim
+folder, recreate the environment with Python 3.13 or later, for example:
 
-```bash
+```
 uv sync --locked --python 3.13
 ```
 
@@ -29,8 +79,9 @@ meta-configuration.
 ## `meta-config not found: ...` and other missing files
 
 Every command that reads a meta-configuration names the missing file:
-`meta-config not found: <path>` for the file given on the command line (as you
-typed it), and `model.root`, `model.data_manifest`, `model.lockfile`, or
+`meta-config not found: <path>` for the configuration file itself (a `NAME`
+that is not in `<study>/configs/` is refused before, see
+[`unknown configuration`](#unknown-configuration-)), and `model.root`, `model.data_manifest`, `model.lockfile`, or
 `calibration meta-config not found: <value> (a relative path is read from the
 meta-config folder)` for a path written in it. Remedy: check the path from the
 folder named in the message. A file that is not valid YAML stops with `cannot
@@ -52,7 +103,10 @@ Cause: an eqasim code file under `model.root` (`*.py`, `*.java`, `pom.xml`,
 `pyproject.toml`, `uv.lock`) was added, removed, or edited after the campaign
 was planned. The code is part of the campaign identity, and every run checks its
 fingerprint before starting. Remedy: restore the code as it was when the plan was
-sealed, or plan a new campaign with the new code. Files written in the eqasim
+sealed, or plan a new campaign with the new code. Adding or updating eqasim-sa
+with `uv add` edits the `pyproject.toml` and `uv.lock` of the eqasim folder, so
+it has the same effect: install eqasim-sa before planning, and plan again after
+an update. Files written in the eqasim
 `working_directory` and `output_path`, and in virtual or conda environments,
 are ignored. If another tool writes code files inside the eqasim folder, move
 its output elsewhere.
@@ -181,23 +235,57 @@ The message names it: `init inputs changed: model.root in configs/01-grid.yml`
 when a value that `init` fills in (`model.root`, `model.config`,
 `model.data_manifest`, `execution.scratch`, `execution.invocation`,
 `execution.machine_options.data_path`, `campaign`, `campaign_root`) differs
-from what this `init` would write, because an option differs from the first
-`init` or because the value was edited (values are compared as written, so
+from what this `init` would write, because a value of `eqasim-sa.yml` (or its
+location) differs from the first `init` or because the value was edited (values are compared as written, so
 an equivalent absolute `model.root` is a change); `init cannot parse
 configs/<file>: ParserError at line 9, column 11: expected ',' or ']', but got
 '<stream end>'` for a starter that is not valid YAML (the class may also be
 `ScannerError`, depending on where the parser stops); `foreign content in init project:
-configs/01-grid-structured.yml` for another file in `configs/`; `foreign
-content in init project: campaigns/<name>` for a campaign folder of your own;
+configs/notes.txt (configs/ holds the .yml configurations and the analyses
+folder)` for an entry of `configs/` that no `NAME` designates (a `.yaml` file,
+a hidden file, a folder; the `.DS_Store`, `._<name>`, `Thumbs.db`, and
+`desktop.ini` files that Finder and Explorer write are ignored, here and in
+every other folder of the study, see
+[Rerunning `init`](cli-reference.md#rerunning-init-on-an-existing-project)); `foreign content in init project:
+configs/04-grid-spy.yml` for a configuration that is a symbolic link, a folder,
+or a file with a second hard link; `foreign content in init project:
+campaigns/<name>` for a file or a symbolic link directly in `campaigns/`;
 `foreign content in init campaign <campaign>: notes.txt` for a file of your
-own inside a campaign folder; `foreign content in init project:
+own inside a starter's campaign folder; `foreign content in init project:
 configs/analyses/link.py` for a symbolic link among your analysis scripts;
 `foreign content in init project: scratch` when the first `init` put the
-scratch in the project (the default) and `--scratch` now names another folder.
-Nothing is written. Remedy: the rerun is never needed to continue working;
-`plan`, `run`, `check`, `estimate`, and `analyze` keep working. To rerun it
-anyway, give the same options as the first `init`, restore the named value,
-and move other files and campaign folders out of the project.
+scratch in the project (the default) and `scratch` in `eqasim-sa.yml` now names
+another folder. Nothing is written. Remedy: the rerun is never needed to
+continue working; `plan`, `run`, `check`, `estimate`, and `analyze` keep
+working (except `plan` for a file directly in `.eqasim-sa/`, see the next
+section). To
+rerun it anyway, restore in `eqasim-sa.yml` the values of the first
+`init`, restore the named value,
+and move the named file out of the project, or rename it (`04-grid.yaml` to
+`04-grid.yml`). Your own `.yml` configurations and their campaign folders are
+accepted: they never need to move. When the named entry starts with
+`.eqasim-sa/`, never move that folder: see the next section.
+
+## `campaign technical directory contains foreign state: .eqasim-sa/...` or `foreign content in init campaign ...: .eqasim-sa/...`
+
+Cause: the hidden `.eqasim-sa/` folder of a campaign holds its technical state
+(the `locks/` of `run` and `analyze`, the `transactions/` of `plan`, and the
+`slurm/` folder), and it accepts nothing else, not even the files of Finder and
+Explorer. With hidden files shown (Cmd+Shift+. in the macOS Finder), opening
+`.eqasim-sa/` or one of its folders writes a `.DS_Store` there (`Thumbs.db` or
+`desktop.ini` with the Windows Explorer, `._<name>` on a volume that is neither
+APFS nor HFS+). `plan` then stops with `campaign technical directory contains
+foreign state: .eqasim-sa/.DS_Store` (for a file directly in `.eqasim-sa/`)
+and a rerun of `init` with `foreign content in init campaign <campaign>:
+.eqasim-sa/.DS_Store` (or `.eqasim-sa/locks/.DS_Store`). `run`, `check`,
+`estimate`, `analyze`, and `plot` are not affected. Remedy: delete only the
+named file, for example `rm campaigns/<campaign>/.eqasim-sa/.DS_Store` (in
+PowerShell, `Remove-Item -Force campaigns\<campaign>\.eqasim-sa\Thumbs.db`),
+then run the command again. Never move, rename, or delete the `.eqasim-sa/`
+folder itself or its `locks/` and `transactions/` folders: they hold the state
+that lets an interrupted `run`, `plan`, or `analyze` recover. A file that is not
+one of these metadata files was put there by someone else: identify it before
+deleting it.
 
 ## `plan differs; choose a new campaign_root`
 
@@ -211,7 +299,24 @@ Renaming a campaign also changes its default `design_seed`.
 
 Cause: residual state or unrelated content exists in the root. Remedy: identify
 its provenance. For a new study, choose an empty root. Do not create a plan over
-existing state.
+existing state. The `.DS_Store`, `._<name>`, `Thumbs.db`, and `desktop.ini`
+files of Finder and Explorer are not state: they are ignored.
+
+## `data tree contains an extra file: .DS_Store`
+
+Cause: a file appeared in the data folder (`data_path`) after `init` hashed it
+into `manifest.json`, typically the `.DS_Store` that the macOS Finder writes
+into a folder you open (`Thumbs.db` or `desktop.ini` for the Windows
+Explorer). Unlike the study folders, the data folder is sealed file by file:
+its hash is part of every campaign's identity, so `run` stops before
+executing. Remedy: delete that file; nothing else changes. If
+`manifest.json` itself lists such a file (it was there at `init`) and the
+message is `data tree content does not match manifest: .DS_Store` or `data
+tree is missing manifest file: .DS_Store`, put the data folder back as it was
+hashed, or rerun `init --regenerate-data-manifest`, after which a campaign
+planned before refuses to resume (see
+[Rerunning `init`](cli-reference.md#rerunning-init-on-an-existing-project)).
+Avoid opening the data folder in Finder or Explorer.
 
 ## `campaign <campaign> has no plan yet: run plan first`
 
@@ -223,7 +328,7 @@ the meta-configuration of the named campaign, then `check` or `estimate` again.
 
 Cause: `estimate`, or the `diskSpace` item of `check`, found no completed run to
 measure, neither in the calibration campaigns (those of
-`calibration.meta_configs` and of `--calibration-meta-config`) nor in the
+`calibration.meta_configs` and of `--calibration`) nor in the
 campaign itself. The message says what to run:
 
 - `run campaign <campaign> first`: no calibration campaign is referenced, so the
@@ -250,8 +355,8 @@ Cause: a key is misspelled, misplaced, or does not belong to the chosen method
 the keys allowed at that level; `missing required` names a required key that is
 absent and `unknown` names the key that is refused. Remedy: correct the key as
 described in the [YAML reference](yaml-reference.md). Once the file loads,
-`"${SA[@]}" show-config FILE` prints the complete configuration that eqasim-sa
-uses.
+`uv run eqasim-sa show-config NAME` prints the complete configuration that
+eqasim-sa uses.
 
 ## `declare simulation seeds in experiment.seeds, not parameters.seed`
 
@@ -477,7 +582,11 @@ removes the need. `check` reads that registry value, read-only, and passes when 
 is enabled; eqasim-sa never changes it. If a future eqasim needs a smaller budget,
 `check` instead names the longest `execution.scratch` that fits (`choose an
 execution.scratch of at most N characters`); put the scratch on a short path such
-as `C:\esa` in that case. On Linux and macOS the limits are 4096 and 1024
+as `C:\esa` in that case, by writing `scratch: C:\esa` in `eqasim-sa.yml` and,
+for a study already initialized, the same value under the "Machine-specific
+values" comment of each starter (a rerun of `init` refuses a starter whose
+`execution.scratch` differs from `eqasim-sa.yml`: `init inputs changed:
+execution.scratch in configs/<file>`). On Linux and macOS the limits are 4096 and 1024
 characters and `check` only warns.
 
 ## Campaign or output name refused
@@ -509,8 +618,9 @@ with `the slurm backend requires Linux; run eqasim-sa on the cluster`, and `run`
 refuses with the same message. Prepare the study on your PC, copy it to the
 cluster with `scp`, `sftp`, or any copy tool, render the machine paths again (the
 `__MACHINE_*__` markers of `protocols/*/` with `render_protocol.py`, or edit the
-YAML paths), and run `plan`, `check`, and `run` on the cluster. The PC never
-submits jobs.
+YAML paths), and run `plan`, `check`, and `run` on the cluster, from an eqasim
+folder where eqasim-sa is installed and whose `eqasim-sa.yml` names the copied
+study. The PC never submits jobs.
 
 ## `campaign runs were executed on another machine`
 
@@ -546,7 +656,7 @@ submitting host and enforced inside the Slurm job.
 The machine identity includes the environment variables of the process that
 runs eqasim-sa: both their names and their values. `VIRTUAL_ENV` does not
 count: eqasim-sa removes it from the environment of eqasim and of analysis
-scripts, because it names eqasim-sa's own environment. Every other variable
+scripts, because it names the environment eqasim-sa runs in. Every other variable
 counts except these per-session ones: `DISPLAY`, `HOSTNAME`, `ITERM_SESSION_ID`, `OLDPWD`, `PWD`, `SECURITYSESSIONID`, `SHLVL`, `SSH_AUTH_SOCK`, `SSH_CLIENT`, `SSH_CONNECTION`, `SSH_TTY`, `TEMP`, `TERM_PROGRAM_VERSION`, `TERM_SESSION_ID`, `TMP`, `TMPDIR`, `WINDOWID`, `WT_PROFILE_ID`, `WT_SESSION`, `XDG_SESSION_ID`, `XDG_VTNR`, `_`, and every variable whose name starts with
 `SLURM_` or `SUBMITIT_`. Opening a new terminal of the same kind therefore does
 not trigger the refusal, but resuming `run` from a different environment may:
@@ -641,10 +751,12 @@ command is running.
 `analyze` does not need the data tree or the scratch, and never compares the
 execution evidence with the analyzing machine. It needs: the campaign folder copied
 back (`scp` or `sftp`), the meta-configuration with the machine paths edited
-for that machine, the eqasim folder (its code, configuration, and
-`uv.lock` may differ from the runs: `analyze` checks the meta-configuration
-against what `plan.parquet` sealed), and a data manifest file (a small JSON
-file; the data tree itself is not needed).
+for that machine, the eqasim folder with eqasim-sa installed in its environment
+and an `eqasim-sa.yml` whose `study` names the copied study (its code,
+configuration, and `uv.lock` may differ from the runs: `analyze` checks the
+meta-configuration against what `plan.parquet` sealed), and a data manifest
+file (a small JSON file; the data tree itself is not needed). Run
+`uv run eqasim-sa analyze NAME` from that eqasim folder.
 `metaConfigSha256` is published provenance, not an equality constraint, so
 different machine paths do not block analysis. With [analysis
 scripts](analysis-scripts.md), it also needs the scripts and eqasim's Python

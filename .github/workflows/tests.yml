@@ -10,10 +10,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv python install 3.13
-      - run: uv run --extra test pytest -q
+      - run: uv python install ${{ matrix.python }}
+      - run: uv lock --check
+      - run: uv run --locked --extra test pytest -q

@@ -51,9 +51,11 @@ fictitious path, and do not remove a factor simply because its Morris rank seeme
 low: screening never proves that a factor can be fixed.
 
 The steps below assume that you completed the
-[canonical Morris example](what-when-how-canonical_morris.md), that `$ROOT` and
-the Bash array `SA` are defined, and that `mon-analyse-sa/` contains the
-manifest, scratch directory, and a complete resource calibration.
+[canonical Morris example](what-when-how-canonical_morris.md), that you run the
+commands from the eqasim folder, that `$ROOT` is defined there as in the
+canonical Morris example for the renderer's Bash snippets, and that
+`mon-analyse-sa/` contains the manifest, scratch directory, and a complete
+resource calibration.
 
 ## The end-to-end FP case
 
@@ -169,13 +171,20 @@ not a general rule.
 
 ### 5. Render the FP campaign
 
-From the `openmole-eqasim` root, after canonical Morris production:
+From the eqasim folder, after canonical Morris production, render the campaign
+into the `configs/` folder of the study. As for
+[canonical Morris](what-when-how-canonical_morris.md#5-render-and-run-the-pilot),
+`$ROOT/eqasim-sa` is a copy of the eqasim-sa source at the installed version
+(the protocols are not part of the installed package), the renderer requires
+absolute paths, and the snippet is Bash (on Windows, run it from Git Bash, or
+write the same command on one line with absolute paths in PowerShell or cmd):
 
 ```bash
-uv run --project "$ROOT/eqasim-sa" --locked python \
+ROOT="$(cd .. && pwd -P)"
+uv run python \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/03-multiscramble-fp.yml" \
-  "$ROOT/rendered/multiscramble-fp.yml" \
+  "$ROOT/mon-analyse-sa/configs/multiscramble-fp.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
   --model-root "$ROOT/eqasim-france" \
   --data-manifest "$ROOT/mon-analyse-sa/manifest.json" \
@@ -194,15 +203,12 @@ fingerprint, data manifest, lockfile, and `eqasim-sa` version.
 
 ### 6. Plan, estimate, and run
 
-```bash
-TARGET="$ROOT/rendered/multiscramble-fp.yml"
-CALIBRATION="$ROOT/mon-analyse-sa/configs/00-calibration.yml"
-
-"${SA[@]}" plan --meta-config "$TARGET"
-"${SA[@]}" check --meta-config "$TARGET" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" estimate --meta-config "$TARGET" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" run --meta-config "$TARGET"
-"${SA[@]}" analyze --meta-config "$TARGET"
+```
+uv run eqasim-sa plan multiscramble-fp
+uv run eqasim-sa check multiscramble-fp --calibration 00-calibration
+uv run eqasim-sa estimate multiscramble-fp --calibration 00-calibration
+uv run eqasim-sa run multiscramble-fp
+uv run eqasim-sa analyze multiscramble-fp
 ```
 
 The specified calibration must already contain at least one complete run and be
@@ -250,8 +256,8 @@ produce an authorized, robust final claim.
 
 Optionally, draw the figures of the published analysis:
 
-```bash
-"${SA[@]}" plot --meta-config "$TARGET"
+```
+uv run eqasim-sa plot multiscramble-fp
 ```
 
 Valid for `multiscramble_sobol`: `output-summary` (one row per indicator: median, q05 to q95 and min to max across the plan positions, never model uncertainty); `multiscramble-indices` (first and total order means with their CI at the last checkpoint, with the rank of each actionable factor under the objective's ranking rule); `multiscramble-convergence` (CI width against the base sample size N; needs the convergence table and the governed report); and `multiscramble-by-scramble` (one point per scramble and per factor at the last checkpoint). Each carries the foot line with `claimAuthorized` (currently always `false`): none of them authorizes a final claim. See [Figures](workflow-and-results.md#figures).
@@ -267,10 +273,10 @@ scramble seeds.
 Call the renderer in the same way, replacing the source, output, and root:
 
 ```bash
-uv run --project "$ROOT/eqasim-sa" --locked python \
+uv run python \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/04-multiscramble-ff.yml" \
-  "$ROOT/rendered/multiscramble-ff.yml" \
+  "$ROOT/mon-analyse-sa/configs/multiscramble-ff.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
   --model-root "$ROOT/eqasim-france" \
   --data-manifest "$ROOT/mon-analyse-sa/manifest.json" \
@@ -283,21 +289,18 @@ uv run --project "$ROOT/eqasim-sa" --locked python \
 
 Then run the complete FF campaign separately from FP:
 
-```bash
-FF_TARGET="$ROOT/rendered/multiscramble-ff.yml"
-CALIBRATION="$ROOT/mon-analyse-sa/configs/00-calibration.yml"
-
-"${SA[@]}" plan --meta-config "$FF_TARGET"
-"${SA[@]}" check --meta-config "$FF_TARGET" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" estimate --meta-config "$FF_TARGET" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" run --meta-config "$FF_TARGET"
-"${SA[@]}" analyze --meta-config "$FF_TARGET"
+```
+uv run eqasim-sa plan multiscramble-ff
+uv run eqasim-sa check multiscramble-ff --calibration 00-calibration
+uv run eqasim-sa estimate multiscramble-ff --calibration 00-calibration
+uv run eqasim-sa run multiscramble-ff
+uv run eqasim-sa analyze multiscramble-ff
 ```
 
 The FF plan contains `4 × 64 × 8 = 2,048` structural positions projected onto
 the same **36 unique runs**. Then read `multiscramble-sobol-indices.parquet` in
 the current analysis generation of
-`$ROOT/mon-analyse-sa/campaigns/multiscramble-ff/` (the
+`mon-analyse-sa/campaigns/multiscramble-ff/` (the
 `analysis/generations/<generationId>/` folder named by
 `analysis-generation.json`).
 

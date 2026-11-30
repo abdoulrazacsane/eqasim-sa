@@ -33,7 +33,8 @@ from eqasim_sa.adapters.estimate import estimate_from_meta_config
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters.plot import plot_from_meta_config
 from eqasim_sa.adapters.meta_config_defaults import resolve_meta_config_document
-from eqasim_sa.adapters.project_init import init_from_inputs
+from eqasim_sa.adapters.project_file import load_project_file
+from eqasim_sa.adapters.project_init import init_from_inputs, init_from_project
 from eqasim_sa.adapters.worker import ordered_results, worker_batches
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analyze import analyze
@@ -467,10 +468,11 @@ def main() -> int:
             run_from_meta_config,
             estimate_from_meta_config,
             check_from_meta_config,
-            init_from_inputs,
+            init_from_project,
             analyze_from_meta_config,
             show_config_from_meta_config,
             plot_from_meta_config,
+            load_project_file,
         )
     except KeyboardInterrupt:
         return 130

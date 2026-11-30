@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from eqasim_sa.adapters.project_file import PROJECT_FILE, load_project_file
 from eqasim_sa.core.run import RunSpec, run_one
 
 EQASIM_PARAMETERS = {"sampling_rate", "hts", "income_assignation_method"}
@@ -51,12 +52,89 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload, sort_keys=True, allow_nan=False))
 
 
+USAGE_EXAMPLE = f"""\
+Run eqasim-sa from your eqasim folder, next to its project file {PROJECT_FILE}
+(or pass --config FILE before the command). A minimal {PROJECT_FILE}:
+
+  study: ../my-study
+  data_path: ../eqasim-data
+
+Then, for example:
+
+  uv run eqasim-sa init
+  uv run eqasim-sa plan 00-calibration
+  uv run eqasim-sa run 00-calibration
+  uv run eqasim-sa plan 01-grid
+  uv run eqasim-sa check 01-grid
+  uv run eqasim-sa estimate 01-grid
+  uv run eqasim-sa run 01-grid
+  uv run eqasim-sa analyze 01-grid
+  uv run eqasim-sa plot 01-grid
+
+NAME is a configuration of <study>/configs/, given with or without .yml.
+"""
+INIT_EPILOG = f"""\
+Example, from the eqasim folder: uv run eqasim-sa init
+
+Keys of {PROJECT_FILE} (relative paths are read from its folder, the eqasim
+folder, which is the model root):
+
+  study: ../my-study          required; the study folder, created by init;
+                              its name prefixes the campaign names
+  data_path: ../eqasim-data   required; the eqasim input data
+  model_config: config.yml    optional; the eqasim configuration
+                              (default: config.yml)
+  scratch: ../scratch         optional; local scratch, created when absent
+                              (default: <study>/scratch)
+  invocation: [uv, run, --locked, python, -m, synpp]
+                              optional; the synpp command (this default)
+
+The study manifest hashes the complete data tree. A rerun keeps your edits,
+recreates missing generated files, and refuses a project file value that
+differs from what the starters record.
+"""
+NAME_HELP = (
+    "configuration of <study>/configs/, with or without .yml (for example 01-grid)"
+)
+
+
+def _add_name(command: argparse.ArgumentParser) -> None:
+    command.add_argument("name", metavar="NAME", help=NAME_HELP)
+
+
+def _add_calibration(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--calibration",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help=(
+            "resource-calibration configuration of <study>/configs/, used in "
+            "addition to the calibration.meta_configs of NAME; repeat for several"
+        ),
+    )
+
+
 def parser() -> argparse.ArgumentParser:
     """Build the argument parser for every installed command."""
 
-    result = argparse.ArgumentParser(prog="eqasim-sa")
+    result = argparse.ArgumentParser(
+        prog="eqasim-sa",
+        description="Sensitivity-analysis runner for eqasim pipelines.",
+        epilog=USAGE_EXAMPLE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     result.add_argument(
         "--version", action=_VersionAction, help="print the installed version and exit"
+    )
+    # dest differs from the --config of the internal fake-run command.
+    result.add_argument(
+        "--config",
+        dest="project_file",
+        type=Path,
+        default=Path(PROJECT_FILE),
+        metavar="FILE",
+        help=f"project file (default: ./{PROJECT_FILE} in the current directory)",
     )
     # The internal commands fake-run and eqasim-run are left out of the usage
     # line (explicit metavar) and of the command list in --help (they are added
@@ -68,74 +146,36 @@ def parser() -> argparse.ArgumentParser:
         "init",
         help="create a complete sensitivity-analysis project",
         description=(
-            "Create a sensitivity-analysis project for an eqasim folder: starter "
-            "meta-configurations, a README, and the data manifest, without "
-            "planning or executing any campaign."
+            "Create the study the project file names (starter meta-configurations,\n"
+            "a README, and the data manifest), without planning or executing any\n"
+            "campaign. Every input comes from the project file, by default\n"
+            f"{PROJECT_FILE} in the current directory."
         ),
-        epilog=(
-            "Example: eqasim-sa init --project-name my-study --model-root eqasim-france "
-            "--data-path eqasim-data --scratch /tmp/eqasim-scratch. "
-            "The project-local manifest hashes the complete data tree. "
-            "Repeat --invocation once per command argument when overriding the default."
-        ),
-    )
-    init.add_argument(
-        "--project-name", required=True, metavar="NAME",
-        help="safe project and campaign prefix (1 to 64 characters)",
-    )
-    init.add_argument(
-        "--directory", type=Path, metavar="PATH",
-        help="project output directory (default: ./NAME)",
-    )
-    init.add_argument(
-        "--model-root", type=Path, default=Path("eqasim-france"), metavar="PATH",
-        help="eqasim-france folder (default: ./eqasim-france)",
-    )
-    init.add_argument(
-        "--model-config", type=Path, default=Path("config.yml"), metavar="FILE",
-        help="eqasim config, relative to --model-root or absolute (default: config.yml)",
+        epilog=INIT_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     init.add_argument(
         "--regenerate-data-manifest",
         action="store_true",
-        help="rebuild and atomically replace <directory>/manifest.json",
-    )
-    init.add_argument(
-        "--data-path", type=Path, default=Path("eqasim-data"), metavar="PATH",
-        help="existing eqasim input-data directory (default: ./eqasim-data)",
-    )
-    init.add_argument(
-        "--scratch", type=Path, metavar="PATH",
-        help="local scratch directory, created when absent (default: <directory>/scratch)",
-    )
-    init.add_argument(
-        "--invocation", action="append", default=None, metavar="ARG",
-        help=(
-            "one argument of the synpp command; repeat in argv order "
-            "(default: uv run --locked python -m synpp)"
-        ),
+        help="rebuild and atomically replace <study>/manifest.json",
     )
     show = commands.add_parser(
         "show-config",
         help="show the complete meta-config with defaults applied",
     )
-    show.add_argument("meta_config", type=Path)
+    _add_name(show)
     plan = commands.add_parser("plan", help="seal a deterministic experiment plan")
-    plan.add_argument("--meta-config", type=Path, required=True)
+    _add_name(plan)
     run = commands.add_parser("run", help="execute every unique run in a sealed plan")
-    run.add_argument("--meta-config", type=Path, required=True)
+    _add_name(run)
     estimate = commands.add_parser(
         "estimate", help="estimate the compute time and disk space of a planned campaign"
     )
-    estimate.add_argument("--meta-config", type=Path, required=True)
-    estimate.add_argument(
-        "--calibration-meta-config", type=Path, action="append", default=[]
-    )
+    _add_name(estimate)
+    _add_calibration(estimate)
     check = commands.add_parser("check", help="check a planned campaign before running it")
-    check.add_argument("--meta-config", type=Path, required=True)
-    check.add_argument(
-        "--calibration-meta-config", type=Path, action="append", default=[]
-    )
+    _add_name(check)
+    _add_calibration(check)
     check.add_argument(
         "--smoke",
         action="store_true",
@@ -144,7 +184,7 @@ def parser() -> argparse.ArgumentParser:
     analyze = commands.add_parser(
         "analyze", help="compute indicators and sensitivity results from run archives"
     )
-    analyze.add_argument("--meta-config", type=Path, required=True)
+    _add_name(analyze)
     analyze.add_argument(
         "--descriptive-only",
         action="store_true",
@@ -153,12 +193,12 @@ def parser() -> argparse.ArgumentParser:
     plot = commands.add_parser(
         "plot", help="draw the figures valid for the published analysis"
     )
-    plot.add_argument("--meta-config", type=Path, required=True)
+    _add_name(plot)
     plot.add_argument(
         "--figure",
         action="append",
         default=[],
-        metavar="NAME",
+        metavar="FIGURE",
         help="draw only this figure; repeat for several (default: every valid figure)",
     )
     fake = commands.add_parser("fake-run")
@@ -199,18 +239,34 @@ def dispatch(
     analyze_factory: Any = None,
     show_config_factory: Any = None,
     plot_factory: Any = None,
+    project_factory: Any = load_project_file,
 ) -> int:
-    """Dispatch one parsed command and emit its stable JSON response."""
+    """Dispatch one parsed command and emit its stable JSON response.
+
+    Public commands read the project file (``--config``, by default
+    ``./eqasim-sa.yml``) and name a configuration of ``<study>/configs/``;
+    ``project_factory`` loads that file. The internal commands do not read it.
+    """
 
     arguments = parser().parse_args()
     if arguments.command is None:
         parser().print_help()
         return 0
+
+    def meta_config() -> Path:
+        return project_factory(arguments.project_file).meta_config(arguments.name)
+
+    def meta_configs() -> tuple[Path, tuple[Path, ...]]:
+        project = project_factory(arguments.project_file)
+        return project.meta_config(arguments.name), tuple(
+            project.meta_config(name) for name in arguments.calibration
+        )
+
     if arguments.command == "show-config":
         try:
             if show_config_factory is None:
                 raise RuntimeError("show-config adapter is not configured")
-            text = show_config_factory(arguments.meta_config)
+            text = show_config_factory(meta_config())
             buffer = getattr(sys.stdout, "buffer", None)
             if buffer is None:
                 print(text, end="")
@@ -229,7 +285,7 @@ def dispatch(
         empty = {
             "status": "failed",
             "initVersion": 3,
-            "projectName": arguments.project_name,
+            "projectName": None,
             "manifest": None,
             "readme": None,
             "metaConfigs": {
@@ -244,22 +300,9 @@ def dispatch(
         try:
             if init_factory is None:
                 raise RuntimeError("init adapter is not configured")
-            invocation = tuple(
-                arguments.invocation
-                or [
-                    "uv", "run", "--locked", "python", "-m", "synpp",
-                ]
-            )
-            payload = init_factory(
-                arguments.project_name,
-                arguments.directory or Path(arguments.project_name),
-                arguments.model_root,
-                arguments.data_path,
-                arguments.scratch,
-                invocation,
-                arguments.model_config,
-                arguments.regenerate_data_manifest,
-            )
+            project = project_factory(arguments.project_file)
+            empty["projectName"] = project.name
+            payload = init_factory(project, arguments.regenerate_data_manifest)
             emit(payload)
             return 0
         except (Exception, KeyboardInterrupt) as error:
@@ -279,7 +322,7 @@ def dispatch(
         try:
             if plan_factory is None:
                 raise RuntimeError("plan adapter is not configured")
-            result = plan_factory(arguments.meta_config)
+            result = plan_factory(meta_config())
             payload = {
                 "status": result.status,
                 "path": str(result.path),
@@ -315,7 +358,7 @@ def dispatch(
         try:
             if run_factory is None:
                 raise RuntimeError("run adapter is not configured")
-            payload = run_factory(arguments.meta_config)
+            payload = run_factory(meta_config())
             emit(payload)
             return 0 if payload["status"] == "completed" else 1
         except Exception as error:
@@ -343,9 +386,7 @@ def dispatch(
         try:
             if estimate_factory is None:
                 raise RuntimeError("estimate adapter is not configured")
-            payload = estimate_factory(
-                arguments.meta_config, tuple(arguments.calibration_meta_config)
-            )
+            payload = estimate_factory(*meta_configs())
             emit(payload)
             return 0
         except Exception as error:
@@ -356,11 +397,7 @@ def dispatch(
         try:
             if check_factory is None:
                 raise RuntimeError("check adapter is not configured")
-            payload = check_factory(
-                arguments.meta_config,
-                tuple(arguments.calibration_meta_config),
-                arguments.smoke,
-            )
+            payload = check_factory(*meta_configs(), arguments.smoke)
         except Exception as error:
             message = re.sub(
                 r"(?<![A-Za-z0-9_.-])/(?:[^\s:;,]+)",
@@ -414,10 +451,11 @@ def dispatch(
         try:
             if analyze_factory is None:
                 raise RuntimeError("analyze adapter is not configured")
+            path = meta_config()
             payload = (
-                analyze_factory(arguments.meta_config, descriptive_only=True)
+                analyze_factory(path, descriptive_only=True)
                 if arguments.descriptive_only
-                else analyze_factory(arguments.meta_config)
+                else analyze_factory(path)
             )
             emit(payload)
             return 0
@@ -429,7 +467,7 @@ def dispatch(
         try:
             if plot_factory is None:
                 raise RuntimeError("plot adapter is not configured")
-            payload = plot_factory(arguments.meta_config, tuple(arguments.figure))
+            payload = plot_factory(meta_config(), tuple(arguments.figure))
             emit(payload)
             return 0
         except (Exception, KeyboardInterrupt) as error:

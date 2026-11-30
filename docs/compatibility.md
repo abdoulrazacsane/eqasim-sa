@@ -2,11 +2,31 @@
 
 **English** | [Français](../docs-fr/compatibility.md)
 
-This page describes `eqasim-sa` 0.4.4; the [changelog](../CHANGELOG.md) lists
+This page describes `eqasim-sa` 0.5.0; the [changelog](../CHANGELOG.md) lists
 its changes since 0.3.0, among them structured factors,
-an eqasim model identified without Git, analysis scripts, `show-config`, and
-`plot`. The Python parser and analysis code are authoritative. There is no backward compatibility:
+an eqasim model identified without Git, analysis scripts, `show-config`,
+`plot`, and, in 0.5.0, the synpp-style use: eqasim-sa is installed in the
+eqasim folder, reads the project file `eqasim-sa.yml`, and names configurations
+as `uv run eqasim-sa plan 01-grid`. The Python parser and analysis code are authoritative. There is no backward compatibility:
 only the current formats are read, and nothing is migrated.
+
+## Command line
+
+0.5.0 changed the command line only; the meta-configurations, plans, run
+archives, and analysis generations keep their formats. The options
+`--meta-config`, `--calibration-meta-config`, and the `init` options
+`--project-name`, `--directory`, `--model-root`, `--model-config`,
+`--data-path`, `--scratch`, and `--invocation` are removed, without aliases:
+`init` reads the project file `eqasim-sa.yml`, the other commands take the
+configuration as a positional `NAME` of `<study>/configs/`, and `check` and
+`estimate` take `--calibration NAME`. See the
+[CLI reference](cli-reference.md#project-file-and-configuration-names). The
+starters written by 0.5.0 differ from those of 0.4 only by their comment above
+the machine-specific values, so a rerun of `init` on a 0.4 study lists them in
+`kept`. Installing or updating eqasim-sa with `uv add` changes the
+`pyproject.toml` and `uv.lock` of the eqasim folder, which are part of the
+eqasim code fingerprint, and the eqasim-sa version is part of the context: a
+campaign planned with 0.4 is not resumed by 0.5.0; plan a new campaign.
 
 ## Plan and method matrix
 
@@ -95,10 +115,10 @@ excluded from FP/FF decision ranks.
 ## Platforms and hash domains
 
 `eqasim-sa` supports Windows 10+, macOS 13+, and Linux natively with the `local`
-backend (the suite is tested on Linux, Python 3.13: 1599 passed, 4 skipped; the
-GitHub Actions CI workflow `.github/workflows/tests.yml` runs it on Ubuntu,
-macOS, and Windows, and no Windows or macOS result is claimed until CI has run);
-`slurm` is Linux only.
+backend (the GitHub Actions CI workflow `.github/workflows/tests.yml` runs the
+test suite on Ubuntu,
+macOS, and Windows with Python 3.13 and 3.14, and no Windows or macOS result is
+claimed until CI has run); `slurm` is Linux only.
 Plans and their evidence use exactly the domains below:
 
 | Domain | Current |
@@ -161,6 +181,7 @@ Nantes protocol has been planned or executed.
 
 | Release | Python | Plan schemas read/written | Analysis manifest | Migration |
 | --- | --- | --- | --- | --- |
+| 0.5.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.4.4 | `>=3.13,<3.14` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.4.3 | `>=3.13,<3.14` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.4.2 | `>=3.13,<3.14` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |

@@ -15,7 +15,6 @@ from typing import Callable, Mapping, Sequence
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from eqasim_sa.utils import platform
 from eqasim_sa.utils.arrow import read_parquet
 from eqasim_sa.utils.filesystem import (
     FileState,
@@ -29,8 +28,10 @@ from eqasim_sa.utils.filesystem import (
 from eqasim_sa.core.indicators import ArtifactSet, validate_output_name
 from eqasim_sa.core.ledger import (
     RUN_ID,
+    ArchiveState,
     CompletionState,
     RunRecord,
+    archive_state,
     completion_marker_names,
     completion_state,
 )
@@ -60,9 +61,21 @@ class RunSnapshot:
     completion: CompletionState
     marker: StableFile
     archive: Path
-    archive_state: FileState
+    archive_state: ArchiveState
     artifacts: tuple[StableFile, ...]
     descriptor: Mapping[str, object]
+
+    def archive_unchanged(self) -> bool:
+        """Whether the archive folder is still the captured one, holding the
+        same archived files; Finder and Explorer metadata files do not count."""
+
+        try:
+            return (
+                archive_state(self.archive, self.archive_state.names)
+                == self.archive_state
+            )
+        except (OSError, ValueError, RuntimeError):
+            return False
 
     @property
     def durable_bytes(self) -> int:
@@ -242,11 +255,11 @@ class CampaignSnapshot:
                 raise RuntimeError("captured completion marker disappeared")
             marker = completion.marker
             archive = completion.archive
-            archive_state = completion.archive_state
+            archive_state_ = completion.archive_state
             artifacts = completion.captured_artifacts
             descriptor = completion_descriptor(run_id, completion)
             if (
-                directory_state(archive) != archive_state
+                archive_state(archive, archive_state_.names) != archive_state_
                 or not _stable_state_is_current(marker)
                 or any(
                     not _stable_state_is_current(artifact) for artifact in artifacts
@@ -258,7 +271,7 @@ class CampaignSnapshot:
                 completion,
                 marker,
                 archive,
-                archive_state,
+                archive_state_,
                 artifacts,
                 MappingProxyType(descriptor),
             )
@@ -365,11 +378,16 @@ class CampaignSnapshot:
 
     @property
     def tracked_states(self) -> tuple[tuple[Path, FileState], ...]:
+        """The plan, markers and archived files with their captured state.
+
+        The archive folders are not listed: their own times change when Finder
+        or Explorer writes a metadata file into them; ``archives_unchanged``
+        checks them."""
+
         states = [(self.plan_source.path, self.plan_source.state)]
         for selected in self.runs.values():
             states.extend(
                 (
-                    (selected.archive, selected.archive_state),
                     (selected.marker.path, selected.marker.state),
                     *(
                         (artifact.path, artifact.state)
@@ -378,6 +396,11 @@ class CampaignSnapshot:
                 )
             )
         return tuple(states)
+
+    def archives_unchanged(self) -> bool:
+        """Whether every selected archive folder still holds the captured files."""
+
+        return all(selected.archive_unchanged() for selected in self.runs.values())
 
     def materialize(self, destination: Path) -> MaterializedCampaign:
         destination.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -453,7 +476,7 @@ class CampaignSnapshot:
             )
         for selected in self.runs.values():
             verify_stable_file(selected.marker)
-            if directory_state(selected.archive) != selected.archive_state:
+            if not selected.archive_unchanged():
                 raise RuntimeError(
                     f"selected analysis archive changed: {selected.archive}"
                 )
@@ -482,7 +505,7 @@ class CampaignSnapshot:
             verify_stable_file(self.plan_source)
             for selected in self.runs.values():
                 verify_stable_file(selected.marker)
-                if directory_state(selected.archive) != selected.archive_state:
+                if not selected.archive_unchanged():
                     raise RuntimeError(
                         f"selected analysis archive changed: {selected.archive}"
                     )
@@ -566,18 +589,6 @@ def completion_descriptor(run_id: str, completion: CompletionState) -> dict:
             json.loads(evidence_bytes) if evidence_bytes is not None else None
         ),
     }
-
-
-def directory_state(path: Path) -> FileState:
-    """Capture metadata for a regular, non-symlink analysis archive directory."""
-
-    try:
-        info = path.lstat()
-    except OSError as error:
-        raise ValueError(f"analysis archive is not a regular directory: {path}") from error
-    if not stat.S_ISDIR(info.st_mode) or platform.is_link(path):
-        raise ValueError(f"analysis archive is not a regular directory: {path}")
-    return file_state(info)
 
 
 def _stable_state_is_current(snapshot: StableFile) -> bool:

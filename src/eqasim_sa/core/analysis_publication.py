@@ -34,6 +34,7 @@ from eqasim_sa.utils.filesystem import (
     write_parquet_exclusive,
 )
 from eqasim_sa.core.indicators import ArtifactSet
+from eqasim_sa.utils.names import is_os_metadata_file
 from eqasim_sa.core.software_identity import (
     SoftwareIdentity,
     verify_software_source_states,
@@ -157,8 +158,19 @@ def _domain_digest(domain: bytes, value: object) -> str:
     return hashlib.sha256(domain + _canonical(value)).hexdigest()
 
 
+def _entries(path: Path) -> tuple[Path, ...]:
+    """Entries of an analysis folder, without the metadata files Finder and
+    Explorer write into a folder the user opens (``is_os_metadata_file``).
+
+    No such name is an analysis output, and the outputs are verified by their
+    recorded sha256, never by the folder listing: ignoring them weakens nothing.
+    """
+
+    return tuple(entry for entry in path.iterdir() if not is_os_metadata_file(entry))
+
+
 def _validate_generation_inventory(generations: Path) -> None:
-    for generation in generations.iterdir():
+    for generation in _entries(generations):
         info = generation.lstat()
         if (
             not stat.S_ISDIR(info.st_mode)
@@ -168,7 +180,7 @@ def _validate_generation_inventory(generations: Path) -> None:
             raise ValueError(
                 f"analysis generations contain unexpected content: {generation}"
             )
-        outputs = tuple(generation.iterdir())
+        outputs = _entries(generation)
         if not outputs or any(output.name not in OUTPUT_FILENAMES for output in outputs):
             raise ValueError(
                 f"analysis generation has an invalid inventory: {generation}"
@@ -192,7 +204,7 @@ def _validate_analysis_state(
     if not state.exists() and not platform.is_link(state):
         return
     secure_directory(state, create=False)
-    children = {entry.name: entry for entry in state.iterdir()}
+    children = {entry.name: entry for entry in _entries(state)}
     foreign = set(children) - {"staging", "generations"}
     if foreign:
         raise ValueError(
@@ -202,7 +214,7 @@ def _validate_analysis_state(
     existing_staging = children.get("staging")
     if existing_staging is not None:
         secure_directory(existing_staging, create=False)
-        for entry in existing_staging.iterdir():
+        for entry in _entries(existing_staging):
             if (
                 not allow_active_staging
                 or platform.is_link(entry)
@@ -673,7 +685,7 @@ def _validate_existing_generation(
     if not stat.S_ISDIR(info.st_mode) or platform.is_link(directory):
         raise ValueError("content-addressed analysis generation is not a directory")
     expected = {Path(str(record["path"])).name for record in outputs.values()}
-    entries = tuple(directory.iterdir())
+    entries = _entries(directory)
     if {entry.name for entry in entries} != expected:
         raise ValueError("content-addressed analysis generation inventory is invalid")
     by_name = {Path(str(record["path"])).name: record for record in outputs.values()}

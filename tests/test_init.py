@@ -2,7 +2,6 @@ import json
 import os
 import re
 import shutil
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -13,11 +12,12 @@ import pytest
 import yaml
 
 import eqasim_sa.adapters.project_init as project_init_module
-from eqasim_sa.adapters.application import init_from_inputs
+from eqasim_sa.adapters.application import init_from_inputs, main
+from eqasim_sa.adapters.project_init import init_from_project
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters.meta_config_defaults import DEFAULT_INVOCATION
 from eqasim_sa.cli import dispatch, parser
-from tests.conftest import make_symlink
+from tests.conftest import cli_project, make_symlink
 
 
 SOBOL_POSITIONS, SOBOL_UNIQUE = 48, 4
@@ -41,6 +41,29 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
 
 def invocation() -> tuple[str, ...]:
     return "python", "-m", "synpp"
+
+
+def _write_project_file(
+    model: Path, study: Path, data: Path, extra: str = "", *, relative: bool = True
+) -> Path:
+    """Write ``model/eqasim-sa.yml`` with the invocation of ``invocation()``."""
+
+    def shown(path: Path) -> str:
+        return json.dumps(os.path.relpath(path, model) if relative else str(path))
+
+    path = model / "eqasim-sa.yml"
+    path.write_text(
+        f"study: {shown(study)}\ndata_path: {shown(data)}\n"
+        f"invocation: {json.dumps(list(invocation()))}\n{extra}",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _init_cli(monkeypatch: pytest.MonkeyPatch, capsys, *arguments: str):
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", *arguments])
+    status = main()
+    return status, json.loads(capsys.readouterr().out)
 
 
 def initialize(tmp_path: Path, name: str = "my-study"):
@@ -125,12 +148,12 @@ def test_init_is_a_pure_atomic_template_generator(
         assert "age_scheme" not in text and "projection_" + "year" not in text
     readme = (root / "README.md").read_text()
     assert "did not\nplan a campaign" in readme
-    project = Path(__file__).resolve().parents[1]
-    runner = shlex.join(
-        ["uv", "run", "--project", str(project), "--locked", "eqasim-sa"]
-    )
-    assert f"SA=({runner})" in readme
-    assert readme.index('"${SA[@]}" plan') < readme.index('"${SA[@]}" check')
+    # Commands run from the eqasim folder, the same in every shell.
+    assert "uv run eqasim-sa plan 00-calibration\n" in readme
+    assert "uv run eqasim-sa plot 01-grid\n" in readme
+    assert readme.index("uv run eqasim-sa plan") < readme.index("uv run eqasim-sa check")
+    for shell_only in ("${", "SA=", "--meta-config", "--project", "```bash"):
+        assert shell_only not in readme
     # The README describes the worker count the starters actually write.
     workers = {
         yaml.safe_load(path.read_text())["execution"]["workers"]
@@ -390,6 +413,7 @@ def test_init_rerun_accepts_figures_written_by_plot(tmp_path: Path) -> None:
         "b" * 64 + "/nested",
         ".staging-short",
         ".other-0123456789abcdef0123456789abcdef",
+        ".DS_Store",
     ],
 )
 def test_init_rerun_rejects_foreign_content_in_figures(
@@ -506,7 +530,7 @@ def test_init_rejects_unsafe_or_foreign_state_without_publication(tmp_path: Path
     model, data = inputs(tmp_path)
     for name in ("", "../bad", "bad/name", "x" * 65, " white"):
         destination = tmp_path / "destination"
-        with pytest.raises(ValueError, match="project-name"):
+        with pytest.raises(ValueError, match="project name"):
             init_from_inputs(name, destination, model, data, None, invocation())
         assert not destination.exists()
 
@@ -567,7 +591,7 @@ def test_init_rejects_model_destination_and_scratch_overlap_without_side_effects
 ) -> None:
     model, data = inputs(tmp_path)
     nested_destination = model / "project"
-    with pytest.raises(ValueError, match="model-root"):
+    with pytest.raises(ValueError, match="model root"):
         init_from_inputs(
             "project", nested_destination, model, data, None, invocation()
         )
@@ -575,7 +599,7 @@ def test_init_rejects_model_destination_and_scratch_overlap_without_side_effects
 
     destination = tmp_path / "project"
     nested_scratch = model / "scratch"
-    with pytest.raises(ValueError, match="model-root"):
+    with pytest.raises(ValueError, match="model root"):
         init_from_inputs(
             "project", destination, model, data, nested_scratch, invocation()
         )
@@ -585,14 +609,16 @@ def test_init_rejects_model_destination_and_scratch_overlap_without_side_effects
     containing.mkdir()
     inside_model = containing / "model"
     model.rename(inside_model)
-    with pytest.raises(ValueError, match="model-root"):
+    with pytest.raises(ValueError, match="model root"):
         init_from_inputs(
             "project", containing, inside_model, data, None, invocation()
         )
     assert set(containing.iterdir()) == {inside_model}
 
 
-def test_init_cli_v3_schema_and_removed_manifest_option(monkeypatch, capsys) -> None:
+def test_init_cli_v3_schema_and_removed_manifest_option(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
     captured = []
     expected = {
         "status": "initialized", "initVersion": 3, "projectName": "demo",
@@ -604,10 +630,16 @@ def test_init_cli_v3_schema_and_removed_manifest_option(monkeypatch, capsys) -> 
         captured.append(arguments)
         return expected
 
-    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init", "--project-name", "demo"])
+    (tmp_path / "eqasim").mkdir()
+    (tmp_path / "eqasim/eqasim-sa.yml").write_text("study: ../demo\ndata_path: ../data\n")
+    monkeypatch.chdir(tmp_path / "eqasim")
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init"])
     assert dispatch(None, None, init_factory=capture) == 0
-    assert captured[0][:2] == ("demo", Path("demo"))
-    assert captured[0][3] == Path("eqasim-data") and captured[0][4] is None
+    (project, regenerate), = captured
+    assert project.name == "demo" and regenerate is False
+    assert project.study == tmp_path / "demo"
+    assert project.model_root == tmp_path / "eqasim"
+    assert project.data_path == tmp_path / "data" and project.scratch is None
     assert json.loads(capsys.readouterr().out) == expected
     assert "--data-manifest" not in parser().format_help()
 
@@ -631,15 +663,18 @@ def test_help_hides_internal_commands_but_they_still_parse() -> None:
     assert arguments.command == "fake-run"
 
 
-def test_init_cli_failure_uses_v3_schema(monkeypatch, capsys) -> None:
+def test_init_cli_failure_uses_v3_schema(tmp_path: Path, monkeypatch, capsys) -> None:
     def fail(*arguments):
         raise ValueError("invalid init")
 
-    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init", "--project-name", "demo"])
+    cli_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init"])
     assert dispatch(None, None, init_factory=fail) == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "failed"
     assert payload["initVersion"] == 3
+    assert payload["projectName"] == "study"
+    assert payload["error"] == "invalid init"
 
 
 def test_init_accepts_roots_reached_through_symlinked_ancestors(
@@ -859,15 +894,63 @@ def test_init_regenerates_the_manifest_of_a_planned_project(tmp_path: Path) -> N
         run_from_meta_config(config)
 
 
-@pytest.mark.parametrize("name", ["grid", "other", "project-grid-structured"])
-def test_init_rerun_refuses_a_campaign_directory_no_starter_creates(
-    tmp_path: Path, name: str
+def _user_configuration(root: Path) -> Path:
+    """Copy the grid starter as the user's own configuration, as the docs say."""
+
+    grid = (root / "configs/01-grid.yml").read_text()
+    assert "campaign: project-grid\n" in grid
+    mine = root / "configs/04-grid-spy.yml"
+    mine.write_text(grid.replace("campaign: project-grid\n", "campaign: project-grid-spy\n", 1))
+    return mine
+
+
+def test_init_rerun_keeps_a_user_configuration_and_its_campaign(tmp_path: Path) -> None:
+    from eqasim_sa.adapters.application import plan_from_meta_config
+
+    _, root, model, data = initialize(tmp_path, "project")
+    mine = _user_configuration(root)
+    plan_from_meta_config(mine)
+    campaign = root / "campaigns/project-grid-spy"
+    assert (campaign / "plan.parquet").is_file()
+    # What a run of it leaves in the shared scratch, and a folder of the user's.
+    (root / "scratch/esa/project-grid-spy/w0").mkdir(parents=True)
+    (root / "campaigns/old-results").mkdir()
+    (root / "campaigns/old-results/notes.txt").write_text("mine\n")
+    snapshot = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert (result["status"], result["restored"], result["kept"]) == ("unchanged", [], [])
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == snapshot
+
+
+def test_init_rerun_restores_a_starter_next_to_a_user_configuration(tmp_path: Path) -> None:
+    _, root, model, data = initialize(tmp_path, "project")
+    mine = _user_configuration(root)
+    before = mine.read_bytes()
+    (root / "configs/01-grid.yml").unlink()
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert result["restored"] == ["configs/01-grid.yml"]
+    assert mine.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", ["file", "symlink to folder"])
+def test_init_rerun_refuses_a_campaign_entry_that_is_not_a_folder(
+    tmp_path: Path, kind: str
 ) -> None:
     _, root, model, data = initialize(tmp_path, "project")
-    (root / "campaigns" / name).mkdir()
+    entry = root / "campaigns" / "project-grid-spy"
+    if kind == "file":
+        entry.write_text("notes\n")
+    else:
+        target = tmp_path / "elsewhere"
+        target.mkdir()
+        make_symlink(entry, target, target_is_directory=True)
 
     with pytest.raises(
-        FileExistsError, match=rf"foreign content in init project: campaigns/{name}$"
+        FileExistsError, match=r"^foreign content in init project: campaigns/project-grid-spy$"
     ):
         init_from_inputs("project", root, model, data, None, invocation())
 
@@ -913,21 +996,240 @@ def test_init_rerun_refuses_a_linked_analyses_directory(tmp_path: Path) -> None:
         init_from_inputs("project", root, model, data, None, invocation())
 
 
-@pytest.mark.parametrize("directory", [False, True])
-def test_init_rerun_still_refuses_other_entries_in_configs(
-    tmp_path: Path, directory: bool
+@pytest.mark.parametrize(
+    ("name", "directory"),
+    [
+        ("notes", False),
+        ("notes", True),
+        ("04-grid.yaml", False),
+        ("04-grid.yml.bak", False),
+        (".04-grid.yml", False),
+        (".DS_Store", True),
+        ("._04-grid.yml", True),
+    ],
+)
+def test_init_rerun_refuses_what_no_name_can_designate_in_configs(
+    tmp_path: Path, name: str, directory: bool
 ) -> None:
     _, root, model, data = initialize(tmp_path, "project")
-    other = root / "configs" / "notes"
+    other = root / "configs" / name
     if directory:
         other.mkdir()
     else:
         other.write_text("notes\n")
 
     with pytest.raises(
-        FileExistsError, match="foreign content in init project: configs/notes"
+        FileExistsError,
+        match=(
+            rf"^foreign content in init project: configs/{re.escape(name)} "
+            r"\(configs/ holds the \.yml configurations and the analyses folder\)$"
+        ),
     ):
         init_from_inputs("project", root, model, data, None, invocation())
+
+
+@pytest.mark.parametrize("kind", ["folder", "symlink", "hard link"])
+def test_init_rerun_refuses_a_configuration_that_is_not_a_plain_file(
+    tmp_path: Path, kind: str
+) -> None:
+    _, root, model, data = initialize(tmp_path, "project")
+    mine = root / "configs/04-grid-spy.yml"
+    elsewhere = tmp_path / "04-grid-spy.yml"
+    shutil.copy(root / "configs/01-grid.yml", elsewhere)
+    if kind == "folder":
+        mine.mkdir()
+    elif kind == "symlink":
+        make_symlink(mine, elsewhere)
+    else:
+        os.link(elsewhere, mine)
+
+    with pytest.raises(
+        FileExistsError, match=r"^foreign content in init project: configs/04-grid-spy\.yml$"
+    ):
+        init_from_inputs("project", root, model, data, None, invocation())
+
+
+OS_METADATA = (".DS_Store", "._01-grid.yml", "Thumbs.db", "desktop.ini", "DESKTOP.INI")
+
+
+def _study_with_every_folder(tmp_path: Path):
+    """An init project whose starter campaign holds everything that `plan`,
+    `run`, `analyze` and `plot` write, with a user campaign and analyses.
+
+    Returns the project and the folders a user may open in Finder or Explorer.
+    """
+
+    _, root, model, data = initialize(tmp_path, "project")
+    campaign = root / "campaigns/project-grid"
+    run_id = "a" * 32
+    archive = campaign / "archives" / run_id
+    archive.mkdir(parents=True)
+    pq.write_table(pa.table({"runId": [run_id]}), campaign / "plan.parquet")
+    (campaign / "runs").mkdir()
+    pq.write_table(pa.table({"runId": [run_id]}), campaign / "runs" / f"{run_id}.parquet")
+    for name in ("age", "distance", "nbr_vehicle"):
+        (archive / f"{name}.csv").write_bytes(b"owned")
+    (campaign / "logs").mkdir()
+    (campaign / "logs" / f"{run_id}.log").write_text("failed once\n")
+    (campaign / "logs" / f"{run_id}.log").chmod(0o600)
+    generation = campaign / "analysis" / "generations" / ("b" * 64)
+    generation.mkdir(parents=True)
+    (campaign / "analysis" / "staging").mkdir()
+    pq.write_table(pa.table({"value": [1.0]}), generation / "indicators.parquet")
+    (generation / "governed-report.json").write_text("{}\n")
+    (campaign / "analysis-generation.json").write_text("{}\n")
+    cache = campaign / "analyses-cache"
+    (cache / "commute").mkdir(parents=True)
+    (cache / "logs").mkdir()
+    (cache / "commute" / ("c" * 64 + ".csv")).write_text("a\n1\n")
+    (cache / "logs" / "commute.log").write_text("error\n")
+    figures = campaign / "figures" / ("b" * 64)
+    figures.mkdir(parents=True)
+    (figures / "output-summary.png").write_bytes(b"\x89PNG")
+    (figures / "figures.json").write_text("{}\n")
+    (root / "configs" / "analyses").mkdir()
+    (root / "configs" / "analyses" / "commute.py").write_text("x = 1\n")
+    (root / "campaigns" / "project-grid-spy").mkdir()
+    slot = root / "scratch" / "esa" / "project-grid" / "w0"
+    slot.mkdir(parents=True)
+    folders = (
+        root,
+        root / "configs",
+        root / "configs" / "analyses",
+        root / "campaigns",
+        campaign,
+        campaign / "runs",
+        campaign / "archives",
+        archive,
+        campaign / "logs",
+        campaign / "analysis",
+        campaign / "analysis" / "staging",
+        campaign / "analysis" / "generations",
+        generation,
+        cache,
+        cache / "commute",
+        cache / "logs",
+        campaign / "figures",
+        figures,
+        root / "scratch",
+        root / "scratch" / "esa",
+        root / "scratch" / "esa" / "project-grid",
+        slot,
+    )
+    return root, model, data, folders
+
+
+@pytest.mark.parametrize("name", OS_METADATA)
+def test_init_rerun_ignores_os_metadata_files_in_every_study_folder(
+    tmp_path: Path, name: str
+) -> None:
+    """Finder and Explorer write these into a folder the user merely opens."""
+
+    root, model, data, folders = _study_with_every_folder(tmp_path)
+    for folder in folders:
+        (folder / name).write_bytes(b"\0\0\0\1Bud1")
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert (result["status"], result["restored"], result["kept"]) == ("unchanged", [], [])
+    for folder in folders:
+        assert (folder / name).read_bytes() == b"\0\0\0\1Bud1"
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        ".DS_Store",
+        "configs/.DS_Store",
+        "campaigns/Thumbs.db",
+        "campaigns/project-grid/._plan.parquet",
+        "campaigns/project-grid/figures/" + "b" * 64 + "/desktop.ini",
+        "campaigns/project-grid/archives/" + "a" * 32 + "/.DS_Store",
+        "scratch/esa/.DS_Store",
+    ],
+)
+def test_init_rerun_refuses_a_symlink_named_like_os_metadata(
+    tmp_path: Path, relative: str
+) -> None:
+    root, model, data, _ = _study_with_every_folder(tmp_path)
+    target = tmp_path / "elsewhere"
+    target.write_bytes(b"\0\0\0\1Bud1")
+    make_symlink(root / relative, target)
+
+    with pytest.raises(FileExistsError, match="^foreign content in init "):
+        init_from_inputs("project", root, model, data, None, invocation())
+
+
+def test_init_rerun_refuses_a_folder_named_like_os_metadata_in_a_campaign(
+    tmp_path: Path,
+) -> None:
+    root, model, data, _ = _study_with_every_folder(tmp_path)
+    (root / "campaigns/project-grid/Thumbs.db").mkdir()
+
+    with pytest.raises(
+        FileExistsError, match=r"^foreign content in init campaign project-grid: Thumbs\.db$"
+    ):
+        init_from_inputs("project", root, model, data, None, invocation())
+
+
+@pytest.mark.parametrize(
+    ("relative", "reported"),
+    [
+        (".eqasim-sa/.DS_Store", ".eqasim-sa/.DS_Store"),
+        (".eqasim-sa/locks/Thumbs.db", ".eqasim-sa/locks/Thumbs.db"),
+    ],
+)
+def test_init_rerun_names_os_metadata_inside_the_technical_folder(
+    tmp_path: Path, relative: str, reported: str
+) -> None:
+    """.eqasim-sa/ stays strict; the message names the file to delete, never
+    the whole technical folder."""
+
+    root, model, data, _ = _study_with_every_folder(tmp_path)
+    campaign = root / "campaigns/project-grid"
+    (campaign / relative).parent.mkdir(parents=True, exist_ok=True)
+    (campaign / relative).write_bytes(b"\0\0\0\1Bud1")
+
+    with pytest.raises(
+        FileExistsError,
+        match=rf"^foreign content in init campaign project-grid: {re.escape(reported)}$",
+    ):
+        init_from_inputs("project", root, model, data, None, invocation())
+    (campaign / relative).unlink()
+    result = init_from_inputs("project", root, model, data, None, invocation())
+    assert result["status"] == "unchanged"
+
+
+def test_init_creates_the_study_in_a_folder_holding_only_os_metadata(
+    tmp_path: Path,
+) -> None:
+    model, data = inputs(tmp_path)
+    root = tmp_path / "project"
+    root.mkdir()
+    for name in (".DS_Store", "desktop.ini"):
+        (root / name).write_bytes(name.encode())
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert result["status"] == "initialized"
+    assert (root / "manifest.json").is_file() and (root / "configs/01-grid.yml").is_file()
+    assert (root / ".DS_Store").read_bytes() == b".DS_Store"
+    assert (root / "desktop.ini").read_bytes() == b"desktop.ini"
+    assert init_from_inputs("project", root, model, data, None, invocation())[
+        "status"
+    ] == "unchanged"
+
+
+def test_init_does_not_create_the_study_over_a_user_file(tmp_path: Path) -> None:
+    model, data = inputs(tmp_path)
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / ".DS_Store").write_bytes(b"Finder")
+    (root / "notes.txt").write_text("mine\n")
+
+    with pytest.raises(FileExistsError, match=r"^foreign content in init project: notes\.txt$"):
+        init_from_inputs("project", root, model, data, None, invocation())
+    assert sorted(path.name for path in root.iterdir()) == [".DS_Store", "notes.txt"]
 
 
 def test_init_cli_names_the_edited_starter(
@@ -936,16 +1238,11 @@ def test_init_cli_names_the_edited_starter(
     _, root, model, data = initialize(tmp_path, "project")
     config = root / "configs/01-grid.yml"
     config.write_text(config.read_text().replace("root: ", "root: ../elsewhere/", 1))
-    monkeypatch.setattr(
-        sys, "argv",
-        [
-            "eqasim-sa", "init", "--project-name", "project",
-            "--directory", str(root), "--model-root", str(model),
-            "--data-path", str(data), *(f"--invocation={item}" for item in invocation()),
-        ],
-    )
+    _write_project_file(model, root, data)
+    monkeypatch.chdir(model)
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init"])
 
-    assert dispatch(None, None, init_factory=init_from_inputs) == 1
+    assert dispatch(None, None, init_factory=init_from_project) == 1
 
     error = json.loads(capsys.readouterr().out)["error"]
     assert error == "init inputs changed: model.root in configs/01-grid.yml"
@@ -979,19 +1276,22 @@ def test_generated_readme_ties_machine_values_to_the_init_rerun_rule(
 
     flat = " ".join((root / "README.md").read_text().split())
     assert "refuses any difference (`init inputs changed: <key> in configs/<file>`)" in flat
-    assert "edit these values by hand in every starter" in flat
-    assert "a rerun with the old arguments is refused" in flat
+    assert "edit these values by hand in every starter and update `eqasim-sa.yml` to match" in flat
+    assert "a rerun with an `eqasim-sa.yml` that still holds the old values is refused" in flat
     assert "You never need to rerun `init` to keep working" in flat
 
 
-def test_init_cli_failure_reports_the_elapsed_time(monkeypatch, capsys) -> None:
+def test_init_cli_failure_reports_the_elapsed_time(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
     import time
 
     def slow_failure(*arguments):
         time.sleep(0.05)
         raise ValueError("invalid init")
 
-    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init", "--project-name", "demo"])
+    cli_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init"])
     assert dispatch(None, None, init_factory=slow_failure) == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["elapsedSeconds"] >= 0.05
@@ -1162,7 +1462,7 @@ def test_init_rerun_names_the_line_column_and_cause_of_a_yaml_error(
     [
         ("notes.txt", "notes.txt"),
         ("runs/notes.txt", "runs/notes.txt"),
-        (".eqasim-sa/notes.txt", ".eqasim-sa"),
+        (".eqasim-sa/notes.txt", ".eqasim-sa/notes.txt"),
     ],
 )
 def test_init_rerun_names_the_campaign_holding_foreign_content(
@@ -1261,7 +1561,7 @@ def test_init_rerun_restores_nothing_when_the_scratch_is_refused(tmp_path: Path)
     _, root, model, data = initialize(tmp_path, "project")
     (root / "configs/02-discrete-oat.yml").unlink()
     (root / ".gitattributes").unlink()
-    (root / "scratch" / "esa" / "foreign-campaign").mkdir(parents=True)
+    (root / "scratch" / "esa" / "project-grid" / "not-a-slot").mkdir(parents=True)
 
     with pytest.raises(FileExistsError, match="foreign content in init scratch"):
         init_from_inputs("project", root, model, data, None, invocation())
@@ -1403,3 +1703,253 @@ def test_init_rerun_keeps_starters_whose_outputs_follow_an_older_eqasim_config(
     assert {
         path.name: path.read_bytes() for path in (root / "configs").glob("*.yml")
     } == before
+
+
+def test_init_cli_creates_and_resumes_the_study_of_the_project_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, data = inputs(tmp_path)
+    study = tmp_path / "my-study"
+    project_file = _write_project_file(model, study, data)
+    monkeypatch.chdir(model)
+
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+
+    assert status == 0, payload
+    assert payload["status"] == "initialized"
+    assert payload["projectName"] == "my-study"
+    grid = yaml.safe_load((study / "configs/01-grid.yml").read_text())
+    assert grid["campaign"] == "my-study-grid"
+    assert grid["model"]["root"] == os.path.join("..", "..", "model")
+    assert grid["model"]["config"] == "config.yml"
+    assert grid["execution"]["machine_options"]["data_path"] == os.path.join("..", "..", "data")
+    assert grid["execution"]["scratch"] == os.path.join("..", "scratch")
+    assert grid["execution"]["invocation"] == list(invocation())
+    assert (study / "scratch").is_dir() and (study / "manifest.json").is_file()
+    snapshot = {
+        path: path.read_bytes() for path in study.rglob("*") if path.is_file()
+    }
+
+    # Rerun: nothing to do.
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+    assert (status, payload["status"], payload["restored"]) == (0, "unchanged", [])
+    assert {path: path.read_bytes() for path in study.rglob("*") if path.is_file()} == snapshot
+
+    # Rerun: a deleted generated file is restored, an edited one is kept.
+    (study / "README.md").unlink()
+    edited = study / "configs/02-discrete-oat.yml"
+    edited.write_text(edited.read_text() + "# mine\n")
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+    assert (status, payload["status"]) == (0, "unchanged")
+    assert payload["restored"] == ["README.md"]
+    assert payload["kept"] == ["configs/02-discrete-oat.yml"]
+
+    # Rerun: a project file value the starters record differently is refused.
+    other_data = tmp_path / "other-data"
+    shutil.copytree(data, other_data)
+    _write_project_file(model, study, other_data)
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+    assert status == 1
+    assert payload["error"] == (
+        "init inputs changed: execution.machine_options.data_path in "
+        "configs/00-calibration.yml"
+    )
+    assert payload["projectName"] == "my-study"
+
+    # Back to the recorded values: the manifest can be regenerated.
+    _write_project_file(model, study, data)
+    (data / "input.txt").write_text("second\n")
+    status, payload = _init_cli(monkeypatch, capsys, "init", "--regenerate-data-manifest")
+    assert (status, payload["status"]) == (0, "initialized")
+    assert project_file.is_file()
+
+
+def test_init_cli_reads_model_config_scratch_and_absolute_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, data = inputs(tmp_path)
+    shutil.copy(model / "config.yml", model / "config_local.yml")
+    study = tmp_path / "studies" / "nantes-sa"
+    study.parent.mkdir()
+    scratch = tmp_path / "fast-disk" / "scratch"
+    _write_project_file(
+        model, study, data,
+        f"model_config: config_local.yml\nscratch: {json.dumps(str(scratch))}\n",
+        relative=False,
+    )
+    monkeypatch.chdir(model)
+
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+
+    assert status == 0, payload
+    assert payload["projectName"] == "nantes-sa"
+    grid = yaml.safe_load((study / "configs/01-grid.yml").read_text())
+    assert grid["model"]["config"] == "config_local.yml"
+    # Written absolute in the project file: recorded absolute in the starters.
+    assert grid["execution"]["scratch"] == str(scratch.resolve())
+    assert grid["execution"]["machine_options"]["data_path"] == str(data.resolve())
+    # The model root is not a key of the project file: relative as before.
+    assert grid["model"]["root"] == os.path.relpath(model, study / "configs")
+    assert scratch.is_dir() and not (study / "scratch").exists()
+    assert "`model.config` is `config_local.yml`" in " ".join(
+        (study / "README.md").read_text().split()
+    )
+
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+    assert (status, payload["status"], payload["kept"]) == (0, "unchanged", [])
+
+
+def test_init_cli_refuses_a_path_written_relative_after_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, data = inputs(tmp_path)
+    study = tmp_path / "study"
+    _write_project_file(model, study, data, relative=False)
+    monkeypatch.chdir(model)
+    assert _init_cli(monkeypatch, capsys, "init")[0] == 0
+
+    # Same folders, now written relative: the starters record them otherwise.
+    _write_project_file(model, study, data)
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+
+    assert status == 1
+    assert payload["error"] == (
+        "init inputs changed: execution.machine_options.data_path in "
+        "configs/00-calibration.yml"
+    )
+
+
+def test_starter_paths_on_another_drive_stay_absolute(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Windows: os.path.relpath raises ValueError across drives; a path written
+    # relative in the project file is then recorded absolute, and one written
+    # absolute never reaches relpath.
+    from eqasim_sa.adapters import templates
+
+    calls = []
+
+    def other_drive(path, start=None):  # type: ignore[no-untyped-def]
+        calls.append(Path(path).name)
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr(templates.os.path, "relpath", other_drive)
+    rendered = templates.render_project(
+        tmp_path / "study", "study", tmp_path / "model", tmp_path / "data",
+        tmp_path / "scratch", invocation(), {}, data_absolute=True,
+    )
+
+    grid = yaml.safe_load(rendered["01-grid.yml"].decode())
+    assert grid["execution"]["machine_options"]["data_path"] == str(tmp_path / "data")
+    assert grid["execution"]["scratch"] == str(tmp_path / "scratch")
+    assert "data" not in calls and "scratch" in calls
+
+
+def test_init_cli_names_a_missing_model_config_and_the_project_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, data = inputs(tmp_path)
+    _write_project_file(model, tmp_path / "study", data, "model_config: absent.yml\n")
+    monkeypatch.chdir(model)
+
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+
+    assert status == 1
+    resolved = str(model.resolve() / "absent.yml")
+    # init redacts POSIX absolute paths; a Windows path is shown as is.
+    shown = "<path>" if resolved.startswith("/") else resolved
+    assert payload["error"] == (
+        f"key 'model_config' in project file eqasim-sa.yml: 'absent.yml' is "
+        f"{shown}, which does not exist"
+    )
+    assert not (tmp_path / "study").exists()
+
+
+def test_init_cli_names_the_config_option_file_for_a_missing_model_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, data = inputs(tmp_path)
+    project_file = _write_project_file(
+        model, tmp_path / "study", data, "model_config: absent.yml\n"
+    )
+    project_file.rename(model / "nantes.yml")
+    monkeypatch.chdir(tmp_path)
+    given = os.path.join("model", "nantes.yml")
+
+    status, payload = _init_cli(monkeypatch, capsys, "--config", given, "init")
+
+    assert status == 1
+    assert payload["error"].startswith(
+        f"key 'model_config' in project file {given}: 'absent.yml' is "
+    )
+
+
+@pytest.mark.parametrize("kind", ["folder", "symlink"])
+def test_init_names_a_model_config_that_is_not_a_plain_file(
+    tmp_path: Path, kind: str
+) -> None:
+    model, data = inputs(tmp_path)
+    selected = model / "local.yml"
+    if kind == "folder":
+        selected.mkdir()
+        problem = "is not a regular file"
+    else:
+        make_symlink(selected, model / "config.yml")
+        problem = "is a symlink (name the file itself)"
+
+    with pytest.raises(ValueError) as caught:
+        init_from_inputs(
+            "study", tmp_path / "study", model, data, None, invocation(),
+            Path("local.yml"),
+        )
+
+    assert str(caught.value) == (
+        f"key 'model_config' in project file eqasim-sa.yml: 'local.yml' is "
+        f"{model.resolve() / 'local.yml'}, which {problem}"
+    )
+
+
+def test_init_cli_config_option_reads_another_project_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, data = inputs(tmp_path)
+    project_file = _write_project_file(model, tmp_path / "study", data)
+    project_file.rename(model / "nantes.yml")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    status, payload = _init_cli(
+        monkeypatch, capsys, "--config", os.path.join("..", "model", "nantes.yml"), "init"
+    )
+
+    assert status == 0, payload
+    assert (tmp_path / "study/configs/01-grid.yml").is_file()
+    assert not (elsewhere / "study").exists()
+
+
+def test_init_cli_refuses_a_study_inside_the_eqasim_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, data = inputs(tmp_path)
+    _write_project_file(model, model / "study", data)
+    monkeypatch.chdir(model)
+
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+
+    assert status == 1
+    assert "must not overlap the model root" in payload["error"]
+    assert not (model / "study").exists()
+
+
+def test_init_cli_names_a_missing_data_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    model, _ = inputs(tmp_path)
+    _write_project_file(model, tmp_path / "study", tmp_path / "absent")
+    monkeypatch.chdir(model)
+
+    status, payload = _init_cli(monkeypatch, capsys, "init")
+
+    assert status == 1
+    assert "data_path does not exist" in payload["error"]

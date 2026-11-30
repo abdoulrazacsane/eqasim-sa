@@ -1,19 +1,30 @@
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from eqasim_sa.adapters.application import show_config_from_meta_config
 from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.adapters.project_file import resolve_meta_config
 from eqasim_sa.cli import dispatch
+from tests.conftest import cli_project
 from tests.test_campaign_run import meta_fixture
 
 
 def run_show(monkeypatch: pytest.MonkeyPatch, meta: Path) -> int:
-    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "show-config", str(meta)])
+    """show-config NAME, with the folder of ``meta`` as the configs folder."""
+
+    project = SimpleNamespace(
+        meta_config=lambda name: resolve_meta_config(meta.parent, name)
+    )
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "show-config", meta.name])
     return dispatch(
-        object(), object(), show_config_factory=show_config_from_meta_config
+        object(),
+        object(),
+        show_config_factory=show_config_from_meta_config,
+        project_factory=lambda path: project,
     )
 
 
@@ -88,9 +99,14 @@ def test_show_config_writes_the_analysis_python_resolved_at_load(
 
 def test_show_config_names_a_missing_meta_config(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    Path("configs").mkdir()
+    Path("configs/01-grid.yml").write_text("")
     assert run_show(monkeypatch, Path("configs/absent.yml")) == 1
     captured = capsys.readouterr()
-    assert captured.err.strip() == "meta-config not found: configs/absent.yml"
+    assert captured.err.strip() == (
+        "unknown configuration 'absent.yml': no absent.yml in configs; "
+        "available configurations: 01-grid"
+    )
     assert "Errno" not in captured.err
 
 
@@ -188,16 +204,15 @@ def test_meta_config_names_an_unparsable_model_config(tmp_path):
         (["plot"], "err"),
     ],
 )
-def test_every_meta_config_command_names_a_missing_meta_config(
+def test_every_meta_config_command_names_an_unknown_configuration(
     tmp_path, capsys, monkeypatch, command, stream
 ):
     from eqasim_sa.adapters.application import main
 
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        sys, "argv", ["eqasim-sa", *command, "--meta-config", "configs/absent.yml"]
-    )
+    cli_project(tmp_path, monkeypatch, "01-grid", "00-calibration")
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", *command, "absent"])
     assert main() == 1
     output = getattr(capsys.readouterr(), stream)
-    assert "meta-config not found: configs/absent.yml" in output
+    assert "unknown configuration 'absent': no absent.yml in " in output
+    assert "available configurations: 00-calibration, 01-grid" in output
     assert "Errno" not in output

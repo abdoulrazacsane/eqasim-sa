@@ -11,15 +11,14 @@ ne soutiennent aucune revendication inférentielle ou décisionnelle.
 
 Travaillez sur une copie de la configuration officielle de Nantes
 `config_nantes.yml`, fournie par eqasim, placée dans le dossier eqasim, pour
-laisser le fichier officiel intact. Lancez les commandes de ce tutoriel dans un
-même terminal, en partant du dossier qui contient `eqasim-france`,
-`eqasim-data` et `eqasim-sa` :
+laisser le fichier officiel intact. Lancez toutes les commandes de ce
+tutoriel depuis le dossier eqasim, `eqasim-france/`, à côté d'`eqasim-data/`,
+où eqasim-sa est installé (voir le
+[démarrage](getting-started.md#installer-avec-uv)). Elles sont identiques dans
+bash, zsh et PowerShell ; sous cmd, `copy` remplace `cp` :
 
-```bash
-ROOT="$(pwd -P)"
-cd "$ROOT/eqasim-france"
+```
 cp config_nantes.yml config_nantes_sa.yml
-cd "$ROOT"
 ```
 
 Dans `config_nantes_sa.yml`, écrivez `config.matching_attributes` sous forme de
@@ -49,41 +48,44 @@ campagne existante avec un contexte modifié.
 
 ## 2. Initialiser ou rejoindre un projet généré
 
-Initialisez avec cette configuration ; `--model-config` est lu depuis le
-dossier eqasim :
+Écrivez dans le dossier eqasim le fichier de projet `eqasim-sa.yml` avec cette
+configuration ; `model_config` est lu depuis le dossier eqasim :
 
-```bash
-SA=(uv run --project "$ROOT/eqasim-sa" --locked eqasim-sa)
-PY=(uv run --project "$ROOT/eqasim-sa" --locked python)
-"${SA[@]}" init \
-  --project-name matching-structures \
-  --model-root "$ROOT/eqasim-france" \
-  --model-config config_nantes_sa.yml \
-  --data-path "$ROOT/eqasim-data"
-cd "$ROOT/matching-structures"
+```yaml
+study: ../matching-structures
+data_path: ../eqasim-data
+model_config: config_nantes_sa.yml
+```
+
+puis initialisez :
+
+```
+uv run eqasim-sa init
 ```
 
 Les fichiers générés contiennent alors `config: "config_nantes_sa.yml"` sous `model`.
 Un projet généré existant convient aussi si son `model.config` désigne cette
 configuration et si aucune racine de campagne n'est réutilisée après le changement de
-contexte. Utilisez le tableau `SA=(...)` de son `README.md` s'il diffère.
-Pour les extraits d'inspection, définissez `PY=(python)` si eqasim-sa et PyArrow
-sont installés dans l'environnement Python actif.
+contexte ; faites alors pointer `study` d'`eqasim-sa.yml` vers lui. Les
+chemins `configs/` et `campaigns/` de ce tutoriel sont relatifs au dossier de
+l'étude, `matching-structures/`.
 
 La cible référence la calibration des ressources. Si elle n'a pas déjà été
 exécutée :
 
-```bash
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
 ```
 
 ## 3. Dériver une cible Grid séparée
 
-Conservez le fichier de départ généré intact :
+Conservez le fichier de départ généré intact et copiez-le dans le dossier
+`configs/` de l'étude (sous cmd :
+`copy ..\matching-structures\configs\01-grid.yml ..\matching-structures\configs\04-structured-grid.yml`) :
 
-```bash
-cp configs/01-grid.yml configs/04-structured-grid.yml
+```
+cp ../matching-structures/configs/01-grid.yml ../matching-structures/configs/04-structured-grid.yml
 ```
 
 Dans `configs/04-structured-grid.yml`, effectuez exactement ces remplacements :
@@ -116,15 +118,14 @@ pas une seconde copie. Le bloc `parameters` remplace le facteur du fichier de d�
 - le bloc `calibration.meta_configs` ;
 - les blocs `model` et `execution`, y compris `machine_options`.
 
-`"${SA[@]}" show-config configs/04-structured-grid.yml` affiche la configuration
+`uv run eqasim-sa show-config 04-structured-grid` affiche la configuration
 obtenue, toutes valeurs par défaut écrites.
 
 Cette copie n'est pas un fichier de départ : `init` ne la connaît pas, et le
 bloc de commentaires hérité de `01-grid.yml` (« eqasim-sa init fills in
 campaign ... ») ne s'applique plus à elle. Une relance ultérieure d'`init` sur
-le projet s'arrête sur elle
-(`foreign content in init project: configs/04-structured-grid.yml`), puis, une
-fois le fichier déplacé, sur son dossier de campagne. Il n'est jamais nécessaire de relancer `init` pour
+le projet l'accepte telle quelle, avec son dossier de campagne : elle ne les
+lit pas et ne les modifie pas. Il n'est jamais nécessaire de relancer `init` pour
 continuer : `plan`, `run`, `check`, `estimate`, `analyze` et `plot` n'en
 dépendent pas (voir
 [Relancer `init`](cli-reference.md#relancer-init-sur-un-projet-existant)).
@@ -137,14 +138,13 @@ aucun champ indisponible.
 
 ## 4. Planifier, vérifier, chiffrer, exécuter et analyser
 
-```bash
-TARGET=configs/04-structured-grid.yml
-"${SA[@]}" plan --meta-config "$TARGET"
-"${SA[@]}" check --meta-config "$TARGET"
-"${SA[@]}" estimate --meta-config "$TARGET"
-"${SA[@]}" run --meta-config "$TARGET"
-"${SA[@]}" analyze --meta-config "$TARGET"
-"${SA[@]}" plot --meta-config "$TARGET"
+```
+uv run eqasim-sa plan 04-structured-grid
+uv run eqasim-sa check 04-structured-grid
+uv run eqasim-sa estimate 04-structured-grid
+uv run eqasim-sa run 04-structured-grid
+uv run eqasim-sa analyze 04-structured-grid
+uv run eqasim-sa plot 04-structured-grid
 ```
 
 Au premier plan, vérifiez `designPositions: 6` et `uniqueRuns: 6`. `estimate`,
@@ -162,15 +162,18 @@ configuration nommée ne sont pas des nombres ; la figure est donc listée sous
 
 ## 5. Inspecter le plan scellé avec PyArrow
 
-Depuis le projet généré, ce script utilise PyArrow et la bibliothèque standard,
-sans pandas :
+Ce script utilise PyArrow, installé avec eqasim-sa, et la bibliothèque
+standard, sans pandas. Enregistrez-le sous `inspect_plan.py` hors du dossier
+eqasim (un fichier `.py` de plus dans ce dossier changerait l'empreinte de son
+code) et hors de l'étude, par exemple dans le dossier qui contient
+`eqasim-france/`, puis lancez-le depuis le dossier eqasim avec
+`uv run python ../inspect_plan.py` :
 
-```bash
-"${PY[@]}" - <<'PY'
+```python
 import json
 import pyarrow.parquet as pq
 
-path = "campaigns/matching-structures-grid-structured/plan.parquet"
+path = "../matching-structures/campaigns/matching-structures-grid-structured/plan.parquet"
 plan = pq.read_table(path)
 metadata = dict(plan.schema.metadata or {})
 
@@ -187,7 +190,6 @@ assert raw == canonical
 
 print(plan.select(["runId", "seed", "matching_attributes"]).to_pylist())
 print(json.dumps(structured, indent=2, ensure_ascii=False))
-PY
 ```
 
 La colonne `matching_attributes` contient les labels lisibles `default`,
@@ -205,16 +207,16 @@ attribut. Réordonner une charge modifie donc le comportement et le `runId`.
 
 La génération désignée par `analysis-generation.json` contient
 `indicators.parquet`, avec le `runId`, le nom d'indicateur et sa valeur. Résolvez
-son chemin publié et faites la jointure sans pandas :
+son chemin publié et faites la jointure sans pandas, avec un script
+enregistré et lancé de la même façon (`uv run python ../join_indicators.py`) :
 
-```bash
-"${PY[@]}" - <<'PY'
+```python
 import json
 from pathlib import Path
 
 import pyarrow.parquet as pq
 
-root = Path("campaigns/matching-structures-grid-structured")
+root = Path("../matching-structures/campaigns/matching-structures-grid-structured")
 manifest = json.loads((root / "analysis-generation.json").read_text())
 plan = pq.read_table(root / "plan.parquet").select(
     ["runId", "seed", "matching_attributes"]
@@ -227,7 +229,6 @@ order = [
     ("indicator", "ascending"),
 ]
 print(joined.sort_by(order).to_pylist())
-PY
 ```
 
 Interprétez étroitement les fichiers d'analyse :

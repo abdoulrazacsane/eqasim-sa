@@ -37,7 +37,7 @@ def test_workspace_owns_one_shared_slot_grammar(tmp_path: Path, slot: int) -> No
         current.prepare_cache()
         current.mark_clean()
 
-    WorkerWorkspace.validate_scratch(tmp_path, {"campaign"})
+    WorkerWorkspace.validate_scratch(tmp_path)
 
 
 @pytest.mark.parametrize("slot", [-1, True, 1.0, "2", 10**SLOT_MAX])
@@ -167,7 +167,76 @@ def test_scratch_inventory_rejects_foreign_worker_content(tmp_path: Path) -> Non
     (slot / "foreign").write_text("foreign")
 
     with pytest.raises(FileExistsError, match="foreign"):
-        WorkerWorkspace.validate_scratch(tmp_path, {"campaign"})
+        WorkerWorkspace.validate_scratch(tmp_path)
+
+
+def test_scratch_inventory_accepts_any_safe_campaign_name(tmp_path: Path) -> None:
+    # The user's own configurations share the scratch with the starters.
+    for campaign in ("project-grid", "project-04-grid-spy"):
+        (tmp_path / "esa" / campaign / "w0").mkdir(parents=True)
+
+    WorkerWorkspace.validate_scratch(tmp_path)
+
+
+def _used_scratch(scratch: Path) -> tuple[Path, ...]:
+    """A scratch after one run; returns its folders, worker slot and attempt."""
+
+    current = workspace(scratch)
+    with current.session():
+        current.prepare_cache()
+        attempt = current.create_attempt()
+        current.mark_clean()
+    (attempt / "output").mkdir()
+    return (
+        scratch,
+        scratch / "esa",
+        current.root.parent,
+        current.root,
+        current.cache,
+        attempt,
+    )
+
+
+@pytest.mark.parametrize("name", [".DS_Store", "._run.log", "Thumbs.db", "Desktop.ini"])
+def test_scratch_inventory_ignores_os_metadata_files(tmp_path: Path, name: str) -> None:
+    folders = _used_scratch(tmp_path)
+    for folder in folders:
+        (folder / name).write_bytes(b"Finder")
+
+    WorkerWorkspace.validate_scratch(tmp_path)
+
+    assert all((folder / name).read_bytes() == b"Finder" for folder in folders)
+
+
+@pytest.mark.parametrize("kind", ["symlink", "folder"])
+def test_scratch_inventory_refuses_a_link_or_folder_named_like_os_metadata(
+    tmp_path: Path, kind: str
+) -> None:
+    folders = _used_scratch(tmp_path)
+    target = tmp_path.parent / f"{tmp_path.name}-elsewhere"
+    target.write_bytes(b"Finder")
+    for folder in folders[:4]:
+        entry = folder / ".DS_Store"
+        if kind == "folder":
+            entry.mkdir()
+        else:
+            make_symlink(entry, target)
+        with pytest.raises(FileExistsError, match="foreign content in init scratch"):
+            WorkerWorkspace.validate_scratch(tmp_path)
+        if kind == "folder":
+            entry.rmdir()
+        else:
+            entry.unlink()
+
+
+@pytest.mark.parametrize("name", [".hidden", "with space", "c" * (CAMPAIGN_MAX + 1)])
+def test_scratch_inventory_rejects_an_unsafe_campaign_name(
+    tmp_path: Path, name: str
+) -> None:
+    (tmp_path / "esa" / name).mkdir(parents=True)
+
+    with pytest.raises(FileExistsError, match="foreign content in init scratch"):
+        WorkerWorkspace.validate_scratch(tmp_path)
 
 
 def test_scratch_inventory_requires_owned_directories(
@@ -180,7 +249,7 @@ def test_scratch_inventory_requires_owned_directories(
 
     monkeypatch.setattr(os, "getuid", lambda: current.root.stat().st_uid + 1)
     with pytest.raises(FileExistsError, match="owned"):
-        WorkerWorkspace.validate_scratch(tmp_path, {"campaign"})
+        WorkerWorkspace.validate_scratch(tmp_path)
 
 
 def test_layout_is_short(tmp_path: Path) -> None:
@@ -230,7 +299,7 @@ def test_attempt_name_is_short(tmp_path: Path) -> None:
         attempt = ws.create_attempt()
     assert re.fullmatch(r"a[0-9a-f]{12}", attempt.name)
     assert attempt.parent == ws.root
-    WorkerWorkspace.validate_scratch(tmp_path, {"campaign"})
+    WorkerWorkspace.validate_scratch(tmp_path)
 
 
 def test_campaign_length_is_bounded(tmp_path: Path) -> None:

@@ -67,3 +67,25 @@ def synthetic_indicator(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.provenance_helpers import control_indicator
 
     control_indicator(monkeypatch)
+
+
+def cli_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *names: str
+) -> Path:
+    """Run commands from ``<tmp_path>/model``, whose project file names
+    ``<tmp_path>/study``; write an empty ``configs/<name>.yml`` per name.
+
+    Return the study's configs folder.
+    """
+
+    model = tmp_path / "model"
+    configs = tmp_path / "study" / "configs"
+    model.mkdir(exist_ok=True)
+    configs.mkdir(parents=True, exist_ok=True)
+    (model / "eqasim-sa.yml").write_text(
+        "study: ../study\ndata_path: ../data\n", encoding="utf-8"
+    )
+    for name in names:
+        (configs / f"{name}.yml").write_text("", encoding="utf-8")
+    monkeypatch.chdir(model)
+    return configs
