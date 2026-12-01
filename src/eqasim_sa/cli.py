@@ -3,14 +3,22 @@
 import argparse
 import importlib.metadata
 import json
+import os
 import re
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from eqasim_sa.adapters.project_file import PROJECT_FILE, load_project_file
+from eqasim_sa.adapters.project_file import (
+    PROJECT_FILE,
+    create_project_file,
+    init_command,
+    load_project_file,
+    missing_file_message,
+)
 from eqasim_sa.core.run import RunSpec, run_one
+from eqasim_sa.utils import platform
 
 EQASIM_PARAMETERS = {"sampling_rate", "hts", "income_assignation_method"}
 PUBLIC_COMMANDS = (
@@ -54,7 +62,9 @@ def emit(payload: dict) -> None:
 
 USAGE_EXAMPLE = f"""\
 Run eqasim-sa from your eqasim folder, next to its project file {PROJECT_FILE}
-(or pass --config FILE before the command). A minimal {PROJECT_FILE}:
+(or pass --config FILE before the command). Without one, the first
+'uv run eqasim-sa init' creates it from a commented template; edit it, then
+run init again. A minimal {PROJECT_FILE}:
 
   study: ../my-study
   data_path: ../eqasim-data
@@ -75,6 +85,10 @@ NAME is a configuration of <study>/configs/, given with or without .yml.
 """
 INIT_EPILOG = f"""\
 Example, from the eqasim folder: uv run eqasim-sa init
+
+Without {PROJECT_FILE} (or the file given with --config), init only creates it
+from a commented template (status projectFileCreated) and stops: check the
+paths in it, then run init again. It never replaces an existing file.
 
 Keys of {PROJECT_FILE} (relative paths are read from its folder, the eqasim
 folder, which is the model root):
@@ -282,10 +296,12 @@ def dispatch(
             return 1
     if arguments.command == "init":
         started = time.monotonic()
+        given = arguments.project_file
         empty = {
             "status": "failed",
-            "initVersion": 3,
+            "initVersion": 4,
             "projectName": None,
+            "projectFile": str(given),
             "manifest": None,
             "readme": None,
             "metaConfigs": {
@@ -294,12 +310,36 @@ def dispatch(
             },
             "restored": [],
             "kept": [],
+            "next": None,
             "elapsedSeconds": 0.0,
             "error": None,
         }
         try:
             if init_factory is None:
                 raise RuntimeError("init adapter is not configured")
+            # As the loader sees it: `..` removed as written, then links
+            # followed. A link to nothing is left to the loader, which refuses it.
+            path = Path(os.path.abspath(given))
+            if not path.exists() and not platform.is_link(path):
+                if arguments.regenerate_data_manifest:
+                    raise FileNotFoundError(
+                        f"{missing_file_message(given)} Run {init_command(given)} "
+                        "without --regenerate-data-manifest first: it creates "
+                        f"{given} from a commented template."
+                    )
+                create_project_file(given)
+                emit(
+                    {
+                        **empty,
+                        "status": "projectFileCreated",
+                        "next": (
+                            f"check the paths in {given}, then run again: "
+                            f"{init_command(given)}"
+                        ),
+                        "elapsedSeconds": time.monotonic() - started,
+                    }
+                )
+                return 0
             project = project_factory(arguments.project_file)
             empty["projectName"] = project.name
             payload = init_factory(project, arguments.regenerate_data_manifest)

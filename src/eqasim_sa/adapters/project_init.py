@@ -963,13 +963,15 @@ def init_from_inputs(
         generate_data_manifest(data, manifest, replace=True)
     return {
         "status": "initialized" if new_project or regenerate_data_manifest else "unchanged",
-        "initVersion": 3,
+        "initVersion": 4,
         "projectName": project_name,
+        "projectFile": str(project_file),
         "manifest": "manifest.json",
         "readme": "README.md",
         "metaConfigs": dict(INIT_CONFIGS),
         "restored": restored,
         "kept": kept,
+        "next": None,
         "elapsedSeconds": time.monotonic() - started,
         "error": None,
     }

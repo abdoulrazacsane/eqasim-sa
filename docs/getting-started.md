@@ -64,8 +64,20 @@ context.
 
 ## Write the project file
 
-Create `eqasim-sa.yml` in the eqasim folder. eqasim-sa reads it as synpp reads
-`config.yml`; the folder that contains it is the model root:
+eqasim-sa reads `eqasim-sa.yml` in the eqasim folder as synpp reads
+`config.yml`; the folder that contains it is the model root. Let `init`
+create it: from the eqasim folder, without a project file,
+
+```
+uv run eqasim-sa init
+```
+
+writes `eqasim-sa.yml` from a commented template, prints the status
+`projectFileCreated` and stops: no study is created and no data is hashed.
+Each key of the file has a comment that explains it. Check the paths (the
+template uses `../my-study` and `../eqasim-data`), then run
+`uv run eqasim-sa init` again, as in the next section. You can also write the
+file yourself; the minimum is:
 
 ```yaml
 study: ../mon-analyse-sa
@@ -79,7 +91,10 @@ data_path: ../eqasim-data
 and `invocation` (default `[uv, run, --locked, python, -m, synpp]`). Relative
 paths are read from the folder of the file; `/` and `\` both work on Windows.
 The [CLI reference](cli-reference.md#project-file-and-configuration-names)
-gives every rule.
+gives every rule. Without a project file, `init` creates it as above; the
+other commands explain that they run from the eqasim folder or take
+`--config`, that `uv run eqasim-sa init` creates the file from the commented
+template, and show the minimal file above.
 
 The folders `eqasim-france/`, `eqasim-data/`, and `mon-analyse-sa/` side by
 side under one root are only an example. Each can be anywhere, as long as they

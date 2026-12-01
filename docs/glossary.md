@@ -4,7 +4,7 @@
 
 | Term | Definition |
 | --- | --- |
-| **Project file** | `eqasim-sa.yml`, in the eqasim folder (the model root): names the study folder, the data, and optionally the eqasim configuration, the scratch, and the synpp command. Every command reads it from the current directory or from `--config FILE`, as synpp reads `config.yml`. |
+| **Project file** | `eqasim-sa.yml`, in the eqasim folder (the model root): names the study folder, the data, and optionally the eqasim configuration, the scratch, and the synpp command. Every command reads it from the current directory or from `--config FILE`, as synpp reads `config.yml`. When it is absent, `init` creates it from a commented template. |
 | **Study** | The folder named by `study` in the project file and created by `init`: `configs/`, `campaigns/`, `manifest.json`, README. Its name is the project name, the prefix of the campaign names. |
 | **Meta-configuration** | The single YAML file that describes one campaign; omitted keys take default values, and `show-config` prints the complete resolved file. Commands name it by its file name in `<study>/configs/`, with or without `.yml`. |
 | **Starter** | One of the four demonstration meta-configurations that `init` writes in `configs/` (`00-calibration.yml`, `01-grid.yml`, `02-discrete-oat.yml`, `03-sobol.yml`); French: *fichier de départ*. An edited starter is kept on an `init` rerun as long as the values `init` fills in are unchanged. |

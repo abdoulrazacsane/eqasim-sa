@@ -9,14 +9,47 @@ current directory, or the file given with `--config`. eqasim-sa does not search
 parent folders. Remedy: run the command from the eqasim folder, the folder that
 contains `eqasim-sa.yml`, or pass `--config FILE` before the command
 (`uv run eqasim-sa --config FILE plan 01-grid`). If the file does not exist yet,
-create it; a minimal one is:
+run `uv run eqasim-sa init` from the eqasim folder (or
+`uv run eqasim-sa --config FILE init`): it creates the file from a commented
+template and stops with the status `projectFileCreated`; check the paths in
+it, then run `init` again. You can also write it yourself; a minimal one is:
 
 ```yaml
 study: ../my-study
 data_path: ../eqasim-data
 ```
 
-`--version` and `--help` work without a project file.
+`init --regenerate-data-manifest` never creates the file: without one, it
+fails and asks to run `init` without that option first. `--version` and
+`--help` work without a project file.
+
+## `cannot create project file ...` and `project file ... is a symbolic link`
+
+Cause: `init` found no project file to read and could not create it from the
+template, because:
+
+- the folder of the file does not exist (`cannot create project file
+  FILE: its folder FOLDER does not exist; ...`) or is not a folder (`... is
+  not a folder`): `init` creates no folder for the project file;
+- the path is a symbolic link whose target does not exist (`project file
+  FILE is a symbolic link whose target does not exist; init never replaces
+  it`);
+- a file appeared at that path while `init` was writing it (`project file
+  FILE appeared while init was creating it; init never replaces it`);
+- the system refused the write (`cannot create project file FILE: Permission
+  denied`, `Read-only file system`, `Operation not supported`, ...): a folder
+  you cannot write to, a read-only volume, or a file system without hard
+  links (exFAT, some network shares), which the exclusive creation needs.
+
+Nothing is replaced or removed. Remedy: create the folder, remove the link
+(or make it point to an existing file), or give another file with
+`--config FILE`; after a file appeared, run `init` again to use it; after a
+refused write, write the file yourself (see the minimal one above) or give a
+file on another volume with `--config FILE`. Every other command, and
+`init --regenerate-data-manifest`, gives the same message for a link whose
+target does not exist, not `project file not found`. A folder
+at the path of the project file gives `project file FILE must be a regular
+file`: rename or remove that folder.
 
 ## `unknown key '...' in project file ...` and other project-file errors
 

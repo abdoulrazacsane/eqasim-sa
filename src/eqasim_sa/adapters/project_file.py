@@ -4,9 +4,12 @@ The project file sits in the eqasim folder (the model root), as synpp's
 ``config.yml`` does, and ties that folder to one study: the folder holding
 ``configs/``, ``campaigns/``, ``manifest.json`` and the README. Every command
 reads it from the current directory unless ``--config FILE`` names another.
+When it does not exist, ``init`` creates it from a commented template
+(:func:`create_project_file`) and stops.
 """
 
 import os
+import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
@@ -15,6 +18,9 @@ import yaml
 
 from eqasim_sa.adapters.eqasim.config import CAMPAIGN, load_yaml_source, yaml_error_reason
 from eqasim_sa.adapters.meta_config_defaults import DEFAULT_INVOCATION
+from eqasim_sa.templates import project_file_template
+from eqasim_sa.utils import platform
+from eqasim_sa.utils.filesystem import publish_bytes
 from eqasim_sa.utils.names import validate_portable_name
 
 PROJECT_FILE = "eqasim-sa.yml"
@@ -83,18 +89,123 @@ def validate_project_name(name: object) -> str:
     return validate_portable_name(name, "project name")
 
 
-def _missing_file_message(given: Path) -> str:
+def shell_argument(text: str) -> str:
+    """``text`` as one argument that POSIX shells, PowerShell and cmd read alike.
+
+    Letters, digits, ``.``, ``_``, ``-`` and ``/`` (plus ``\\`` and ``:`` on
+    Windows, where paths hold them) stay bare; anything else is put between
+    double quotes, inside which none of these shells splits words or reads
+    ``'``, ``&``, ``;``, ``(``, ``|``, ``<``, ``~`` or a space. Double quotes
+    do not protect ``"``, ``$``, a backquote, ``!`` or ``%`` in all three
+    shells, and no other quoting does: a path holding one of those is quoted
+    the same way, and may need editing before it is pasted.
+    """
+
+    safe = r"[\w./\\:-]+" if platform.IS_WINDOWS else r"[\w./-]+"
+    if re.fullmatch(safe, text):
+        return text
+    return f'"{text}"'
+
+
+def init_command(given: Path) -> str:
+    """The ``init`` command line that reads the project file ``given``.
+
+    The path is quoted as :func:`shell_argument` does.
+    """
+
+    given = Path(given)
+    if given == Path(PROJECT_FILE):
+        return "uv run eqasim-sa init"
+    return f"uv run eqasim-sa --config {shell_argument(str(given))} init"
+
+
+def missing_file_message(given: Path) -> str:
+    """Why the project file ``given`` cannot be read, and where to run from."""
+
     where = (
         "in the current directory"
         if given == Path(PROJECT_FILE)
         else "at the path given with --config"
     )
-    example = "".join(f"  {line}\n" for line in EXAMPLE.splitlines())
     return (
         f"project file not found: {given} {where}. Run eqasim-sa from your "
         f"eqasim folder, the folder that contains {PROJECT_FILE}, or pass "
-        f"--config FILE before the command. A minimal {PROJECT_FILE}:\n{example}"
+        f"--config FILE before the command."
     )
+
+
+def dangling_link_message(given: Path) -> str:
+    """Why a project file that is a link to nothing is neither read nor created."""
+
+    return (
+        f"project file {given} is a symbolic link whose target does not exist; "
+        "init never replaces it: remove the link, or give another file with --config"
+    )
+
+
+def _missing_file_message(given: Path) -> str:
+    example = "".join(f"  {line}\n" for line in EXAMPLE.splitlines())
+    return (
+        f"{missing_file_message(given)} {init_command(given)} creates it from a "
+        f"commented template. A minimal {PROJECT_FILE}:\n{example}"
+    )
+
+
+def create_project_file(given: Path = Path(PROJECT_FILE)) -> Path:
+    """Create the project file ``given`` from the commented template.
+
+    Nothing is ever replaced: an existing entry at ``given`` (a file, a
+    folder, a symbolic link even dangling) is refused, as is one that appears
+    while the file is written. The parent folder must exist; reaching it
+    through a symbolic link is fine. Return ``given``.
+    """
+
+    given = Path(given)
+    path = Path(os.path.abspath(given))
+    never = "init never replaces it"
+    if platform.is_link(path):
+        if not path.exists():
+            raise FileExistsError(dangling_link_message(given))
+        raise FileExistsError(
+            f"project file {given} is a symbolic link; {never}: remove the "
+            "link, or give another file with --config"
+        )
+    if os.path.lexists(path):
+        if not path.is_file():
+            raise FileExistsError(f"project file {given} is not a regular file; {never}")
+        raise FileExistsError(f"project file {given} already exists; {never}")
+    folder = given.parent
+    if not os.path.lexists(path.parent):
+        raise FileNotFoundError(
+            f"cannot create project file {given}: its folder {folder} does not exist; "
+            "create the folder, or give another file with --config"
+        )
+    if not path.parent.is_dir():
+        raise NotADirectoryError(
+            f"cannot create project file {given}: {folder} is not a folder"
+        )
+    destination = path.parent.resolve(strict=True) / path.name
+    try:
+        publish_bytes(
+            project_file_template().encode("utf-8"),
+            destination,
+            replace=False,
+            default_mode=0o644,
+        )
+    except (OSError, ValueError) as error:
+        if isinstance(error, (FileExistsError, ValueError)) and os.path.lexists(
+            destination
+        ):
+            raise FileExistsError(
+                f"project file {given} appeared while init was creating it; {never}: "
+                f"run {init_command(given)} again to use it"
+            ) from error
+        if not isinstance(error, OSError):
+            raise
+        # The raw error names a hidden temporary file, not the project file.
+        reason = error.strerror or str(error) or error.__class__.__name__
+        raise OSError(f"cannot create project file {given}: {reason}") from error
+    return given
 
 
 def _string(document: dict, key: str, given: Path) -> str | None:
@@ -145,6 +256,8 @@ def load_project_file(given: Path = Path(PROJECT_FILE)) -> ProjectFile:
     given = Path(given)
     path = Path(os.path.abspath(given))
     if not path.exists():
+        if platform.is_link(path):
+            raise FileNotFoundError(dangling_link_message(given))
         raise FileNotFoundError(_missing_file_message(given))
     if not path.is_file():
         raise ValueError(f"project file {given} must be a regular file")

@@ -4,7 +4,7 @@
 
 | Terme | Définition |
 | --- | --- |
-| **Fichier de projet** | `eqasim-sa.yml`, placé dans le dossier eqasim (la racine du modèle), qui relie ce dossier à une étude (`study`, `data_path`, et facultativement `model_config`, `scratch`, `invocation`) ; il est à eqasim-sa ce que `config.yml` est à synpp. Chaque commande le lit dans le dossier courant, ou à l'emplacement donné par `--config`. |
+| **Fichier de projet** | `eqasim-sa.yml`, placé dans le dossier eqasim (la racine du modèle), qui relie ce dossier à une étude (`study`, `data_path`, et facultativement `model_config`, `scratch`, `invocation`) ; il est à eqasim-sa ce que `config.yml` est à synpp. Chaque commande le lit dans le dossier courant, ou à l'emplacement donné par `--config`. Absent, `init` le crée à partir d'un modèle commenté. |
 | **Étude** | Le dossier désigné par `study` dans le fichier de projet, créé par `init` : `configs/`, `campaigns/`, `manifest.json` et un README. Son nom est le nom du projet, qui préfixe les noms de campagne. Une commande nomme une configuration de son dossier `configs/`, avec ou sans `.yml` (`01-grid`). |
 | **Méta-configuration** | L'unique fichier YAML qui décrit une campagne ; les clés omises prennent des valeurs par défaut, et `show-config` affiche le fichier complet résolu. |
 | **Fichier de départ** | L'une des quatre méta-configurations de démonstration qu'`init` écrit dans `configs/` (`00-calibration.yml`, `01-grid.yml`, `02-discrete-oat.yml`, `03-sobol.yml`) ; en anglais *starter*. Une relance d'`init` conserve un fichier de départ modifié tant que les valeurs remplies par `init` sont inchangées. |

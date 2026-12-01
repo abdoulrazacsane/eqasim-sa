@@ -64,6 +64,28 @@ autre. Voir le [démarrage](docs-fr/getting-started.md) et le
 ligne). Les commandes ci-dessous sont identiques dans bash, zsh, PowerShell et
 cmd.
 
+## Démarrage rapide
+
+Dans votre dossier eqasim (par exemple `eqasim-france/`) :
+
+```
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+uv run eqasim-sa init
+```
+
+Ce premier `init` ne trouve pas de fichier de projet : il crée `eqasim-sa.yml`
+à partir d'un modèle commenté et s'arrête (statut `projectFileCreated`), sans
+rien créer d'autre. Modifiez les chemins dans `eqasim-sa.yml` (le dossier de
+l'étude à créer, les données d'entrée d'eqasim, votre configuration eqasim),
+puis relancez :
+
+```
+uv run eqasim-sa init
+```
+
+Ce second `init` crée l'étude : quatre configurations de départ, un README et
+le manifeste des données. Les sections suivantes détaillent chaque étape.
+
 ## Installer
 
 eqasim-sa s'installe comme synpp : c'est une dépendance du dossier eqasim (par
@@ -93,7 +115,9 @@ campagne ne mélange jamais deux versions d'eqasim-sa.
 
 eqasim-sa est à son fichier de projet `eqasim-sa.yml` ce que synpp est à
 `config.yml`. Placez-le dans le dossier eqasim (la racine du modèle) ; il relie
-ce dossier à une étude :
+ce dossier à une étude. S'il est absent, `uv run eqasim-sa init` le crée à
+partir d'un modèle commenté qui explique chaque clé (voir le
+[démarrage rapide](#démarrage-rapide)) :
 
 ```yaml
 study: ../mon-etude         # requis : dossier de l'étude (configs/, campaigns/, manifest.json, README)
@@ -114,8 +138,9 @@ est refusée avec un message qui nomme la clé et le fichier.
 Chaque commande lit `eqasim-sa.yml` dans le dossier courant, sans le chercher
 dans les dossiers parents : lancez eqasim-sa depuis le dossier eqasim. L'option
 globale `--config FICHIER`, placée avant la commande, désigne un autre fichier
-(`uv run eqasim-sa --config autre.yml plan 01-grid`). `--version` et `--help`
-n'ont pas besoin de fichier de projet.
+(`uv run eqasim-sa --config autre.yml plan 01-grid`) ;
+`uv run eqasim-sa --config autre.yml init` crée ce fichier s'il n'existe pas.
+`--version` et `--help` n'ont pas besoin de fichier de projet.
 
 ## Initialiser une étude
 

@@ -62,6 +62,27 @@ one machine; analysis can be done on another one. See
 [Troubleshooting](docs/troubleshooting.md) (Windows path length, line endings).
 The command examples below are the same in PowerShell, cmd, Bash, and zsh.
 
+## Quick start
+
+In your eqasim folder (for example `eqasim-france/`):
+
+```
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+uv run eqasim-sa init
+```
+
+This first `init` finds no project file: it creates `eqasim-sa.yml` from a
+commented template and stops (status `projectFileCreated`), without creating
+anything else. Edit the paths in `eqasim-sa.yml` (the study folder to create,
+the eqasim input data, your eqasim configuration), then run again:
+
+```
+uv run eqasim-sa init
+```
+
+This second `init` creates the study: four starter configurations, a README,
+and the data manifest. The sections below detail each step.
+
 ## Install
 
 eqasim-sa is installed like synpp: as a dependency of your eqasim folder, in
@@ -90,8 +111,9 @@ intended.
 ## The project file `eqasim-sa.yml`
 
 eqasim-sa reads a project file `eqasim-sa.yml` in the eqasim folder, as synpp
-reads `config.yml`. The folder that contains it is the model root. A minimal
-file:
+reads `config.yml`. The folder that contains it is the model root. Without
+one, `uv run eqasim-sa init` creates it from a commented template that
+explains every key (see the [Quick start](#quick-start)). A minimal file:
 
 ```yaml
 study: ../mon-etude
@@ -100,7 +122,7 @@ data_path: ../eqasim-data
 
 | Key | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `study` | yes | none | study folder created by `init` (`configs/`, `campaigns/`, `manifest.json`, README); its name, here `mon-etude`, is the project name that prefixes the campaign names (1 to 64 letters, digits, `.`, `_`, `-`) |
+| `study` | yes | none | study folder created by `init` (`configs/`, `campaigns/`, `manifest.json`, README); its name, here `mon-etude`, is the project name that prefixes the campaign names (1 to 64 letters, digits, `.`, `_`, `-`, starting with a letter or a digit) |
 | `data_path` | yes | none | eqasim input data, hashed into `manifest.json` |
 | `model_config` | no | `config.yml` | eqasim configuration of your study, relative to the eqasim folder or absolute |
 | `scratch` | no | `<study>/scratch` | local scratch space, created when absent |
@@ -112,8 +134,9 @@ unknown key, a missing required key, or a value of the wrong type is refused
 with a message naming the key and the file. Every command reads
 `./eqasim-sa.yml` in the current directory; another file is given with
 `--config FILE` before the command (`uv run eqasim-sa --config FILE plan
-01-grid`). There is no search in parent folders. `--version` and `--help` need
-no project file.
+01-grid`); `uv run eqasim-sa --config FILE init` creates that file when it
+does not exist. There is no search in parent folders. `--version` and
+`--help` need no project file.
 
 ## Initialize a study
 

@@ -23,13 +23,39 @@ no compatibility layer for the old options.
   on Windows); `model_config` is read from the eqasim folder, which is that
   same folder. The study folder name is the project name, the prefix of the
   campaign names, and must be a safe name (1 to 64 letters, digits, `.`, `_`
-  and `-`). An unknown key, a missing required key or a value of the wrong
+  and `-`, starting with a letter or a digit). An unknown key, a missing required key or a value of the wrong
   type is refused with a message naming the key and the file. Every command
   reads `./eqasim-sa.yml` from the current directory, or the file given with
   the new global option `--config FILE` (before the command). There is no
   search in parent folders. Without a project file, a command explains that it
-  must run from the eqasim folder or receive `--config`, and shows a minimal
-  file. `--version` and `--help` need no project file.
+  must run from the eqasim folder or receive `--config`, that
+  `uv run eqasim-sa init` creates the file from a commented template, and
+  shows a minimal file. `--version` and `--help` need no project file.
+- Without a project file (`./eqasim-sa.yml`, or the file of `--config`),
+  `init` creates it from a commented template and stops: no study is created
+  and no data is hashed. The result has the new status `projectFileCreated`
+  (exit code 0) and says what to do next: check the paths, then run
+  `uv run eqasim-sa init` again, which reads the file and initializes the
+  study as before. The template (UTF-8, LF, `/` in paths) explains every key
+  and loads as is (`study: ../my-study`, `data_path: ../eqasim-data`,
+  `model_config: config.yml`; `scratch` and `invocation` commented out). It
+  ships in the wheel as `eqasim_sa/templates/project-file/eqasim-sa.yml`,
+  apart from the starters. The creation never replaces anything: an existing
+  entry at that path (file, folder, symbolic link, even dangling) or one that
+  appears meanwhile is refused and kept, and a missing parent folder is
+  refused (`cannot create project file ...: its folder ... does not exist`),
+  and a write the system refuses names the project file (`cannot create
+  project file ...: Permission denied`). A link whose target does not exist
+  gets the same refusal from every command, never the advice to run `init`.
+  `init --regenerate-data-manifest` without a project file fails and asks to
+  run `init` without that option first. The template header says to run
+  `init` again the same way, with `--config FILE` when the file was created
+  through it, and the `init` command shown in `next` and in the messages puts
+  a path between double quotes when it holds anything other than letters,
+  digits, `.`, `_`, `-` and `/` (plus `\` and `:` on Windows).
+- The JSON result of `init` is version 4 (`initVersion: 4`): it gains
+  `projectFile`, the project file as given, and `next`, the next step after
+  `projectFileCreated` (`null` otherwise).
 - `init` takes every input from the project file. Its options
   `--project-name`, `--directory`, `--model-root`, `--model-config`,
   `--data-path`, `--scratch` and `--invocation` are removed; only

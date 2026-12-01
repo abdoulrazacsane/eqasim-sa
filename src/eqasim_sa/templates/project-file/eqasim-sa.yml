@@ -1,0 +1,30 @@
+# eqasim-sa project file. Edit the values, then run init again the same way
+# as the first time: uv run eqasim-sa init, or, if init created this file
+# through --config FILE, uv run eqasim-sa --config FILE init.
+# eqasim-sa reads ./eqasim-sa.yml in the folder it runs from (your eqasim
+# folder), or the file given with --config FILE before the command.
+# Relative paths are read from the folder of this file; write them with /
+# on every system, Windows included.
+
+# Required. The study folder that init creates (configs/, campaigns/,
+# manifest.json, README.md), outside the eqasim folder. Its name prefixes
+# the campaign names: 1 to 64 letters, digits, '.', '_' or '-', starting
+# with a letter or a digit, not ending with a dot, and not a name Windows
+# reserves (CON, NUL, COM1...).
+study: ../my-study
+
+# Required. The eqasim input data (the data_path of your eqasim
+# configuration). init hashes the whole folder into the study manifest.
+data_path: ../eqasim-data
+
+# Optional, default config.yml. Your copy of the eqasim configuration,
+# relative to the folder of this file or absolute.
+model_config: config.yml
+
+# Optional, default scratch/ in the study folder. Local working space of
+# the runs, created when absent, outside the eqasim folder.
+# scratch: ../my-study/scratch
+
+# Optional. The command that runs synpp from this folder, one item per
+# argument; this is the default.
+# invocation: [uv, run, --locked, python, -m, synpp]

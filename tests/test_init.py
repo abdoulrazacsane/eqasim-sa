@@ -102,8 +102,9 @@ def test_init_is_a_pure_atomic_template_generator(
 
     assert result == {
         "status": "initialized",
-        "initVersion": 3,
+        "initVersion": 4,
         "projectName": "project",
+        "projectFile": "eqasim-sa.yml",
         "manifest": "manifest.json",
         "readme": "README.md",
         "metaConfigs": {
@@ -114,6 +115,7 @@ def test_init_is_a_pure_atomic_template_generator(
         },
         "restored": [],
         "kept": [],
+        "next": None,
         "elapsedSeconds": result["elapsedSeconds"],
         "error": None,
     }
@@ -631,12 +633,12 @@ def test_init_rejects_model_destination_and_scratch_overlap_without_side_effects
     assert set(containing.iterdir()) == {inside_model}
 
 
-def test_init_cli_v3_schema_and_removed_manifest_option(
+def test_init_cli_v4_schema_and_removed_manifest_option(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     captured = []
     expected = {
-        "status": "initialized", "initVersion": 3, "projectName": "demo",
+        "status": "initialized", "initVersion": 4, "projectName": "demo",
         "manifest": "manifest.json", "readme": "README.md", "metaConfigs": {},
         "restored": [], "elapsedSeconds": 1.0, "error": None,
     }
@@ -678,7 +680,7 @@ def test_help_hides_internal_commands_but_they_still_parse() -> None:
     assert arguments.command == "fake-run"
 
 
-def test_init_cli_failure_uses_v3_schema(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_init_cli_failure_uses_v4_schema(tmp_path: Path, monkeypatch, capsys) -> None:
     def fail(*arguments):
         raise ValueError("invalid init")
 
@@ -687,8 +689,9 @@ def test_init_cli_failure_uses_v3_schema(tmp_path: Path, monkeypatch, capsys) ->
     assert dispatch(None, None, init_factory=fail) == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "failed"
-    assert payload["initVersion"] == 3
+    assert payload["initVersion"] == 4
     assert payload["projectName"] == "study"
+    assert payload["projectFile"] == "eqasim-sa.yml" and payload["next"] is None
     assert payload["error"] == "invalid init"
 
 
