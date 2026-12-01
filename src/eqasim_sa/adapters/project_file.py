@@ -294,7 +294,10 @@ def load_project_file(given: Path = Path(PROJECT_FILE)) -> ProjectFile:
     }
     paths = {key: Path(os.path.abspath(root / value)) for key, value in written.items()}
     try:
-        name = validate_project_name(paths["study"].name)
+        # The name as written, not after abspath: on Windows abspath drops a
+        # trailing dot or space ("study." becomes "study"), which would accept
+        # a name refused elsewhere and create a folder of another name.
+        name = validate_project_name((root / written["study"]).name)
     except ValueError as error:
         raise ValueError(f"key 'study' in project file {given}: {error}") from None
     return ProjectFile(
