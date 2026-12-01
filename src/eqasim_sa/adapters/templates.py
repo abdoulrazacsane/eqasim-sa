@@ -3,7 +3,6 @@
 import json
 import os
 import re
-import shlex
 from pathlib import Path
 
 from eqasim_sa.adapters.eqasim.artifacts import synthesis_outputs
@@ -15,23 +14,22 @@ from eqasim_sa.adapters.meta_config_defaults import (
 from eqasim_sa.templates import project_templates
 
 
-def _relative(path: Path, directory: Path) -> str:
-    absolute = Path(os.path.abspath(path))
+def _relative(path: Path, directory: Path, absolute: bool = False) -> str:
+    """``path`` as a starter in ``directory`` records it.
+
+    Absolute when ``absolute`` (the user wrote it absolute in the project
+    file), otherwise relative to ``directory``; absolute too when no relative
+    path exists (on Windows, another drive: ``os.path.relpath`` raises
+    ``ValueError``).
+    """
+
+    resolved = Path(os.path.abspath(path))
+    if absolute:
+        return str(resolved)
     try:
-        return os.path.relpath(absolute, Path(os.path.abspath(directory)))
+        return os.path.relpath(resolved, Path(os.path.abspath(directory)))
     except ValueError:
-        # Windows: another drive has no relative path; write it absolute.
-        return str(absolute)
-
-
-def _runner() -> str:
-    project = Path(__file__).resolve().parents[3]
-    command = (
-        ["uv", "run", "--project", str(project), "--locked", "eqasim-sa"]
-        if (project / "pyproject.toml").is_file()
-        else ["eqasim-sa"]
-    )
-    return shlex.join(command)
+        return str(resolved)
 
 
 def _outputs_block(eqasim_config: dict) -> str:
@@ -76,11 +74,16 @@ def render_project(
     invocation: tuple[str, ...],
     eqasim_config: dict,
     model_config: Path = Path("config.yml"),
+    *,
+    data_absolute: bool = False,
+    scratch_absolute: bool = False,
 ) -> dict[str, bytes]:
     """Render every packaged starter with project-relative paths and commands.
 
     ``eqasim_config`` (the ``config:`` block of the selected eqasim
     configuration) decides which synthesis.output files the starters declare.
+    ``data_absolute`` and ``scratch_absolute`` keep those paths absolute, as
+    the user wrote them in the project file.
     """
 
     configs = directory / "configs"
@@ -95,14 +98,13 @@ def render_project(
         "@MODEL_CONFIG@": json.dumps(config_text),
         "@MODEL_ROOT@": json.dumps(_relative(model_root, configs)),
         "@DATA_MANIFEST@": json.dumps("../manifest.json"),
-        "@SCRATCH@": json.dumps(_relative(scratch, configs)),
+        "@SCRATCH@": json.dumps(_relative(scratch, configs, scratch_absolute)),
         "@INVOCATION_LINE@": (
             ""
             if tuple(invocation) == DEFAULT_INVOCATION
             else f"  invocation: {json.dumps(list(invocation))}\n"
         ),
-        "@DATA_PATH@": json.dumps(_relative(data, configs)),
-        "@RUNNER@": _runner(),
+        "@DATA_PATH@": json.dumps(_relative(data, configs, data_absolute)),
         "@EQASIM_OUTPUTS@": _outputs_block(eqasim_config),
     }
     pattern = "|".join(map(re.escape, values))

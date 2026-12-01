@@ -4,6 +4,8 @@
 
 | Terme | Définition |
 | --- | --- |
+| **Fichier de projet** | `eqasim-sa.yml`, placé dans le dossier eqasim (la racine du modèle), qui relie ce dossier à une étude (`study`, `data_path`, et facultativement `model_config`, `scratch`, `invocation`) ; il est à eqasim-sa ce que `config.yml` est à synpp. Chaque commande le lit dans le dossier courant, ou à l'emplacement donné par `--config`. |
+| **Étude** | Le dossier désigné par `study` dans le fichier de projet, créé par `init` : `configs/`, `campaigns/`, `manifest.json` et un README. Son nom est le nom du projet, qui préfixe les noms de campagne. Une commande nomme une configuration de son dossier `configs/`, avec ou sans `.yml` (`01-grid`). |
 | **Méta-configuration** | L'unique fichier YAML qui décrit une campagne ; les clés omises prennent des valeurs par défaut, et `show-config` affiche le fichier complet résolu. |
 | **Fichier de départ** | L'une des quatre méta-configurations de démonstration qu'`init` écrit dans `configs/` (`00-calibration.yml`, `01-grid.yml`, `02-discrete-oat.yml`, `03-sobol.yml`) ; en anglais *starter*. Une relance d'`init` conserve un fichier de départ modifié tant que les valeurs remplies par `init` sont inchangées. |
 | **Campagne** | Ensemble durable décrit par une méta-configuration et stocké sous son dossier `campaign_root`, par défaut `../campaigns/<campaign>`. |
@@ -35,7 +37,7 @@
 | **Script d'analyse** | Fichier Python déclaré sous `analyses` dont la fonction `compute(files, parameters)` transforme les fichiers archivés d'un run en une table, la *sortie d'analyse*, lue par les indicateurs comme une sortie. `analyze` l'exécute avec l'interpréteur d'eqasim et garde ses résultats en cache dans `analyses-cache/`. |
 | **Génération d'analyse** | L'ensemble des fichiers publiés par un `analyze`, sous `analysis/generations/<generationId>/` ; `analysis-generation.json`, à la racine de la campagne, désigne la génération retenue. `plot` dessine ses figures sous `figures/<generationId>/`. |
 | **Backend** | Mécanisme d'exécution des lots, `local` ou `slurm`. |
-| **Empreinte du code d'eqasim** | SHA-256 des fichiers de code d'eqasim (`*.py`, `*.java`, `pom.xml`, `pyproject.toml`, `uv.lock`) sous `model.root`, indépendante de Git ; elle identifie le code d'eqasim dans le `contextHash`. |
+| **Empreinte du code d'eqasim** | SHA-256 des fichiers de code d'eqasim (`*.py`, `*.java`, `pom.xml`, `pyproject.toml`, `uv.lock`, mais pas les fichiers AppleDouble `._<nom>` de macOS) sous `model.root`, indépendante de Git ; elle identifie le code d'eqasim dans le `contextHash`. |
 | **`contextHash`** | SHA-256, avec séparation de domaine, de l'empreinte du code d'eqasim, du manifeste, du lockfile et de la version d'`eqasim-sa`. |
 | **Manifeste** | `manifest.json`, inventaire trié des fichiers de données avec tailles et SHA-256, produit par `init`. |
 | **Marqueur** | `runs/<runId>.parquet`, publié en dernier et seule preuve de complétude reconnue. |

@@ -20,6 +20,7 @@ from eqasim_sa.core.plan import (
 from eqasim_sa.core.run import compute_run_id
 from tests.provenance_helpers import context_hash, write_verified_run
 from tests.conftest import make_symlink
+from tests.conftest import cli_project
 
 
 def test_estimate_plan_uses_unique_runs_and_observed_arithmetic_means() -> None:
@@ -469,15 +470,18 @@ def test_application_estimate_rejects_target_plan_mutation(
     plan_reads = 0
 
     def replace_after_validation(path: Path):  # type: ignore[no-untyped-def]
+        # The swap lands after inspect_plan captured the plan's stable identity
+        # and before the parquet is opened: replacing a file that is already
+        # open is refused on Windows, so swapping after the open would make the
+        # test's own mutation fail there instead of exercising the check.
         nonlocal plan_reads
-        result = original(path)
         if isinstance(path, (str, Path)) and Path(path).name == "plan.parquet":
             plan_reads += 1
             if plan_reads == 1:
                 replacement = Path(path).with_suffix(".replacement")
                 replacement.write_bytes(Path(path).read_bytes())
                 replacement.replace(path)
-        return result
+        return original(path)
 
     monkeypatch.setattr(
         "eqasim_sa.core.campaign_snapshot.pq.ParquetFile", replace_after_validation
@@ -487,23 +491,18 @@ def test_application_estimate_rejects_target_plan_mutation(
 
 
 def test_estimate_cli_serializes_exact_success_and_failure_schema(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     from eqasim_sa.cli import dispatch
 
     expected = estimate_plan(1, ("run",), 1, ((1.0, 2, 3),), 1, "grid", GRID_ONE)
+    cli_project(tmp_path, monkeypatch, "target", "calibration")
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "eqasim-sa",
-            "estimate",
-            "--meta-config",
-            "target.yml",
-            "--calibration-meta-config",
-            "calibration.yml",
-        ],
+        ["eqasim-sa", "estimate", "target", "--calibration", "calibration"],
     )
     assert dispatch(None, None, estimate_factory=lambda target, sources: expected) == 0
     first = capsys.readouterr().out
@@ -513,7 +512,7 @@ def test_estimate_cli_serializes_exact_success_and_failure_schema(
     )
 
     monkeypatch.setattr(
-        sys, "argv", ["eqasim-sa", "estimate", "--meta-config", "target.yml"]
+        sys, "argv", ["eqasim-sa", "estimate", "target.yml"]
     )
     assert (
         dispatch(

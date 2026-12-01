@@ -291,13 +291,16 @@ def test_remove_file_does_not_change_modes_off_windows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = _read_only_file(tmp_path / "captured.parquet")
+    # Windows maps chmod to the read-only attribute only (0o400 reads back as
+    # 0o444), so assert the mode observed after chmod is left untouched.
+    mode = stat.S_IMODE(target.stat().st_mode)
     _read_only_unlink(monkeypatch)
     monkeypatch.setattr(platform, "IS_WINDOWS", False)
 
     with pytest.raises(PermissionError):
         platform.remove_file(target)
 
-    assert stat.S_IMODE(target.stat().st_mode) == 0o400
+    assert stat.S_IMODE(target.stat().st_mode) == mode
     os.chmod(target, 0o600)
 
 

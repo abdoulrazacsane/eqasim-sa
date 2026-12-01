@@ -543,18 +543,24 @@ def test_stale_log_fsync_failure_blocks_success_and_skip(
         stale = campaign / "logs" / f"{run_id}.log"
         stale.parent.mkdir(parents=True)
         stale.write_text("stale", encoding="utf-8")
-        real_fsync = run_module.os.fsync
 
-        def fail_fsync(descriptor: int) -> None:
+        def fail_fsync(path: Path) -> None:
             raise OSError("log directory fsync failed")
 
-        monkeypatch.setattr(run_module.os, "fsync", fail_fsync)
-        result = run_one(
-            spec(), FakeSimulator(), LocalBackend(), campaign, tmp_path / "work", "ctx"
-        )
+        # The stale log's removal is flushed by fsync_directory; on Windows
+        # that is a no-op which never reaches os.fsync, so fail it directly.
+        with monkeypatch.context() as patch:
+            patch.setattr(run_module, "fsync_directory", fail_fsync)
+            result = run_one(
+                spec(),
+                FakeSimulator(),
+                LocalBackend(),
+                campaign,
+                tmp_path / "work",
+                "ctx",
+            )
         assert result.status == "failed"
         assert "fsync failed" in result.error
-        monkeypatch.setattr(run_module.os, "fsync", real_fsync)
 
 
 def test_execute_run_converts_completion_check_failure(

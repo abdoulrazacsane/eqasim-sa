@@ -176,21 +176,30 @@ production campaign.
 ### 5. Render and run the pilot
 
 This procedure assumes that you completed installation and `init` in the
-[Grid example](what-when-how-grid.md#2-generate-the-starter-project), that
-`$ROOT` and the Bash array `SA` are still defined, and that the resource
-calibration at `mon-analyse-sa/configs/00-calibration.yml` contains at least one
-complete run.
+[Grid example](what-when-how-grid.md#2-generate-the-starter-project), with
+eqasim-sa installed in the eqasim folder `eqasim-france/` and `eqasim-sa.yml`
+naming the study `../mon-analyse-sa`, and that the resource calibration
+`00-calibration` contains at least one complete run. Every command runs from
+the eqasim folder.
 
 The files under `protocols/nantes-scientific/` are declarations with machine
-placeholders. They cannot be passed directly to `eqasim-sa`. From the
-`openmole-eqasim` root, render the pilot with the paths on your machine:
+placeholders. They cannot be passed directly to `eqasim-sa`, and they are not
+part of the installed package: take them from a copy of the eqasim-sa source
+at the installed version (a clone at tag `v0.5.0`, or the "Source code" archive
+of the release), here `$ROOT/eqasim-sa`, where `$ROOT` is the folder that
+contains `eqasim-france/`, `eqasim-data/`, and `mon-analyse-sa/`. The renderer
+requires absolute paths. Render the pilot into the `configs/` folder of the
+study, so that `eqasim-sa` can name it, with the eqasim environment (the
+renderer imports eqasim-sa). The snippet below is Bash (on Windows, run it from
+Git Bash, or write the same command on one line with absolute paths in
+PowerShell or cmd):
 
 ```bash
-mkdir -p rendered
-uv run --project "$ROOT/eqasim-sa" --locked python \
+ROOT="$(cd .. && pwd -P)"
+uv run python \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/01-canonical-morris-pilot.yml" \
-  "$ROOT/rendered/canonical-morris-pilot.yml" \
+  "$ROOT/mon-analyse-sa/configs/canonical-morris-pilot.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
   --model-root "$ROOT/eqasim-france" \
   --data-manifest "$ROOT/mon-analyse-sa/manifest.json" \
@@ -213,18 +222,19 @@ values fixed by the protocol, the two varied parameters
 [protocol README](../protocols/nantes-scientific/README.md)).
 
 Next, plan the campaign. If you have a complete, compatible resource-calibration
-campaign, provide it explicitly to `check` and `estimate`:
+campaign, provide it explicitly to `check` and `estimate` with `--calibration`:
 
-```bash
-PILOT="$ROOT/rendered/canonical-morris-pilot.yml"
-CALIBRATION="$ROOT/mon-analyse-sa/configs/00-calibration.yml"
-
-"${SA[@]}" plan --meta-config "$PILOT"
-"${SA[@]}" check --meta-config "$PILOT" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" estimate --meta-config "$PILOT" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" run --meta-config "$PILOT"
-"${SA[@]}" analyze --meta-config "$PILOT"
 ```
+uv run eqasim-sa plan canonical-morris-pilot
+uv run eqasim-sa check canonical-morris-pilot --calibration 00-calibration
+uv run eqasim-sa estimate canonical-morris-pilot --calibration 00-calibration
+uv run eqasim-sa run canonical-morris-pilot
+uv run eqasim-sa analyze canonical-morris-pilot
+```
+
+A rendered file in `configs/` is your own configuration: a later rerun of
+`init` on this study accepts it and its campaign folder and leaves them
+untouched, and no rerun of `init` is needed to continue.
 
 Without a compatible calibration observation, `check` and `estimate` cannot
 correctly quantify resources. In that case, follow your site's explicit
@@ -235,18 +245,19 @@ scientific pilot.
 
 Open the pilot's `replication-allocation.json`. Like every analysis output, it
 lies in the current analysis generation: its path, relative to the campaign
-folder `$ROOT/mon-analyse-sa/campaigns/canonical-morris-pilot/`, is the
+folder `mon-analyse-sa/campaigns/canonical-morris-pilot/`, is the
 `replicationAllocationPath` field of `analysis-generation.json` (and of the
 `analyze` JSON result). Continue only if `status` is `recommended`. The `capped` and `infeasible`
 statuses require you to revise the budget or target precision.
 
-The production renderer reads this recommendation and creates another campaign:
+The production renderer reads this recommendation and creates another campaign
+(Bash, from the eqasim folder, with `$ROOT` defined as above):
 
 ```bash
-uv run --project "$ROOT/eqasim-sa" --locked python \
+uv run python \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/02-canonical-morris-production.yml" \
-  "$ROOT/rendered/canonical-morris-production.yml" \
+  "$ROOT/mon-analyse-sa/configs/canonical-morris-production.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
   --model-root "$ROOT/eqasim-france" \
   --data-manifest "$ROOT/mon-analyse-sa/manifest.json" \
@@ -255,13 +266,16 @@ uv run --project "$ROOT/eqasim-sa" --locked python \
   --data-path "$ROOT/eqasim-data" \
   --campaign-root "$ROOT/mon-analyse-sa/campaigns/canonical-morris-production" \
   --pilot-campaign-root "$ROOT/mon-analyse-sa/campaigns/canonical-morris-pilot"
+```
 
-PRODUCTION="$ROOT/rendered/canonical-morris-production.yml"
-"${SA[@]}" plan --meta-config "$PRODUCTION"
-"${SA[@]}" check --meta-config "$PRODUCTION" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" estimate --meta-config "$PRODUCTION" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" run --meta-config "$PRODUCTION"
-"${SA[@]}" analyze --meta-config "$PRODUCTION"
+Then plan and run it:
+
+```
+uv run eqasim-sa plan canonical-morris-production
+uv run eqasim-sa check canonical-morris-production --calibration 00-calibration
+uv run eqasim-sa estimate canonical-morris-production --calibration 00-calibration
+uv run eqasim-sa run canonical-morris-production
+uv run eqasim-sa analyze canonical-morris-production
 ```
 
 If the pilot recommends `R` replications, production contains `24 × 3 × R =
@@ -317,8 +331,8 @@ final claim.
 
 Optionally, draw the figures of the published analysis:
 
-```bash
-"${SA[@]}" plot --meta-config "$PRODUCTION"
+```
+uv run eqasim-sa plot canonical-morris-production
 ```
 
 Valid for `canonical_morris`: `output-summary` (one row per indicator: median, q05 to q95 and min to max across the plan positions, never model uncertainty); `morris-plane` (the mu*-sigma plane with the CI of `mu_star`); `morris-convergence` (`mu_star` and its CI along the checkpoints); `morris-rank-reversals` (probability that the published order of a pair of factors is reversed, at the last checkpoint); and `morris-noise-floor` (intrinsic standard deviation and Monte Carlo standard error of the mean, as two separate series). Each needs its published table. Each carries the foot line with `claimAuthorized` (currently always `false`): none of them authorizes a final claim. See [Figures](workflow-and-results.md#figures).

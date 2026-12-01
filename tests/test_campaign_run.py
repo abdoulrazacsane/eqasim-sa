@@ -31,6 +31,7 @@ from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import ExecutionEvidence
 from tests.provenance_helpers import context_hash, scientific_context_descriptor
 from tests.conftest import make_symlink, pid_alive
+from tests.conftest import cli_project
 
 
 PERSONS = {"persons": OutputDeclaration("{prefix}persons.csv", ";")}
@@ -426,12 +427,19 @@ def test_execution_seal_rejects_model_source_and_executable_drift(
     meta, _, _, _ = meta_fixture(executable_root)
     scratch = executable_root / "scratch"
     scratch.mkdir()
-    executable = executable_root / "runner"
-    executable.write_text("#!/bin/sh\nexit 0\n")
+    # Windows resolves executables only through PATHEXT suffixes, as cmd.exe
+    # does, so an extensionless shebang script is not an executable there.
+    if sys.platform == "win32":
+        executable = executable_root / "runner.cmd"
+        script = "@exit /b {}\r\n"
+    else:
+        executable = executable_root / "runner"
+        script = "#!/bin/sh\nexit {}\n"
+    executable.write_text(script.format(0), newline="")
     executable.chmod(0o700)
     add_execution(meta, scratch, workers=1, invocation=[str(executable)])
     seal = create_execution_seal(load_meta_config(meta))
-    executable.write_text("#!/bin/sh\nexit 1\n")
+    executable.write_text(script.format(1), newline="")
     executable.chmod(0o700)
     with pytest.raises(RuntimeError, match="executable changed"):
         seal.guard()
@@ -1053,13 +1061,14 @@ def test_summary_is_deterministic_and_rejects_backend_contract() -> None:
 
 
 def test_run_cli_payload_handles_global_and_partial_failures(
-    monkeypatch, capsys
+    tmp_path, monkeypatch, capsys
 ) -> None:
     import sys
 
     from eqasim_sa.cli import dispatch
 
-    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "run", "--meta-config", "meta.yml"])
+    cli_project(tmp_path, monkeypatch, "meta")
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "run", "meta"])
     status = dispatch(
         None, None, run_factory=lambda path: (_ for _ in ()).throw(Exception())
     )
@@ -1073,7 +1082,7 @@ def test_run_cli_payload_handles_global_and_partial_failures(
         "failures": [],
         "error": "Exception",
     }
-    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "run", "--meta-config", "meta.yml"])
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "run", "meta.yml"])
     summary = {
         "status": "failed",
         "total": 1,
@@ -1468,7 +1477,11 @@ def _start_interruptible_spy_run(
 ) -> tuple[subprocess.Popen, Path, Path]:
     from eqasim_sa.adapters.application import plan_from_meta_config
 
-    meta, _, _, _ = meta_fixture(tmp_path)
+    # Run from tmp_path, an eqasim folder whose study is itself: the
+    # meta-config and its campaign live in tmp_path/configs.
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "eqasim-sa.yml").write_text("study: .\ndata_path: configs/data\n")
+    meta, _, _, _ = meta_fixture(tmp_path / "configs")
     meta.write_text(
         meta.read_text()
         .replace("a: [1, 2]", "a: [1]")
@@ -1497,8 +1510,7 @@ def _start_interruptible_spy_run(
                 )
             ),
             "run",
-            "--meta-config",
-            str(meta),
+            meta.stem,
         ],
         cwd=tmp_path,
         env=environment,
@@ -1529,7 +1541,7 @@ def test_real_sigint_returns_130_and_reaps_owned_descendants(
     for pid in (json.loads(record.read_text())["pid"], int(child.read_text())):
         with pytest.raises(ProcessLookupError):
             os.kill(pid, 0)
-    assert not tuple((tmp_path / "campaign" / "runs").glob("*.parquet"))
+    assert not tuple((tmp_path / "configs" / "campaign" / "runs").glob("*.parquet"))
 
 
 @pytest.mark.windows_only
@@ -1556,7 +1568,7 @@ def test_real_ctrl_break_interrupts_and_leaves_no_descendants(
     while any(pid_alive(pid) for pid in pids) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not any(pid_alive(pid) for pid in pids)
-    assert not tuple((tmp_path / "campaign" / "runs").glob("*.parquet"))
+    assert not tuple((tmp_path / "configs" / "campaign" / "runs").glob("*.parquet"))
 
 
 def _completed_spy_campaign(

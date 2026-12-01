@@ -17,6 +17,23 @@ def lf_sha256(path: Path) -> str:
     return hashlib.sha256(lf_bytes(Path(path).read_bytes())).hexdigest()
 
 
+# Deeper documents are refused on every Python version: before 3.14 the json
+# module raised RecursionError far below this depth, 3.14 parses them.
+MAX_JSON_DEPTH = 500
+
+
+def _too_deep(document: object) -> bool:
+    pending = [(document, 1)]
+    while pending:
+        value, depth = pending.pop()
+        if isinstance(value, (dict, list)):
+            if depth > MAX_JSON_DEPTH:
+                return True
+            children = value.values() if isinstance(value, dict) else value
+            pending.extend((child, depth + 1) for child in children)
+    return False
+
+
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     document: dict[str, object] = {}
     for name, value in pairs:
@@ -31,6 +48,8 @@ def canonical_json_sha256(payload: bytes) -> str:
 
     try:
         document = json.loads(payload, object_pairs_hook=_unique_object)
+        if _too_deep(document):
+            raise ValueError(f"JSON nesting deeper than {MAX_JSON_DEPTH}")
         canonical = json.dumps(
             document,
             sort_keys=True,

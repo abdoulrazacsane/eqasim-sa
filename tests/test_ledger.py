@@ -17,7 +17,7 @@ from eqasim_sa.core.ledger import ArtifactManifestEntry, RunRecord, run_path, wr
 from eqasim_sa.ports.simulator import Artifact
 from eqasim_sa.core.run import RunSpec, compute_run_id, pending_run_specs
 from eqasim_sa.ports.simulator import EXECUTION_EVIDENCE_DOMAIN, ExecutionEvidence
-from tests.conftest import make_symlink
+from tests.conftest import fail_directory_fsync, make_symlink
 from tests.provenance_helpers import write_archive, write_verified_run
 
 # Any well-formed manifest: record validation must fail before it is used.
@@ -153,17 +153,7 @@ def test_directory_fsync_failure_rolls_back_new_destination(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     destination = tmp_path / "value.parquet"
-    real_fsync = ledger.os.fsync
-    calls = 0
-
-    def fail_second_fsync(descriptor: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("directory fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(ledger.os, "fsync", fail_second_fsync)
+    fail_directory_fsync(monkeypatch, OSError("directory fsync failure"))
     with pytest.raises(OSError, match="directory fsync failure"):
         durable_publication.write_parquet_atomic(
             pa.table({"value": [2]}), destination
@@ -177,17 +167,7 @@ def test_directory_fsync_failure_restores_existing_destination(
 ) -> None:
     destination = tmp_path / "value.parquet"
     pq.write_table(pa.table({"value": [1]}), destination, compression="zstd")
-    real_fsync = ledger.os.fsync
-    calls = 0
-
-    def fail_second_fsync(descriptor: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("directory fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(ledger.os, "fsync", fail_second_fsync)
+    fail_directory_fsync(monkeypatch, OSError("directory fsync failure"))
     with pytest.raises(OSError, match="directory fsync failure"):
         durable_publication.write_parquet_atomic(
             pa.table({"value": [2]}), destination
@@ -201,17 +181,8 @@ def test_failed_rollback_preserves_backup(
 ) -> None:
     destination = tmp_path / "value.parquet"
     pq.write_table(pa.table({"value": [1]}), destination, compression="zstd")
-    real_fsync = ledger.os.fsync
     real_replace = ledger.os.replace
-    fsync_calls = 0
     replace_calls = 0
-
-    def fail_directory_fsync(descriptor: int) -> None:
-        nonlocal fsync_calls
-        fsync_calls += 1
-        if fsync_calls == 2:
-            raise OSError("directory fsync failure")
-        real_fsync(descriptor)
 
     def fail_rollback(source, target, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         nonlocal replace_calls
@@ -220,7 +191,7 @@ def test_failed_rollback_preserves_backup(
             raise OSError("rollback failure")
         real_replace(source, target, *args, **kwargs)
 
-    monkeypatch.setattr(ledger.os, "fsync", fail_directory_fsync)
+    fail_directory_fsync(monkeypatch, OSError("directory fsync failure"))
     monkeypatch.setattr(ledger.os, "replace", fail_rollback)
     with pytest.raises(
         durable_publication.PublicationOutcomeUnknown, match="rollback"
@@ -641,6 +612,67 @@ def test_v2_reader_rejects_archive_inventory_and_content_damage(
         is_complete(tmp_path, spec)
 
 
+@pytest.mark.parametrize("name", [".DS_Store", "._output.csv", "Thumbs.db", "desktop.ini"])
+def test_reader_ignores_os_metadata_files_in_archive_and_runs(
+    tmp_path: Path, name: str
+) -> None:
+    spec = run_spec(rate=1)
+    marker, artifact, _ = complete_v2(tmp_path, spec)
+    in_archive, in_runs = artifact.parent / name, marker.parent / name
+    in_archive.write_bytes(b"Finder")
+    in_runs.write_bytes(b"Explorer")
+
+    assert is_complete(tmp_path, spec)
+    assert ledger.completion_marker_names(tmp_path) == (marker.name,)
+    assert CampaignSnapshot.completed_specs(tmp_path, (spec,)) == {
+        marker.name.removesuffix(".parquet")
+    }
+    assert (in_archive.read_bytes(), in_runs.read_bytes()) == (b"Finder", b"Explorer")
+
+
+@pytest.mark.parametrize("kind", ["symlink", "folder"])
+def test_reader_refuses_a_link_or_folder_named_like_os_metadata(
+    tmp_path: Path, kind: str
+) -> None:
+    spec = run_spec(rate=1)
+    marker, artifact, _ = complete_v2(tmp_path, spec)
+    for directory in (artifact.parent, marker.parent):
+        entry = directory / ".DS_Store"
+        if kind == "folder":
+            entry.mkdir()
+        else:
+            make_symlink(entry, tmp_path / "source.csv")
+
+    with pytest.raises(ValueError, match="completion marker"):
+        is_complete(tmp_path, spec)
+    with pytest.raises(ValueError, match=r"invalid completion marker names: \['\.DS_Store'\]"):
+        CampaignSnapshot.completed_specs(tmp_path, (spec,))
+
+
+def test_an_output_archived_under_an_os_metadata_name_is_verified(tmp_path: Path) -> None:
+    spec = run_spec(rate=1)
+    source = tmp_path / "Thumbs.db"
+    source.write_bytes(b"declared output\n")
+    run_id = compute_run_id(spec.resolved_config, spec.seed)
+    record = RunRecord(
+        run_id, spec.campaign, spec.seed, spec.expected_context_hash, "node", 1.0,
+        spec.parameters,
+    )
+    with ledger.archive_transaction(
+        tmp_path, run_id, (Artifact("Thumbs", source, "Thumbs.db"),)
+    ) as publication:
+        publication.commit(record)
+    archived = tmp_path / "archives" / run_id / "Thumbs.db"
+    assert is_complete(tmp_path, spec)
+
+    archived.write_bytes(b"tampered output\n")
+    with pytest.raises(ValueError, match="hash does not match manifest"):
+        is_complete(tmp_path, spec)
+    archived.unlink()
+    with pytest.raises(ValueError, match="archive inventory does not match"):
+        is_complete(tmp_path, spec)
+
+
 def test_v2_reader_rejects_archive_changed_while_hashing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -658,9 +690,45 @@ def test_v2_reader_rejects_archive_changed_while_hashing(
         is_complete(tmp_path, spec)
 
 
+@pytest.mark.parametrize(
+    ("name", "complete"),
+    [(".DS_Store", True), ("._age.csv", True), ("Thumbs.db", True), ("extra.csv", False)],
+)
+def test_v2_reader_ignores_os_metadata_written_into_the_archive_while_hashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, complete: bool
+) -> None:
+    """Finder writing .DS_Store into an archive it opens changes the folder's
+    times, not the archived files; a file of another name is still refused."""
+
+    spec = run_spec(rate=1)
+    _, artifact, _ = complete_v2(tmp_path, spec)
+    original_hash = ledger.descriptor_sha256
+
+    def open_in_finder(descriptor: int, interrupted=None):  # type: ignore[no-untyped-def]
+        digest = original_hash(descriptor, interrupted)
+        entry = artifact.parent / name
+        if not entry.exists():
+            entry.write_bytes(b"\0\0\0\1Bud1")
+            os.utime(artifact.parent, ns=(1, 1))
+        return digest
+
+    monkeypatch.setattr(ledger, "descriptor_sha256", open_in_finder)
+    if complete:
+        assert is_complete(tmp_path, spec)
+    else:
+        with pytest.raises(ValueError, match="archive changed while verifying"):
+            is_complete(tmp_path, spec)
+
+
+@pytest.mark.posix_only
 def test_v2_reader_rejects_campaign_root_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # POSIX only: Windows refuses to rename a directory while a file beneath
+    # it is open, and the verifier keeps the completion marker under
+    # campaign/runs open for the whole check (core/ledger.py, completion_state),
+    # so the root swap injected here cannot happen on Windows: the OS itself
+    # enforces the property this test checks.
     campaign = tmp_path / "campaign"
     spec = run_spec(rate=1)
     complete_v2(campaign, spec)

@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from eqasim_sa.ports.simulator import Artifact, Manifest, ResolvedConfig
+from eqasim_sa.utils import platform
 
 
 class FakeSimulator:
@@ -28,7 +29,9 @@ class FakeSimulator:
             ),
             encoding="utf-8",
         )
-        sibling = Path(sys.executable).with_name("eqasim-sa-fake-pipeline")
+        # Console scripts are installed as ``.exe`` launchers on Windows.
+        suffix = ".exe" if platform.IS_WINDOWS else ""
+        sibling = Path(sys.executable).with_name("eqasim-sa-fake-pipeline" + suffix)
         executable = (
             str(sibling)
             if sibling.is_file()

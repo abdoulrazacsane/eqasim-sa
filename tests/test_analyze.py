@@ -37,6 +37,7 @@ from eqasim_sa.core.methods.sobol import (
 )
 from eqasim_sa.core.indicators import ArtifactSet, TotalVariationIndicator
 from eqasim_sa.utils.filesystem import PublicationOutcomeUnknown, write_parquet_atomic
+from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
 from eqasim_sa.core.ledger import RunRecord
 from eqasim_sa.core.plan import (
     DiscreteOATDesign,
@@ -59,7 +60,8 @@ from tests.provenance_helpers import (
     scientific_indicator,
     write_verified_run,
 )
-from tests.conftest import make_symlink
+from tests.conftest import fail_directory_fsync, make_symlink
+from tests.conftest import cli_project
 
 
 AGE = "tv_distance(age, ref=reference)"
@@ -1295,7 +1297,7 @@ def _snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
     paths.extend(sorted((root / "runs").glob("*")))
     paths.extend(sorted((root / "archives").glob("*/*")))
     return {
-        str(path.relative_to(root)): (path.read_bytes(), path.stat().st_mtime_ns)
+        path.relative_to(root).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
         for path in paths
     }
 
@@ -1400,6 +1402,110 @@ def test_analyze_rejects_foreign_generation_inventory_before_creating_staging(
 
     assert _tree_snapshot(root) == before
     assert not (root / "analysis/staging").exists()
+
+
+@pytest.mark.parametrize("name", [".DS_Store", "._indicators.parquet", "Thumbs.db", "Desktop.ini"])
+def test_analyze_ignores_os_metadata_files_in_the_campaign_folder(
+    tmp_path: Path, name: str
+) -> None:
+    """Finder and Explorer write these into every folder the user opens."""
+
+    root, run_ids = _campaign(tmp_path)
+    first = _analyze(root, (_age_indicator(),))
+    generation = Path(first.path).parent
+    folders = (
+        root / "runs",
+        root / "archives" / run_ids[0],
+        root / "analysis",
+        root / "analysis" / "staging",
+        root / "analysis" / "generations",
+        generation,
+    )
+    for folder in folders:
+        (folder / name).write_bytes(b"\0\0\0\1Bud1")
+    manifest = (root / "analysis-generation.json").read_bytes()
+
+    again = _analyze(root, (_age_indicator(),))
+
+    assert again.completed == 2
+    assert Path(again.path).parent == generation
+    assert (root / "analysis-generation.json").read_bytes() == manifest
+    for folder in folders:
+        assert (folder / name).read_bytes() == b"\0\0\0\1Bud1"
+    published = json.loads(manifest)["outputs"]
+    assert all(Path(record["path"]).name != name for record in published.values())
+
+
+@pytest.mark.parametrize(
+    ("name", "accepted"),
+    [(".DS_Store", True), ("._age.csv", True), ("desktop.ini", True), ("extra.csv", False)],
+)
+def test_analyze_ignores_os_metadata_written_into_an_archive_during_the_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, accepted: bool
+) -> None:
+    """Opening archives/<runId>/ in Finder while analyze computes writes a
+    .DS_Store there and changes the folder's times; the archive still holds
+    the archived files, so the analysis is published. Any other new file stops
+    it."""
+
+    root, run_ids = _campaign(tmp_path)
+    original = TotalVariationIndicator.compute
+
+    def open_in_finder(self, artifacts: ArtifactSet) -> float:  # type: ignore[no-untyped-def]
+        for run_id in run_ids:
+            archive = root / "archives" / run_id
+            if not (archive / name).exists():
+                (archive / name).write_bytes(b"\0\0\0\1Bud1")
+                os.utime(archive, ns=(1, 1))
+        return original(self, artifacts)
+
+    control_indicator(monkeypatch, open_in_finder)
+    if accepted:
+        result = _analyze(root, (_age_indicator(),))
+        assert result.completed == 2
+        for run_id in run_ids:
+            assert (root / "archives" / run_id / name).read_bytes() == b"\0\0\0\1Bud1"
+    else:
+        with pytest.raises(RuntimeError, match="selected analysis archive changed"):
+            _analyze(root, (_age_indicator(),))
+        assert not (root / "analysis-generation.json").exists()
+
+
+def test_campaign_snapshot_archive_check_ignores_os_metadata_only(
+    tmp_path: Path,
+) -> None:
+    """check measures disk space against the same captured archives."""
+
+    root, run_ids = _campaign(tmp_path)
+    snapshot = CampaignSnapshot.capture(root, root / "plan.parquet", "test")
+    archive = root / "archives" / run_ids[0]
+    assert all(path.is_file() for path, _ in snapshot.tracked_states)
+    (archive / "Thumbs.db").write_bytes(b"Explorer")
+    os.utime(archive, ns=(1, 1))
+
+    assert snapshot.archives_unchanged()
+    snapshot.verify()
+
+    (archive / "notes.txt").write_bytes(b"mine")
+    assert not snapshot.archives_unchanged()
+    with pytest.raises(RuntimeError, match="selected analysis archive changed"):
+        snapshot.verify()
+
+
+@pytest.mark.parametrize("kind", ["symlink", "folder"])
+def test_analyze_refuses_a_link_or_folder_named_like_os_metadata(
+    tmp_path: Path, kind: str
+) -> None:
+    root, _ = _campaign(tmp_path)
+    generation = Path(_analyze(root, (_age_indicator(),)).path).parent
+    entry = generation / ".DS_Store"
+    if kind == "folder":
+        entry.mkdir()
+    else:
+        make_symlink(entry, generation / "indicators.parquet")
+
+    with pytest.raises(ValueError, match="analysis generation has an invalid inventory"):
+        _analyze(root, (_age_indicator(),))
 
 
 def test_manifest_v8_seals_immutable_outputs_and_complete_provenance(
@@ -2054,29 +2160,15 @@ def test_manifest_post_replace_fsync_failure_restores_previous_pointer(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import eqasim_sa.utils.filesystem as durable_module
-
     root, _ = _campaign(tmp_path)
     _analyze(root, (_age_indicator(),))
     pointer = root / "analysis-generation.json"
     before = pointer.read_bytes()
-    real_fsync = durable_module.os.fsync
-    failed = False
-
-    def fail_new_pointer(descriptor: int) -> None:
-        nonlocal failed
-        info = os.fstat(descriptor)
-        visible = root.stat(follow_symlinks=False)
-        if (
-            (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino)
-            and pointer.read_bytes() != before
-            and not failed
-        ):
-            failed = True
-            raise OSError("injected post-replace fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(durable_module.os, "fsync", fail_new_pointer)
+    failed = fail_directory_fsync(
+        monkeypatch,
+        OSError("injected post-replace fsync failure"),
+        when=lambda path: path == root and pointer.read_bytes() != before,
+    )
 
     with pytest.raises(OSError, match="post-replace"):
         _analyze(
@@ -2084,7 +2176,7 @@ def test_manifest_post_replace_fsync_failure_restores_previous_pointer(
             (_age_indicator("alternate"),),
         )
 
-    assert failed
+    assert failed()
     assert pointer.read_bytes() == before
 
 
@@ -2092,32 +2184,18 @@ def test_manifest_post_replace_fsync_failure_removes_new_pointer_when_none_exist
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import eqasim_sa.utils.filesystem as durable_module
-
     root, _ = _campaign(tmp_path)
     pointer = root / "analysis-generation.json"
-    real_fsync = durable_module.os.fsync
-    failed = False
-
-    def fail_new_pointer(descriptor: int) -> None:
-        nonlocal failed
-        info = os.fstat(descriptor)
-        visible = root.stat(follow_symlinks=False)
-        if (
-            (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino)
-            and pointer.exists()
-            and not failed
-        ):
-            failed = True
-            raise OSError("injected post-replace fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(durable_module.os, "fsync", fail_new_pointer)
+    failed = fail_directory_fsync(
+        monkeypatch,
+        OSError("injected post-replace fsync failure"),
+        when=lambda path: path == root and pointer.exists(),
+    )
 
     with pytest.raises(OSError, match="post-replace"):
         _analyze(root, (_age_indicator(),))
 
-    assert failed and not pointer.exists()
+    assert failed() and not pointer.exists()
 
 
 def test_manifest_failed_rollback_raises_distinct_outcome_unknown_error(
@@ -2130,29 +2208,18 @@ def test_manifest_failed_rollback_raises_distinct_outcome_unknown_error(
     _analyze(root, (_age_indicator(),))
     pointer = root / "analysis-generation.json"
     before = pointer.read_bytes()
-    real_fsync = durable_module.os.fsync
     real_replace = durable_module.os.replace
-    fsync_failed = False
-
-    def fail_new_pointer(descriptor: int) -> None:
-        nonlocal fsync_failed
-        info = os.fstat(descriptor)
-        visible = root.stat(follow_symlinks=False)
-        if (
-            (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino)
-            and pointer.read_bytes() != before
-            and not fsync_failed
-        ):
-            fsync_failed = True
-            raise OSError("injected post-replace fsync failure")
-        real_fsync(descriptor)
 
     def fail_rollback(source, destination, **options):  # type: ignore[no-untyped-def]
         if re.fullmatch(r"\.b[0-9a-f]{8}", Path(source).name):
             raise OSError("injected rollback failure")
         return real_replace(source, destination, **options)
 
-    monkeypatch.setattr(durable_module.os, "fsync", fail_new_pointer)
+    fsync_failed = fail_directory_fsync(
+        monkeypatch,
+        OSError("injected post-replace fsync failure"),
+        when=lambda path: path == root and pointer.read_bytes() != before,
+    )
     monkeypatch.setattr(durable_module.os, "replace", fail_rollback)
 
     with pytest.raises(PublicationOutcomeUnknown):
@@ -2161,7 +2228,7 @@ def test_manifest_failed_rollback_raises_distinct_outcome_unknown_error(
             (_age_indicator("alternate"),),
         )
 
-    assert fsync_failed
+    assert fsync_failed()
     assert tuple((root / "analysis/staging").glob(".b????????"))
 
 
@@ -2294,7 +2361,7 @@ def test_missing_artifact_names_run_indicator_and_preserves_previous(
 def test_cli_analyze_uses_injected_core_path_without_simulation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    meta = tmp_path / "meta.yml"
+    meta = cli_project(tmp_path, monkeypatch, "meta") / "meta.yml"
     meta.write_text("test", encoding="utf-8")
     called = []
 
@@ -2313,7 +2380,7 @@ def test_cli_analyze_uses_injected_core_path_without_simulation(
         }
 
     monkeypatch.setattr(
-        "sys.argv", ["eqasim-sa", "analyze", "--meta-config", os.fspath(meta)]
+        "sys.argv", ["eqasim-sa", "analyze", "meta"]
     )
     assert dispatch(ForbiddenSimulator(), object(), analyze_factory=factory) == 0
     assert called == [meta]
@@ -2350,8 +2417,10 @@ def test_adapter_preflights_current_plan_and_uses_committed_generation_paths(
     )
     payload = analyze_from_meta_config(tmp_path / "changed-meta.yml")
     assert payload["values"] == 2
-    assert payload["dispersionPath"].endswith("/replication-dispersion.parquet")
-    assert "/analysis/generations/" in payload["dispersionPath"]
+    # The payload reports a native path: compare its components, not separators.
+    dispersion = Path(payload["dispersionPath"])
+    assert dispersion.name == "replication-dispersion.parquet"
+    assert dispersion.parent.parent.parts[-2:] == ("analysis", "generations")
     assert payload["sensitivityMethod"] is None and payload["sensitivityPath"] is None
     assert payload | {} == {
         **payload,
@@ -2592,10 +2661,8 @@ def test_analyze_serializes_concurrent_publications(
 def test_cli_analyze_reports_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(
-        "sys.argv",
-        ["eqasim-sa", "analyze", "--meta-config", str(tmp_path / "meta.yml")],
-    )
+    cli_project(tmp_path, monkeypatch, "meta")
+    monkeypatch.setattr("sys.argv", ["eqasim-sa", "analyze", "meta.yml"])
     status = dispatch(
         None,
         None,
@@ -2633,18 +2700,13 @@ def test_cli_analyze_reports_failure(
 
 
 def test_cli_analyze_passes_descriptive_only_explicitly(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    configs = cli_project(tmp_path, monkeypatch, "meta")
     monkeypatch.setattr(
-        "sys.argv",
-        [
-            "eqasim-sa",
-            "analyze",
-            "--meta-config",
-            "meta.yml",
-            "--descriptive-only",
-        ],
+        "sys.argv", ["eqasim-sa", "analyze", "meta", "--descriptive-only"]
     )
     seen = {}
 
@@ -2653,16 +2715,18 @@ def test_cli_analyze_passes_descriptive_only_explicitly(
         return {"status": "completed"}
 
     assert dispatch(None, None, analyze_factory=factory) == 0
-    assert seen == {"path": Path("meta.yml"), "descriptive_only": True}
+    assert seen == {"path": configs / "meta.yml", "descriptive_only": True}
     assert json.loads(capsys.readouterr().out) == {"status": "completed"}
 
 
 def test_cli_analyze_reports_complete_keyboard_interrupt_payload_and_returns_130(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    cli_project(tmp_path, monkeypatch, "meta")
     monkeypatch.setattr(
-        "sys.argv", ["eqasim-sa", "analyze", "--meta-config", "meta.yml"]
+        "sys.argv", ["eqasim-sa", "analyze", "meta"]
     )
     status = dispatch(
         None,

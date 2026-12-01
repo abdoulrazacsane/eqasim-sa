@@ -9,8 +9,15 @@ file; several experiments are several files.
 
 You write only what matters for your study. Everything that has a single
 sensible value, or that `init` already knows, has a default. The command
-`eqasim-sa show-config FILE` prints the complete file with every default filled
-in (see [Defaults and `show-config`](#defaults-and-show-config)).
+`uv run eqasim-sa show-config NAME`, run from the eqasim folder, prints the
+complete file `<study>/configs/NAME.yml` with every default filled in (see
+[Defaults and `show-config`](#defaults-and-show-config)).
+
+The meta-configurations live in the `configs/` folder of the study. The study
+itself is named by the project file `eqasim-sa.yml` of the eqasim folder,
+described [below](#the-project-file-eqasim-sayml); the commands name a
+meta-configuration by its file name, with or without `.yml` (`01-grid` or
+`01-grid.yml`).
 
 The project contains no JSON Schema: `src/eqasim_sa/adapters/meta_config.py`,
 together with the validators it calls, is the executable standard, and
@@ -18,6 +25,7 @@ together with the validators it calls, is the executable standard, and
 
 ## Contents
 
+- [The project file `eqasim-sa.yml`](#the-project-file-eqasim-sayml)
 - [A first file](#a-first-file)
 - [Defaults and `show-config`](#defaults-and-show-config)
 - [General rules](#general-rules)
@@ -35,10 +43,47 @@ together with the validators it calls, is the executable standard, and
 - [Complete valid examples](#complete-valid-examples)
 - [Invalid examples](#invalid-examples)
 
+## The project file `eqasim-sa.yml`
+
+The project file is not a meta-configuration: it ties the eqasim folder to one
+study, as synpp's `config.yml` ties it to one pipeline run. It lies in the
+eqasim folder, which is the model root, and every command reads it from the
+current directory (or from the file given with `--config FILE` before the
+command). `init` takes all its inputs from it.
+
+```yaml
+study: ../mon-analyse-sa      # required
+data_path: ../eqasim-data     # required
+model_config: config.yml      # optional, this default
+scratch: ../mon-analyse-sa/scratch   # optional, default <study>/scratch
+invocation: [uv, run, --locked, python, -m, synpp]   # optional, this default
+```
+
+| Key | Presence | Content | Written by `init` as |
+| --- | --- | --- | --- |
+| `study` | required | study folder: `configs/`, `campaigns/`, `manifest.json`, README; its name is the project name, the prefix of the campaign names (a safe name of 1 to 64 letters, digits, `.`, `_`, and `-`, starting with a letter or a digit) | the folder of `configs/`; `campaign: <name>-grid`, ... |
+| `data_path` | required | eqasim input data, hashed into `manifest.json` | `execution.machine_options.data_path` |
+| `model_config` | optional, default `config.yml` | eqasim configuration, relative to the eqasim folder or absolute, kept as written | `model.config` |
+| `scratch` | optional, default `<study>/scratch` | local scratch space, created when absent | `execution.scratch` |
+| `invocation` | optional, default `[uv, run, --locked, python, -m, synpp]` | the synpp command, a non-empty list of non-empty strings | `execution.invocation`, written only when it differs from the default |
+
+The folder of the project file itself is written as `model.root`, and
+`<study>/manifest.json` as `model.data_manifest`. `study`, `data_path`, and
+`scratch` are strings; relative paths are read from the folder of the file
+(`/` and `\` both work on Windows). `init` writes `data_path` and `scratch`
+into the starters absolute when written absolute, otherwise relative to
+`configs/` (absolute too on Windows when the folder is on another drive). The study and the scratch must lie outside the eqasim
+folder. Unknown keys, missing required keys, and values of the wrong type are
+refused with a message naming the key and the file. The
+[CLI reference](cli-reference.md#project-file-and-configuration-names) gives
+every rule, and how a command names a meta-configuration of `<study>/configs/`.
+
 ## A first file
 
 This is the Grid starter that `init` writes in `configs/01-grid.yml`, here for a
-project called `mon-analyse-sa`:
+project called `mon-analyse-sa`, with the minimal project file
+(`study: ../mon-analyse-sa`, `data_path: ../eqasim-data`) in the eqasim folder
+`eqasim-france/`:
 
 ```yaml
 # Two rates by two seeds: four positions and four unique runs.
@@ -81,9 +126,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -111,7 +156,7 @@ Read it from top to bottom:
   configuration already contains.
 - `outputs` lists the files of each run that eqasim-sa keeps. `init` declares
   every file eqasim's `synthesis.output` stage writes with the eqasim
-  configuration given by `--model-config`: the six CSV tables when
+  configuration given by `model_config` in `eqasim-sa.yml`: the six CSV tables when
   `output_formats` contains `csv`, their `<table>_parquet` copies when it
   contains `parquet`, the four `<table>_spatial` files when it contains `gpkg`
   or `geoparquet` (eqasim's default `output_formats` is `[csv, gpkg]`), and
@@ -184,10 +229,11 @@ configuration is refused on resume), and on the eqasim-sa version (part of the
 `contextHash`, which already refuses to resume a campaign with another
 version). Nothing extra is written to disk.
 
-To see the complete file that eqasim-sa actually uses, run:
+To see the complete file that eqasim-sa actually uses, run from the eqasim
+folder:
 
-```bash
-"${SA[@]}" show-config configs/01-grid.yml
+```
+uv run eqasim-sa show-config 01-grid
 ```
 
 It validates the file the same way `plan` does (eqasim folder and
@@ -290,7 +336,12 @@ It leaves out:
   `pyvenv.cfg` or `conda-meta`), so installing packages never changes it;
 - the eqasim `working_directory` (cache) and `config.output_path` folders of the
   configuration, when they lie under `root`;
-- symbolic links and Windows junctions, which are neither followed nor hashed.
+- symbolic links and Windows junctions, which are neither followed nor hashed;
+- the files that the macOS Finder and the Windows Explorer write: `.DS_Store`,
+  `Thumbs.db`, `desktop.ini`, and the AppleDouble `._<name>` files (such as
+  `._output.py` or `._Foo.java`) that macOS writes next to a file on a volume
+  that is neither APFS nor HFS+ (exFAT, FAT, some network shares); such a file
+  can be neither imported nor a synpp stage.
 
 File contents are hashed with line endings normalized to LF, and paths are
 sorted, written with `/` and normalized to Unicode NFC, so the same code gives
@@ -653,18 +704,18 @@ homogeneous scalar values per factor; canonical supports may be numeric or
 textual because mapping occurs through the declared distribution.
 
 To inspect candidate keys and their actual types before writing `parameters`,
-run the following from the eqasim folder (replace `config.yml` with your
-configuration file):
+save the following script as `list_config.py` next to the eqasim folder (not
+inside it, whose `*.py` files are part of the eqasim code fingerprint), replace
+`config.yml` with your configuration file, and run
+`uv run --locked python ../list_config.py` from the eqasim folder:
 
-```bash
-uv run --locked python - <<'PY'
+```python
 from pathlib import Path
 import yaml
 
-document = yaml.safe_load(Path("config.yml").read_text())
+document = yaml.safe_load(Path("config.yml").read_text(encoding="utf-8"))
 for name, value in sorted(document["config"].items()):
     print(f"{name}: {type(value).__name__} = {value!r}")
-PY
 ```
 
 Keep only an active, non-reserved scientific key and values of the same type as
@@ -922,7 +973,8 @@ analysis with an error naming the column. Class labels stay text: a class
 written `0` in the file is the string `"0"`.
 
 To see the exact column names, open an archived file in a spreadsheet or print
-its first line:
+its first line, from the study folder, in Bash or zsh (in PowerShell,
+`Get-Content <file> -TotalCount 1`):
 
 ```bash
 head -n 1 campaigns/mon-analyse-sa-calibration/archives/<runId>/age.csv
@@ -1529,9 +1581,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -1590,9 +1642,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -1681,9 +1733,9 @@ calibration:
   meta_configs: [00-calibration.yml]
 # --- Machine-specific values ---
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
-# the eqasim command, and compares them when it is rerun: edit them only when
-# the machine changes. workers and machine_options.processes are yours:
-# change them freely.
+# the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
+# them when it is rerun: edit them only when the machine changes. workers
+# and machine_options.processes are yours: change them freely.
 model:
   root: ../../eqasim-france
   config: config.yml
@@ -1844,10 +1896,11 @@ parameters:
   sampling_rate: [0.001, 0.002]
 ```
 
-> cannot parse meta-config configs/01-grid.yml: ParserError at line 9, column
+> cannot parse meta-config <study>/configs/01-grid.yml: ParserError at line 9, column
 > 11: expected ',' or ']', but got ':'
 
-The message names the file as given on the command line, then the line and
+The message names the file (its path in the `configs/` folder of the study),
+then the line and
 column where the YAML reader stopped, and the cause. That position can lie
 after the actual mistake: the reader only notices the missing `]` at the colon
 of the next key, `parameters:` (line 9 of the starter). The same form is used for an eqasim configuration that does
@@ -1860,8 +1913,11 @@ path is read from:
 > model.root)
 
 The same form is used for `model.root`, `model.data_manifest`, and
-`model.lockfile` (read from the meta-configuration folder), and for the
-meta-configuration file itself (`meta-config not found: configs/01-gird.yml`).
+`model.lockfile` (read from the meta-configuration folder). A misspelled
+configuration name on the command line is refused before any file is read,
+with the list of the available configurations: `unknown configuration
+'01-gird': no 01-gird.yml in <study>/configs; available configurations:
+00-calibration, 01-grid, 02-discrete-oat, 03-sobol`.
 
 A duplicate key (here also using a YAML alias, which is refused too) is
 detected before any other check:

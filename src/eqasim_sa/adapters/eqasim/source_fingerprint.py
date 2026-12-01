@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from eqasim_sa.utils import platform
+from eqasim_sa.utils.names import is_os_metadata
 from eqasim_sa.utils.text_identity import lf_sha256
 
 MODEL_SOURCE_DOMAIN = b"eqasim-sa:model-source:v1\0"
@@ -30,6 +31,11 @@ def _check(deadline: float | None) -> None:
 
 
 def _is_code(name: str) -> bool:
+    # An AppleDouble ``._<name>.py`` that macOS writes next to a file on a
+    # volume that is neither APFS nor HFS+ is metadata, not code: it can be
+    # neither imported nor a synpp stage.
+    if is_os_metadata(name):
+        return False
     return name in _BUILD_FILES or Path(name).suffix in _CODE_SUFFIXES
 
 

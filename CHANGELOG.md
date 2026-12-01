@@ -1,5 +1,201 @@
 # Changelog
 
+## 0.5.0 - 2026-11-30
+
+eqasim-sa is now used like synpp: it is installed as a dependency of the eqasim
+folder and run from that folder. This release breaks the command line; there is
+no compatibility layer for the old options.
+
+### Changed (breaking)
+
+- New project file `eqasim-sa.yml`, in the eqasim folder (the model root). It
+  is to eqasim-sa what `config.yml` is to synpp:
+
+  ```yaml
+  study: ../my-study          # required; the study folder
+  data_path: ../eqasim-data   # required; the eqasim input data
+  model_config: config.yml    # optional; default config.yml
+  scratch: ../scratch         # optional; default <study>/scratch
+  invocation: [uv, run, --locked, python, -m, synpp]   # optional; this default
+  ```
+
+  Relative paths are read from the folder of the file (`/` and `\` both work
+  on Windows); `model_config` is read from the eqasim folder, which is that
+  same folder. The study folder name is the project name, the prefix of the
+  campaign names, and must be a safe name (1 to 64 letters, digits, `.`, `_`
+  and `-`). An unknown key, a missing required key or a value of the wrong
+  type is refused with a message naming the key and the file. Every command
+  reads `./eqasim-sa.yml` from the current directory, or the file given with
+  the new global option `--config FILE` (before the command). There is no
+  search in parent folders. Without a project file, a command explains that it
+  must run from the eqasim folder or receive `--config`, and shows a minimal
+  file. `--version` and `--help` need no project file.
+- `init` takes every input from the project file. Its options
+  `--project-name`, `--directory`, `--model-root`, `--model-config`,
+  `--data-path`, `--scratch` and `--invocation` are removed; only
+  `--regenerate-data-manifest` remains. A rerun works as before (unchanged,
+  restored, kept, refusals): a value of the project file that the starters
+  record differently is refused (`init inputs changed: <key> in
+  configs/<file>`). The study and the scratch must lie outside the eqasim
+  folder. A missing `model_config` names the value as written and the project
+  file: `key 'model_config' in project file eqasim-sa.yml: 'my_config.yml' is
+  <path>, which does not exist` (was `model-config must be a regular
+  non-symlink file`).
+- `init` writes `data_path` and `scratch` into the starters absolute when
+  `eqasim-sa.yml` gives them absolute (on Windows, a path that starts with a
+  drive, `\` or `/`), instead of a long `../../..` path; relative ones stay
+  relative to `configs/` (absolute on Windows when the folder is on another
+  drive, as before). A rerun compares them in that form: the same folder
+  written relative after absolute, or the reverse, is refused (`init inputs
+  changed: ...`).
+- `show-config`, `plan`, `run`, `check`, `estimate`, `analyze` and `plot` take
+  the configuration as a positional `NAME`, a file of `<study>/configs/` given
+  with or without `.yml` (`01-grid` or `01-grid.yml`), instead of
+  `--meta-config PATH`. An absolute path, a folder, `..` or an unknown name is
+  refused; the message shows the name as typed, between single quotes
+  (`configuration 'a\b' must be ...`), and lists the available
+  configurations. Accented letters match whichever Unicode form the file
+  name stores (macOS often saves them decomposed), and the file is read under
+  its name on disk; two names that differ only by that form are refused
+  (`ambiguous configuration`). The
+  `--calibration-meta-config PATH` option of `check` and `estimate` becomes
+  `--calibration NAME` (same resolution, repeatable). The meta-configuration
+  files themselves, and their relative paths, are unchanged.
+- The README written by `init` shows the new commands, the same in a POSIX
+  shell, PowerShell and cmd, run from the eqasim folder:
+
+  ```
+  uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+  uv run eqasim-sa init
+  uv run eqasim-sa plan 00-calibration
+  uv run eqasim-sa run 00-calibration
+  uv run eqasim-sa plan 01-grid
+  uv run eqasim-sa check 01-grid
+  uv run eqasim-sa estimate 01-grid
+  uv run eqasim-sa run 01-grid
+  uv run eqasim-sa analyze 01-grid
+  uv run eqasim-sa plot 01-grid
+  ```
+
+  The starters' comment above the machine-specific values now names
+  `eqasim-sa.yml`; a rerun of `init` on a study created by 0.4 therefore lists
+  the starters in `kept`.
+- Runtime dependencies are compatible ranges instead of exact pins, so that
+  eqasim-sa installs next to the eqasim folder's own numpy and pandas:
+  `numpy>=2.3.5,<3`, `pandas>=2.3.3,<4`, `pyarrow>=23.0.1`,
+  `PyYAML>=6.0.3,<7`, `submitit>=1.5.4,<2`, `matplotlib>=3.10.8,<4`,
+  `scipy>=1.17.1,<2`. The lower bounds are the versions of the lock file.
+  SALib stays pinned (`SALib==1.5.2`): the Morris and Sobol numerical contract
+  requires exactly that version, and a range would let uv install SALib 1.6.0
+  in the eqasim folder, which every `canonical_morris` and
+  `multiscramble_sobol` plan and analysis would then refuse.
+- Python 3.13 or later (`requires-python = ">=3.13"`, was `>=3.13,<3.14`),
+  because uv refuses to add a dependency whose Python range is narrower than
+  the project's. The launcher accepts any Python from 3.13 on.
+
+### Changed
+
+- A rerun of `init` accepts the user's own configurations and their campaigns
+  and leaves them untouched: every `.yml` file of `configs/` (the files a
+  `NAME` designates, for example a copy of `01-grid.yml`), every folder under
+  `campaigns/`, and the campaign folders of any safe name under
+  `<scratch>/esa/`. Before, it refused them
+  (`foreign content in init project: configs/04-grid-spy.yml`,
+  `foreign content in init project: campaigns/<folder>`,
+  `foreign content in init scratch`), so that, with `NAME` naming only files
+  of `configs/`, the first configuration of one's own made every later rerun
+  fail. Still refused, because they are unsafe or cannot be a configuration: a
+  symbolic link; a configuration that is not a regular file of the user (a
+  folder, a file with a second hard link), since `plan` and `run` seal what
+  they read there; a file directly in `campaigns/`; anything inside a
+  starter's campaign folder that `plan`, `run`, `analyze` and `plot` do not
+  write; and an entry of `configs/` that no `NAME` can designate (another
+  extension such as `.yaml`, a hidden file, a folder other than `analyses/`),
+  now reported as `foreign content in init project: configs/<entry>
+  (configs/ holds the .yml configurations and the analyses folder)`.
+- The files that the macOS Finder and the Windows Explorer write into a folder
+  the user opens are ignored and left as they are: `.DS_Store`, `._<name>`
+  (AppleDouble files, on volumes that are neither APFS nor HFS+), `Thumbs.db`
+  and `desktop.ini` (these two in any letter case), when they are regular
+  files. Before, opening `configs/` in Finder made every later rerun of `init`
+  fail (`foreign content in init project: configs/.DS_Store`), and so did the
+  study folder, `campaigns/`, a starter's campaign folder or its `runs/`,
+  `archives/`, `logs/`, `analysis/`, `analyses-cache/` and `figures/`
+  folders, and the scratch; a study folder holding only such a file could not
+  receive a new study. Opening `runs/` or an `archives/<runId>/` folder also
+  stopped `run`, `check`, `estimate` and `analyze` (`invalid completion marker
+  names: ['.DS_Store']`, `archive inventory does not match artifact
+  manifest`), opening `analysis/` stopped `analyze` (`analysis generation has
+  an invalid inventory`), and a campaign folder without a plan stopped `plan`
+  (`campaign_root contains durable state without a plan`). An
+  `archives/<runId>/` folder may also be opened while `analyze` or `check`
+  runs: they check that the archive folder is the same folder holding the
+  same archived files, no longer its modification and change times, which
+  Finder updates when it writes a `.DS_Store` (before, `analyze` failed with
+  `selected analysis archive changed: <archive>` when that happened at any
+  time of the analysis, and `check` with `campaign snapshot changed while
+  measuring disk space`). These files are
+  never read, hashed or copied, and nothing sealed changes: archived files
+  and analysis outputs are verified by their recorded sha256 as before, and
+  an output archived as `Thumbs.db` or `desktop.ini` is still verified. Still
+  refused: a symbolic link or a folder with one of these names, and anything
+  eqasim-sa does not write in the hidden `.eqasim-sa/` folder of a campaign;
+  the message now names that entry, so that only that file is deleted, never
+  the folder: `foreign content in init campaign <campaign>:
+  .eqasim-sa/.DS_Store` (was `...: .eqasim-sa` for a file directly in that
+  folder) and `campaign technical directory contains foreign state:
+  .eqasim-sa/.DS_Store` from `plan` (was without the entry; likewise `campaign
+  transaction directory contains foreign state: .eqasim-sa/transactions/<entry>`).
+  The troubleshooting guide has a new entry for these messages.
+- The eqasim code fingerprint (`eqasimSourceSha256`) leaves out the files of
+  Finder and Explorer, in particular the AppleDouble `._<name>.py` and
+  `._<name>.java` files that macOS writes next to a source file on a volume
+  that is neither APFS nor HFS+ (exFAT, FAT, some network shares) when Finder
+  opens or tags it. Before, such a file counted as code, so opening an eqasim
+  file from Finder after `plan` made the runs of that campaign fail with
+  `eqasim source changed after context sealing`. A campaign planned while
+  such a file was in the eqasim folder no longer matches its sealed
+  fingerprint: plan it again under a new campaign name.
+  The data folder is unchanged, because `manifest.json` seals each of its
+  files: a `.DS_Store` written there after `init` still stops `run` with
+  `data tree contains an extra file: .DS_Store` (see the troubleshooting
+  guide).
+
+### Fixed
+
+- The data-manifest digest refuses JSON nested deeper than 500 levels on every
+  Python version. Python 3.14 parses documents that earlier versions refused
+  with a recursion error, so the refusal no longer depends on the interpreter.
+- The execution evidence of a run accepts the executable recorded by the
+  machine that ran it, whatever machine reads it. With Python 3.13 or later on
+  Windows, a POSIX path such as `/usr/bin/python3` is no longer absolute, so
+  the completion markers of a campaign run on Linux or macOS were refused as
+  invalid when the campaign was read on Windows. A POSIX root path or a fully
+  qualified Windows path (`C:\...` or `\\server\share\...`) is now accepted on
+  every system; a bare name, `C:python` or `\python` is still refused.
+- `eqasim-sa fake-run` finds its pipeline on Windows when the virtual
+  environment's `Scripts` folder is not on `PATH`. It looked next to Python for
+  `eqasim-sa-fake-pipeline` without the `.exe` suffix that Windows console
+  scripts carry, so running `.venv\Scripts\eqasim-sa.exe fake-run` directly
+  failed with `installed eqasim-sa-fake-pipeline not found`.
+- Interrupting a run on Windows now waits until the descendants of the
+  simulation have really exited. A Windows job counts a process as gone as soon
+  as it leaves the job, before it has finished exiting and released its files,
+  so eqasim-sa could go on to clean the scratch while a killed process still
+  held files in it. eqasim-sa now holds a handle on each process of the job
+  before terminating it, and on each process still listed right after (one
+  started just before the termination), and waits for each of them; a process
+  still running 60 s later stops the run with `process tree state is unknown`.
+  One narrow case remains: a process started between the listing and the
+  termination that has already left the job when it is listed again is only
+  known to have left the job.
+- Interrupting a run on macOS no longer fails with `[Errno 1] Operation not
+  permitted` instead of stopping as interrupted. macOS refuses to signal a
+  process group whose only members are zombies (an eqasim process that has
+  exited but is not yet reaped), and eqasim-sa took that refusal for an error.
+  It now waits for such a group to empty; a group still there 60 s after
+  `SIGKILL` stops the run with `process tree state is unknown`.
+
 ## 0.4.4 - 2026-11-25
 
 ### Fixed

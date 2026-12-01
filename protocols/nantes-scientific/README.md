@@ -32,7 +32,9 @@ retained factors.
 ## Platforms
 
 The protocol is rendered and run the same way on Windows, macOS, and Linux. The
-command examples below are Bash; on Windows, run them from Git Bash. On
+`eqasim-sa` commands are the same in a POSIX shell, PowerShell and cmd. The
+rendering examples below are Bash; on Windows, run them from Git Bash, or write
+the same command on one line with absolute paths in PowerShell or cmd. On
 Windows, `execution.scratch` must be very short (for example `C:\esa`), and
 because eqasim's own cache creates relative paths of up to 231 characters,
 Nantes cannot fit in 260 characters unless Windows long paths
@@ -45,46 +47,62 @@ machine paths again on each machine that runs or analyzes it. See
 
 `render_protocol.py` is the only documented rendering path. It structurally
 loads and dumps YAML, requires every machine path, and refuses to overwrite an
-existing output. Use an absolute, phase-specific `--campaign-root`:
+existing output. The examples assume the layout of the
+[getting-started guide](../../docs/getting-started.md): `$ROOT` contains
+`eqasim-france/` (the eqasim folder, with its `eqasim-sa.yml` and eqasim-sa
+installed in its environment), `eqasim-data/`, the study `my-study/` written by
+`eqasim-sa init`, and this source tree `eqasim-sa/` at the installed version.
+Run them from the eqasim folder, whose environment provides the modules the
+renderer imports.
+
+`eqasim-sa` names a configuration by its file name in `<study>/configs/`, so
+render every phase into that folder: the output file name, without `.yml`, is
+the `NAME` given to `check`, `plan`, `run` and `analyze`. Use an absolute,
+phase-specific `--campaign-root`:
 
 ```bash
-python protocols/nantes-scientific/render_protocol.py \
-  protocols/nantes-scientific/01-canonical-morris-pilot.yml rendered/pilot.yml \
+ROOT="$(cd .. && pwd -P)"
+uv run python "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
+  "$ROOT/eqasim-sa/protocols/nantes-scientific/01-canonical-morris-pilot.yml" \
+  "$ROOT/my-study/configs/canonical-morris-pilot.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
   --model-root "$ROOT/eqasim-france" \
-  --data-manifest "$ROOT/study/manifest.json" \
+  --data-manifest "$ROOT/my-study/manifest.json" \
   --lockfile "$ROOT/eqasim-france/uv.lock" \
-  --scratch "$ROOT/scratch" \
+  --scratch "$ROOT/my-study/scratch" \
   --data-path "$ROOT/eqasim-data" \
-  --campaign-root "$ROOT/campaigns/canonical-morris-pilot"
+  --campaign-root "$ROOT/my-study/campaigns/canonical-morris-pilot"
 ```
 
 For production, add the pilot campaign root; the renderer reads and hashes the
 allocation itself and derives `R` and the first `R` preregistered seeds:
 
 ```bash
-python protocols/nantes-scientific/render_protocol.py \
-  protocols/nantes-scientific/02-canonical-morris-production.yml rendered/production.yml \
+uv run python "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
+  "$ROOT/eqasim-sa/protocols/nantes-scientific/02-canonical-morris-production.yml" \
+  "$ROOT/my-study/configs/canonical-morris-production.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
-  --model-root "$ROOT/eqasim-france" --data-manifest "$ROOT/study/manifest.json" \
-  --lockfile "$ROOT/eqasim-france/uv.lock" --scratch "$ROOT/scratch" \
+  --model-root "$ROOT/eqasim-france" --data-manifest "$ROOT/my-study/manifest.json" \
+  --lockfile "$ROOT/eqasim-france/uv.lock" --scratch "$ROOT/my-study/scratch" \
   --data-path "$ROOT/eqasim-data" \
-  --campaign-root "$ROOT/campaigns/canonical-morris-production" \
-  --pilot-campaign-root "$ROOT/campaigns/canonical-morris-pilot"
+  --campaign-root "$ROOT/my-study/campaigns/canonical-morris-production" \
+  --pilot-campaign-root "$ROOT/my-study/campaigns/canonical-morris-pilot"
 ```
 
 For FP, use the production screening campaign as evidence; FF uses the same
-command with template `04-multiscramble-ff.yml` and its own output/root:
+command with template `04-multiscramble-ff.yml` and its own output
+(`configs/multiscramble-ff.yml`) and root:
 
 ```bash
-python protocols/nantes-scientific/render_protocol.py \
-  protocols/nantes-scientific/03-multiscramble-fp.yml rendered/fp.yml \
+uv run python "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
+  "$ROOT/eqasim-sa/protocols/nantes-scientific/03-multiscramble-fp.yml" \
+  "$ROOT/my-study/configs/multiscramble-fp.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
-  --model-root "$ROOT/eqasim-france" --data-manifest "$ROOT/study/manifest.json" \
-  --lockfile "$ROOT/eqasim-france/uv.lock" --scratch "$ROOT/scratch" \
+  --model-root "$ROOT/eqasim-france" --data-manifest "$ROOT/my-study/manifest.json" \
+  --lockfile "$ROOT/eqasim-france/uv.lock" --scratch "$ROOT/my-study/scratch" \
   --data-path "$ROOT/eqasim-data" \
-  --campaign-root "$ROOT/campaigns/multiscramble-fp" \
-  --screening-campaign-root "$ROOT/campaigns/canonical-morris-production"
+  --campaign-root "$ROOT/my-study/campaigns/multiscramble-fp" \
+  --screening-campaign-root "$ROOT/my-study/campaigns/canonical-morris-production"
 ```
 
 The renderer verifies the manifest path and SHA-256 rather than accepting a
@@ -113,9 +131,18 @@ final claim. It requires `claimAuthorized: false`, pending robustness with a
 nonempty set of pending checks, and the `robustness_pending` reason code. A later
 governed decision still requires robustness and claim authorization.
 
-After rendering, `eqasim-sa check` and `eqasim-sa plan` remain explicit future
-operations; rendering itself satisfies no stopping criterion and claims no
-execution. Human review must link declared robustness evidence before any
+After rendering, `check` and `plan` remain explicit future operations, run
+from the eqasim folder with the configuration name, for example:
+
+```
+uv run eqasim-sa plan canonical-morris-pilot
+uv run eqasim-sa check canonical-morris-pilot --calibration 00-calibration
+uv run eqasim-sa estimate canonical-morris-pilot --calibration 00-calibration
+uv run eqasim-sa run canonical-morris-pilot
+uv run eqasim-sa analyze canonical-morris-pilot
+```
+
+Rendering itself satisfies no stopping criterion and claims no execution. Human review must link declared robustness evidence before any
 governed report can authorize a claim.
 
 ## Source Provenance

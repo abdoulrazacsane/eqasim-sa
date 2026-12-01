@@ -3,6 +3,7 @@ import importlib.metadata
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from importlib.resources import files
@@ -22,6 +23,7 @@ from eqasim_sa.core.plan import (
     load_run_specs,
 )
 from eqasim_sa.core.run import execute_run
+from tests.conftest import cli_project
 from tests.provenance_helpers import context_hash, scientific_indicator
 
 
@@ -32,6 +34,18 @@ OUTPUTS_JSON = json.dumps(
         "persons": {"file": "{prefix}persons.csv", "separator": ";"},
     }
 )
+
+def _installed_study(root: Path) -> Path:
+    """Make ``root`` an eqasim folder whose study is ``root`` itself.
+
+    Commands then run from ``root`` and name the files of ``root/configs``.
+    """
+
+    (root / "eqasim-sa.yml").write_text("study: .\ndata_path: data\n", encoding="utf-8")
+    configs = root / "configs"
+    configs.mkdir()
+    return configs
+
 
 def installed_script(name: str) -> Path:
     suffix = ".exe" if sys.platform == "win32" else ""
@@ -46,14 +60,14 @@ def test_installed_metadata_and_commands(tmp_path: Path) -> None:
         requirement for requirement in requirements if "extra ==" not in requirement
     ]
     assert runtime == [
-        "pyarrow==23.0.1",
-        "PyYAML==6.0.3",
-        "submitit==1.5.4",
-        "numpy==2.3.5",
-        "pandas==2.3.3",
-        "matplotlib==3.10.8",
+        "pyarrow>=23.0.1",
+        "PyYAML<7,>=6.0.3",
+        "submitit<2,>=1.5.4",
+        "numpy<3,>=2.3.5",
+        "pandas<4,>=2.3.3",
+        "matplotlib<4,>=3.10.8",
         "SALib==1.5.2",
-        "scipy==1.17.1",
+        "scipy<2,>=1.17.1",
     ]
     assert "synpp" not in runtime
     help_result = subprocess.run(
@@ -81,34 +95,38 @@ def test_installed_metadata_and_commands(tmp_path: Path) -> None:
     assert "init" in help_result.stdout
     assert "fake-run" not in help_result.stdout
     assert "eqasim-run" not in help_result.stdout
+    assert "--regenerate-data-manifest" in init_help.stdout
     assert all(
-        option in init_help.stdout
+        option not in init_help.stdout
         for option in (
+            "--data-manifest",
             "--project-name",
             "--directory",
             "--model-root",
-            "--regenerate-data-manifest",
+            "--model-config",
             "--data-path",
             "--scratch",
             "--invocation",
         )
     )
-    assert "--data-manifest" not in init_help.stdout
     normalized_init_help = " ".join(init_help.stdout.split())
     assert all(
         explanation in normalized_init_help
         for explanation in (
-            "default: ./NAME",
-            "default: ./eqasim-france",
-            "relative to --model-root",
-            "<directory>/manifest.json",
-            "default: ./eqasim-data",
+            "uv run eqasim-sa init",
+            "study: ../my-study",
+            "data_path: ../eqasim-data",
+            "model_config: config.yml",
+            "default: <study>/scratch",
             "created when absent",
-            "default: <directory>/scratch",
-            "repeat in argv order",
+            "invocation: [uv, run, --locked, python, -m, synpp]",
+            "<study>/manifest.json",
             "without planning or executing any campaign",
         )
     )
+    normalized_help = " ".join(help_result.stdout.split())
+    assert "--config FILE" in normalized_help
+    assert "uv run eqasim-sa plan 01-grid" in normalized_help
     resources = {
         name: files("eqasim_sa.templates").joinpath(name)
         for name in (
@@ -117,8 +135,8 @@ def test_installed_metadata_and_commands(tmp_path: Path) -> None:
     }
     assert all(resource.is_file() for resource in resources.values())
     readme = resources["README.md"].read_text()
-    assert "@RUNNER@" in readme
-    assert "It did not" in readme and '"${SA[@]}" plan' in readme
+    assert "@RUNNER@" not in readme
+    assert "It did not" in readme and "uv run eqasim-sa plan 01-grid" in readme
     assert all(
         '@DATA_MANIFEST@' in resources[name].read_text()
         for name in ("00-calibration.yml", "01-grid.yml", "02-discrete-oat.yml", "03-sobol.yml")
@@ -210,17 +228,17 @@ def test_installed_init_generates_template_without_campaign_execution(tmp_path: 
     data.mkdir()
     (model / "config.yml").write_text(
         "working_directory: /cache\nrun: [synthesis.output, analysis.synthesis.population]\nconfig:\n"
-        "  sampling_rate: 0.001\n  random_seed: 1\n"
+        "  sampling_rate: 0.001\n  random_seed: 1\n  data_path: /data\n  processes: 1\n"
     )
     (model / "uv.lock").write_text("version = 1\n")
     (data / "input.txt").write_text("installed wheel\n")
 
+    (model / "eqasim-sa.yml").write_text(
+        "study: ../wheel-project\ndata_path: ../data\n", encoding="utf-8"
+    )
     completed = subprocess.run(
-        [
-            installed_script("eqasim-sa"), "init", "--project-name", "wheel-project",
-            "--model-root", model, "--data-path", data,
-        ],
-        cwd=tmp_path,
+        [installed_script("eqasim-sa"), "init"],
+        cwd=model,
         check=True,
         text=True,
         capture_output=True,
@@ -238,20 +256,21 @@ def test_installed_init_generates_template_without_campaign_execution(tmp_path: 
     assert not any((root / "campaigns").iterdir())
     assert not tuple(root.rglob("plan.parquet"))
     assert all((root / path).is_file() for path in payload["metaConfigs"].values())
+    assert payload["projectName"] == "wheel-project"
     readme = (root / "README.md").read_text()
-    from eqasim_sa.adapters import templates
-
-    source_project = Path(templates.__file__).resolve().parents[3]
-    if (source_project / "pyproject.toml").is_file():
-        assert f"--project {source_project}" in readme
-    else:
-        assert "SA=(eqasim-sa)" in readme
-        assert "uv run --project" not in readme
-    assert all(
-        line.startswith('"${SA[@]}"')
-        for line in readme.splitlines()
-        if " --meta-config " in line
+    assert "uv run --project" not in readme and "--meta-config" not in readme
+    commands = [line for line in readme.splitlines() if line.startswith("uv run eqasim-sa ")]
+    assert commands and all(len(line.split()) == 5 for line in commands)
+    # The generated configuration names work from the eqasim folder.
+    shown = subprocess.run(
+        [installed_script("eqasim-sa"), "show-config", "01-grid"],
+        cwd=model,
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=300,
     )
+    assert "campaign: wheel-project-grid" in shown.stdout
 
 
 @pytest.mark.usefixtures("synthetic_indicator")
@@ -303,17 +322,6 @@ def test_installed_wheel_sobol_plan_fake_runs_and_analysis_end_to_end(
     assert {row["factor"] for row in rows} == {"a", "seed"}
 
 
-def test_canonical_spec_and_epics_match_architecture_contract() -> None:
-    project = Path(__file__).resolve().parents[2]
-    spec = (project / "_bmad-output/specs/spec-eqasim-sa/SPEC.md").read_text()
-    epics = (project / "_bmad-output/planning-artifacts/epics.md").read_text()
-    for document in (spec, epics):
-        assert "AD-1" in document and "AD-20" in document
-        assert "2 500 lignes" in document
-        assert "N(2D+2) <= 2**63-1" in document
-        assert "bootstrap_resamples" in document and "2**63-1" in document
-
-
 def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> None:
     model = tmp_path / "model"
     model.mkdir()
@@ -323,17 +331,17 @@ def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> 
     (model / "lock.yml").write_text("locked\n")
     (model / "pipeline.py").write_text("STAGES = []\n")
     (tmp_path / "manifest.json").write_text("{}\n")
-    meta = tmp_path / "meta.yml"
+    meta = _installed_study(tmp_path) / "meta.yml"
     template = (
-        "campaign: demo\ncampaign_root: {root}\nmodel:\n  config: config.yml\n  root: model\n"
-        "  data_manifest: manifest.json\n  lockfile: model/lock.yml\n"
+        "campaign: demo\ncampaign_root: ../{root}\nmodel:\n  config: config.yml\n  root: ../model\n"
+        "  data_manifest: ../manifest.json\n  lockfile: ../model/lock.yml\n"
         "analysis:\n  completeness_threshold: 1.0\n"
         "experiment:\n  method: grid\n  seeds: [41, 42]\n"
         "parameters:\n  rate:\n    values: [{values}]\n"
         "outputs:\n  persons: {{}}\n"
     )
     meta.write_text(template.format(root="campaign", values="0.1, 0.2"))
-    command = [installed_script("eqasim-sa"), "plan", "--meta-config", meta]
+    command = [installed_script("eqasim-sa"), "plan", "meta"]
     created = subprocess.run(
         command, cwd=tmp_path, check=True, text=True, capture_output=True, timeout=300
     )
@@ -360,7 +368,7 @@ def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> 
     environment = os.environ.copy()
     environment["EQASIM_SPY_RECORD"] = str(tmp_path / "campaign-record.json")
     executed = subprocess.run(
-        [installed_script("eqasim-sa"), "run", "--meta-config", meta],
+        [installed_script("eqasim-sa"), "run", "meta"],
         cwd=tmp_path,
         env=environment,
         check=True,
@@ -377,15 +385,15 @@ def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> 
         "failures": [],
         "error": None,
     }
-    calibration = tmp_path / "calibration.yml"
+    calibration = meta.with_name("calibration.yml")
     calibration.write_text(meta.read_text())
     meta.write_text(
         meta.read_text().replace(
-            "campaign_root: campaign-2", "campaign_root: campaign-estimate"
+            "campaign_root: ../campaign-2", "campaign_root: ../campaign-estimate"
         )
     )
     subprocess.run(
-        [installed_script("eqasim-sa"), "plan", "--meta-config", meta],
+        [installed_script("eqasim-sa"), "plan", "meta.yml"],
         cwd=tmp_path,
         check=True,
         timeout=300,
@@ -394,10 +402,9 @@ def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> 
         [
             installed_script("eqasim-sa"),
             "estimate",
-            "--meta-config",
-            meta,
-            "--calibration-meta-config",
-            calibration,
+            "meta",
+            "--calibration",
+            "calibration",
         ],
         cwd=tmp_path,
         check=True,
@@ -426,10 +433,9 @@ def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> 
         [
             installed_script("eqasim-sa"),
             "check",
-            "--meta-config",
-            meta,
-            "--calibration-meta-config",
-            calibration,
+            "meta",
+            "--calibration",
+            "calibration",
         ],
         cwd=tmp_path,
         env=environment,
@@ -454,10 +460,9 @@ def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> 
         [
             installed_script("eqasim-sa"),
             "check",
-            "--meta-config",
-            meta,
-            "--calibration-meta-config",
-            calibration,
+            "meta",
+            "--calibration",
+            "calibration",
             "--smoke",
         ],
         cwd=tmp_path,
@@ -476,7 +481,7 @@ def test_installed_plan_creates_replays_and_refuses_conflict(tmp_path: Path) -> 
     meta.write_text(calibration.read_text())
     (tmp_path / "campaign-record.json").unlink()
     resumed = subprocess.run(
-        [installed_script("eqasim-sa"), "run", "--meta-config", meta],
+        [installed_script("eqasim-sa"), "run", "meta"],
         cwd=tmp_path,
         env=environment,
         check=True,
@@ -519,19 +524,19 @@ def test_installed_campaign_interrupts_resumes_then_is_noop(tmp_path: Path) -> N
     (tmp_path / "manifest.json").write_text("{}\n")
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    meta = tmp_path / "meta.yml"
+    meta = _installed_study(tmp_path) / "meta.yml"
     meta.write_text(
-        "campaign: demo\ncampaign_root: campaign\nmodel:\n  config: config.yml\n  root: model\n"
-        "  data_manifest: manifest.json\n  lockfile: model/lock.yml\n"
+        "campaign: demo\ncampaign_root: ../campaign\nmodel:\n  config: config.yml\n  root: ../model\n"
+        "  data_manifest: ../manifest.json\n  lockfile: ../model/lock.yml\n"
         "analysis:\n  completeness_threshold: 1.0\n"
         "experiment:\n  method: grid\n  seeds: [41]\nparameters:\n  rate:\n    values: [0.1]\n"
         "outputs:\n  persons: {}\n"
         f"execution:\n  backend: local\n  workers: 1\n  scratch: {scratch}\n"
         f"  invocation: [{sys.executable}, {Path(__file__).with_name('eqasim_spy.py')}]\n"
     )
-    command = [installed_script("eqasim-sa"), "run", "--meta-config", meta]
+    command = [installed_script("eqasim-sa"), "run", "meta"]
     subprocess.run(
-        [installed_script("eqasim-sa"), "plan", "--meta-config", meta],
+        [installed_script("eqasim-sa"), "plan", "meta"],
         cwd=tmp_path,
         check=True,
         timeout=300,
@@ -626,11 +631,21 @@ def test_installed_cli_completes_then_skips(tmp_path: Path) -> None:
 
 
 def test_fake_simulator_prefers_script_next_to_python(tmp_path: Path) -> None:
-    injected = tmp_path / "eqasim-sa-fake-pipeline"
-    injected.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
-    injected.chmod(0o755)
+    # A decoy that fails when run, placed first on PATH: the run only succeeds
+    # if the pipeline installed next to Python wins. Windows finds commands on
+    # PATH through PATHEXT, so its decoy needs a ``.cmd`` extension.
+    if sys.platform == "win32":
+        injected = tmp_path / "eqasim-sa-fake-pipeline.cmd"
+        injected.write_bytes(b"@exit /b 99\r\n")
+    else:
+        injected = tmp_path / "eqasim-sa-fake-pipeline"
+        injected.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+        injected.chmod(0o755)
     environment = os.environ.copy()
-    environment["PATH"] = f"{tmp_path}:{environment['PATH']}"
+    environment["PATH"] = os.pathsep.join([str(tmp_path), environment["PATH"]])
+    found = shutil.which("eqasim-sa-fake-pipeline", path=environment["PATH"])
+    assert found is not None
+    assert os.path.normcase(found) == os.path.normcase(str(injected))
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"run": [], "config": {}}), encoding="utf-8")
     command = [
@@ -656,6 +671,34 @@ def test_fake_simulator_prefers_script_next_to_python(tmp_path: Path) -> None:
     )
     assert result.returncode == 0
     assert json.loads(result.stdout)["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("is_windows", "name"),
+    [(False, "eqasim-sa-fake-pipeline"), (True, "eqasim-sa-fake-pipeline.exe")],
+)
+def test_fake_simulator_finds_sibling_by_console_script_name(
+    tmp_path: Path, monkeypatch, is_windows: bool, name: str
+) -> None:
+    from eqasim_sa.adapters.fake import simulator as fake_simulator
+    from eqasim_sa.utils import platform
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / name).write_bytes(b"")
+    launched: list[list[str]] = []
+
+    def record(argv, **_kwargs):
+        launched.append(argv)
+        raise RuntimeError("stop after launch")
+
+    monkeypatch.setattr(platform, "IS_WINDOWS", is_windows)
+    monkeypatch.setattr(sys, "executable", str(scripts / "python"))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(fake_simulator.subprocess, "run", record)
+    with pytest.raises(RuntimeError, match="stop after launch"):
+        FakeSimulator().simulate({}, 1, tmp_path / "work")
+    assert launched[0][0] == str(scripts / name)
 
 
 def test_cli_reports_non_object_config_as_structured_failure(tmp_path: Path) -> None:
@@ -690,10 +733,11 @@ def test_cli_reports_non_object_config_as_structured_failure(tmp_path: Path) -> 
         assert json.loads(result.stdout)["status"] == "failed"
 
 
-def test_plan_cli_never_reports_an_empty_error(monkeypatch, capsys) -> None:
+def test_plan_cli_never_reports_an_empty_error(tmp_path, monkeypatch, capsys) -> None:
     from eqasim_sa.cli import dispatch
 
-    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "plan", "--meta-config", "meta.yml"])
+    cli_project(tmp_path, monkeypatch, "meta")
+    monkeypatch.setattr(sys, "argv", ["eqasim-sa", "plan", "meta"])
     status = dispatch(
         None, None, plan_factory=lambda path: (_ for _ in ()).throw(Exception())
     )

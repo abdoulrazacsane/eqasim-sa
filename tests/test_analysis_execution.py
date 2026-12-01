@@ -320,12 +320,14 @@ def test_environment_fingerprint_uses_reported_versions(tmp_path):
 
 
 def test_result_fingerprint_changes_with_script_inputs_parameters_environment(tmp_path):
+    # Byte-exact fixtures: write_text would translate "\n" to "\r\n" on Windows,
+    # while the expected digest below is the LF one the product hashes.
     first = tmp_path / "first.py"
-    first.write_text("def compute(files, parameters):\n    pass\n", encoding="utf-8")
+    first.write_bytes(b"def compute(files, parameters):\n    pass\n")
     crlf = tmp_path / "crlf.py"
     crlf.write_bytes(b"def compute(files, parameters):\r\n    pass\r\n")
     second = tmp_path / "second.py"
-    second.write_text("def compute(files, parameters):\n    return 1\n", encoding="utf-8")
+    second.write_bytes(b"def compute(files, parameters):\n    return 1\n")
     inputs = {"trips": "a" * 64}
     base = result_fingerprint(_declaration("x", first), inputs, _parameters(), ENVIRONMENT)
 
@@ -405,7 +407,7 @@ def test_cache_put_publishes_digest_before_csv_with_recognized_temporaries(
     campaign = tmp_path / "campaign"
     campaign.mkdir()
     source = tmp_path / "result.csv"
-    source.write_text("a\n1\n", encoding="utf-8")
+    source.write_bytes(b"a\n1\n")
     fingerprint = "c" * 64
     seen = []
     replace = analysis_execution.platform.replace_with_retry

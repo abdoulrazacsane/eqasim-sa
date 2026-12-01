@@ -11,12 +11,27 @@ project's [GNU General Public License version 2.0 only](LICENSE).
 
 ## Development setup
 
-The project targets Python 3.13. Install the locked development environment from
-the repository root:
+The project requires Python 3.13 or later and is tested with 3.13 and 3.14.
+Clone the repository and install its locked development environment from the
+repository root:
 
-```bash
-uv sync --extra test --locked
 ```
+git clone https://github.com/abdoulrazacsane/eqasim-sa.git
+cd eqasim-sa
+uv sync --locked --extra test
+uv run --locked --extra test pytest
+```
+
+This development environment is separate from a user installation, where
+eqasim-sa is a dependency of the eqasim folder
+(`uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"`,
+see the [README](README.md#install)).
+
+To try your working copy on a real model, add it to the eqasim folder as an
+editable development dependency, from that folder:
+`uv add --dev --editable <path to eqasim-sa>`, then
+`uv run eqasim-sa --version`. Like any installation of eqasim-sa, this changes
+the `pyproject.toml` and the `uv.lock` of the eqasim folder.
 
 Keep generated files, virtual environments, credentials, local datasets, and
 campaign outputs out of commits. Do not add real eqasim data or configuration
@@ -40,25 +55,25 @@ test strategy, package boundary, and project invariants in more detail.
 
 Run the checks that apply to your change: at least the tests and the lint
 check below (unused imports and variables, redefinitions). The test suite runs
-in a few minutes. It is tested on Linux (Python 3.13: 1599 passed, 4 skipped);
-the GitHub Actions CI workflow `.github/workflows/tests.yml` runs it on Ubuntu,
-macOS, and Windows, and no Windows or macOS result is claimed until CI has run.
+in a few minutes. The GitHub Actions CI workflow
+`.github/workflows/tests.yml` runs it on Ubuntu,
+macOS, and Windows with Python 3.13 and 3.14, and no Windows or macOS result
+is claimed until CI has run.
 
-```bash
+```
 uv run --locked --extra test pytest
 uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
 ```
 
 Before proposing a release, run the complete baseline:
 
-```bash
+```
 uv lock --check
 uv run --locked --extra test pytest
 uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
 git diff --check
 uv build
-uv run --locked python .github/scripts/verify_release_wheel.py \
-  dist/eqasim_sa-0.4.4-py3-none-any.whl
+uv run --locked python .github/scripts/verify_release_wheel.py dist/eqasim_sa-0.5.0-py3-none-any.whl
 ```
 
 Inspect the newly built archives. Existing files in `build/` or `dist/` are not

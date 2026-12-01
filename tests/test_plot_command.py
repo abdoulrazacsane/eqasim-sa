@@ -18,6 +18,7 @@ from eqasim_sa.utils.filesystem import write_parquet_atomic
 from tests.test_analyze import _age_indicator
 from tests.provenance_helpers import GRID_CONTEXT_HASH, grid_plan_table, write_csv
 from tests.test_analyze import _write_verified_run
+from tests.conftest import cli_project
 
 pytestmark = pytest.mark.usefixtures("synthetic_indicator")
 
@@ -284,7 +285,8 @@ def test_renderers_cover_catalogue() -> None:
     assert plot_module.RENDERERS is RENDERERS
 
 
-def _run(monkeypatch, *arguments: str, factory) -> int:
+def _run(tmp_path, monkeypatch, *arguments: str, factory) -> int:
+    cli_project(tmp_path, monkeypatch, "m")
     monkeypatch.setattr(sys, "argv", ["eqasim-sa", "plot", *arguments])
     return dispatch(object(), object(), plot_factory=factory)
 
@@ -297,9 +299,9 @@ def test_cli_plot_prints_json(tmp_path, monkeypatch, capsys) -> None:
         return {"z": 1, "status": "completed", "a": [1]}
 
     code = _run(
+        tmp_path,
         monkeypatch,
-        "--meta-config",
-        str(tmp_path / "m.yml"),
+        "m",
         "--figure",
         "output-summary",
         "--figure",
@@ -309,15 +311,17 @@ def test_cli_plot_prints_json(tmp_path, monkeypatch, capsys) -> None:
 
     assert code == 0
     assert capsys.readouterr().out == '{"a": [1], "status": "completed", "z": 1}\n'
-    assert calls == [(tmp_path / "m.yml", ("output-summary", "grid-response"))]
+    assert calls == [
+        (tmp_path / "study/configs/m.yml", ("output-summary", "grid-response"))
+    ]
 
 
 def test_cli_plot_without_figure_passes_empty_selection(tmp_path, monkeypatch) -> None:
     calls = []
     code = _run(
+        tmp_path,
         monkeypatch,
-        "--meta-config",
-        str(tmp_path / "m.yml"),
+        "m.yml",
         factory=lambda path, figures: calls.append(figures) or {},
     )
     assert code == 0
@@ -328,7 +332,7 @@ def test_cli_plot_error_goes_to_stderr(tmp_path, monkeypatch, capsys) -> None:
     def factory(path, figures):
         raise ValueError("figure 'x' is not valid; valid: a, b")
 
-    code = _run(monkeypatch, "--meta-config", str(tmp_path / "m.yml"), factory=factory)
+    code = _run(tmp_path, monkeypatch, "m", factory=factory)
 
     captured = capsys.readouterr()
     assert code == 1

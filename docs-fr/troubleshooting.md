@@ -2,19 +2,40 @@
 
 [English](../docs/troubleshooting.md)
 
-## `eqasim-sa requires Python 3.13, but this environment runs Python ...` ou `No module named 'pyarrow.lib'`
+## `eqasim-sa requires Python 3.13 or later, but this environment runs Python ...` ou `No module named 'pyarrow.lib'`
 
-L'interpréteur de l'environnement d'eqasim-sa n'est pas le Python 3.13 pour
-lequel les paquets ont été installés. Cela arrive quand le lien
+L'interpréteur de l'environnement qui exécute eqasim-sa (celui du dossier
+eqasim) est antérieur à Python 3.13, ou n'est pas le Python pour lequel les
+paquets ont été installés. Cela arrive quand le lien
 `.venv/bin/python` (ou `.venv\Scripts\python.exe`) pointe vers un autre Python
 après l'installation, par exemple après la réinstallation des versions de
-Python gérées par uv. Depuis la version 0.4.1, eqasim-sa le signale avec le
-premier message ; la version 0.4.0 échoue dans pyarrow avec le second. Dans le
-dossier d'eqasim-sa, recréez l'environnement avec Python 3.13 :
+Python gérées par uv. eqasim-sa le signale avec le premier message ; pyarrow
+peut aussi échouer avec le second. Dans le dossier eqasim, recréez
+l'environnement avec Python 3.13 ou plus récent, par exemple :
 
-```bash
+```
 uv sync --locked --python 3.13
 ```
+
+## `project file not found: ...` et autres erreurs du fichier de projet
+
+Cause : la commande n'a pas été lancée depuis le dossier eqasim, ou ce dossier
+n'a pas encore de fichier de projet `eqasim-sa.yml`. eqasim-sa ne le cherche
+pas dans les dossiers parents. Remède : lancer la commande depuis le dossier
+eqasim, y créer `eqasim-sa.yml` (au minimum `study` et `data_path`, voir le
+[démarrage](getting-started.md#le-fichier-de-projet-eqasim-sayml)), ou passer
+`--config FICHIER` avant la commande.
+
+Les autres erreurs nomment la clé et le fichier : `unknown key '...' in project
+file ...; allowed keys: study, data_path, model_config, scratch, invocation`
+(clé mal orthographiée), `missing required key '...'` (`study` ou `data_path`
+absente), `key '...' in project file ... must be a non-empty string (a path)`
+ou `... must be a non-empty list of non-empty strings` (type), `cannot parse
+project file ...` (YAML invalide ou clé dupliquée), et `key 'study' in project
+file ...: project name '...' (the name of the study folder) must be one safe
+path segment ...` quand le nom du dossier de l'étude ne peut pas préfixer les
+noms de campagne. Remède : corriger la clé nommée ; renommer au besoin le
+dossier de l'étude avant `init`.
 
 ## `model.config not found: ... (a relative path is read from model.root)`
 
@@ -26,11 +47,25 @@ donc au mauvais endroit. Remède : écrire le chemin relativement à `model.root
 côté), ou un chemin absolu. Le message affiche la valeur telle qu'écrite dans
 la méta-configuration.
 
-## `meta-config not found: ...` et autres fichiers manquants
+## `unknown configuration '...'` et fichiers manquants
 
-Toute commande qui lit une méta-configuration nomme le fichier manquant :
-`meta-config not found: <chemin>` pour le fichier donné en ligne de commande
-(tel que vous l'avez tapé), et `model.root`, `model.data_manifest`,
+Une commande nomme une configuration du dossier `configs/` de l'étude, avec ou
+sans `.yml`. Un nom absent de ce dossier, ou écrit avec une autre casse, est
+refusé avec `unknown configuration '01-gird': no 01-gird.yml in
+<study>/configs; available configurations: ...`, qui liste les noms
+disponibles ; un chemin (`configs/01-grid.yml`, `../x`, un chemin absolu) est
+refusé avec `configuration '...' must be the name of a file of the study's
+configs folder ...`. Remède : donner le seul nom, par exemple `01-grid`, et
+vérifier que `study` dans `eqasim-sa.yml` désigne la bonne étude. Sans dossier
+`configs/`, lancez d'abord `uv run eqasim-sa init`. Les accents ne causent
+jamais cette erreur : `04-mobilité` trouve le fichier, que son nom enregistre
+`é` comme un seul caractère ou, comme macOS le fait souvent, comme un `e` suivi
+d'un accent. `ambiguous configuration '...'` signifie que deux fichiers de
+`configs/` ont des noms qui ne diffèrent que par cette forme : gardez-en un
+seul.
+
+Toute commande qui lit une méta-configuration nomme ensuite le fichier
+manquant : `model.root`, `model.data_manifest`,
 `model.lockfile` ou `calibration meta-config not found: <valeur> (a relative
 path is read from the meta-config folder)` pour un chemin écrit dedans.
 Remède : vérifier le chemin depuis le dossier nommé dans le message. Un fichier
@@ -39,6 +74,17 @@ qui n'est pas du YAML valide arrête la commande avec `cannot parse meta-config
 calibration meta-config <valeur>:`), où `<erreur>` donne la classe d'erreur de
 l'analyseur (`ParserError`, `ScannerError`, ...), la ligne, la colonne et la
 cause.
+
+## Les options `--meta-config`, `--project-name`, `--model-root` sont refusées
+
+Cause : ces options ont été supprimées en 0.5.0, et `argparse` les refuse avec
+le code de sortie 2. Remède : écrire les valeurs des anciennes options d'`init`
+dans `eqasim-sa.yml` et nommer la configuration comme `NAME` positionnel :
+`uv run eqasim-sa plan 01-grid` au lieu de `--meta-config configs/01-grid.yml`,
+et `--calibration 00-calibration` au lieu de `--calibration-meta-config`. Une
+campagne planifiée avec la 0.4 n'est pas reprise par la 0.5.0 : planifiez une
+nouvelle campagne (voir [Compatibilité](compatibility.md#ligne-de-commande)).
+Voir la [référence CLI](cli-reference.md).
 
 ## `no eqasim source files found under ...`
 
@@ -58,6 +104,13 @@ nouvelle campagne avec le nouveau code. Les fichiers écrits dans le
 `working_directory` et l'`output_path` d'eqasim, ainsi que dans les
 environnements virtuels ou conda, sont ignorés. Si un autre outil écrit des
 fichiers de code dans le dossier eqasim, déplacez ses sorties ailleurs.
+
+Installer, ajouter ou mettre à jour eqasim-sa dans le dossier eqasim
+(`uv add`) modifie son `pyproject.toml` et son `uv.lock`, qui font partie de
+l'empreinte : installez eqasim-sa avant de planifier, et planifiez une nouvelle
+campagne après une mise à jour d'eqasim-sa. Ne placez pas non plus de script
+`*.py` à vous (par exemple un script d'inspection) dans le dossier eqasim
+pendant une campagne.
 
 ## L'identité de la campagne change après avoir lancé eqasim avec une autre configuration
 
@@ -191,25 +244,60 @@ message le nomme : `init inputs changed: model.root in configs/01-grid.yml`
 quand une valeur remplie par `init` (`model.root`, `model.config`,
 `model.data_manifest`, `execution.scratch`, `execution.invocation`,
 `execution.machine_options.data_path`, `campaign`, `campaign_root`) diffère de
-ce qu'écrirait cet `init`, parce qu'une option diffère du premier `init` ou que
-la valeur a été modifiée (les valeurs sont comparées telles qu'écrites : un
+ce qu'écrirait cet `init`, parce qu'une valeur d'`eqasim-sa.yml` diffère du
+premier `init` ou que la valeur a été modifiée (les valeurs sont comparées telles qu'écrites : un
 `model.root` absolu équivalent est un changement) ; `init cannot parse
 configs/<fichier>: ParserError at line 9, column 11: expected ',' or ']', but
 got '<stream end>'` pour un fichier de départ qui n'est pas du YAML valide (la
 classe peut aussi être `ScannerError`, selon l'endroit où l'analyseur
-s'arrête) ; `foreign content in init project:
-configs/01-grid-structured.yml` pour un autre fichier dans `configs/` ;
-`foreign content in init project: campaigns/<nom>` pour un dossier de campagne
-à vous ; `foreign content in init campaign <campagne>: notes.txt` pour un
-fichier à vous dans un dossier de campagne ; `foreign content in init project:
+s'arrête) ; `foreign content in init project: configs/notes.txt (configs/
+holds the .yml configurations and the analyses folder)` pour une entrée de
+`configs/` qu'aucun `NAME` ne désigne (un fichier `.yaml`, un fichier caché,
+un dossier ; les fichiers `.DS_Store`, `._<nom>`, `Thumbs.db` et `desktop.ini`
+qu'écrivent le Finder et l'Explorateur sont ignorés, ici comme dans tous les
+autres dossiers de l'étude, voir
+[Relancer `init`](cli-reference.md#relancer-init-sur-un-projet-existant)) ; `foreign content in init project: configs/04-grid-spy.yml` pour
+une configuration qui est un lien symbolique, un dossier ou un fichier ayant un
+second lien physique ; `foreign content in init project: campaigns/<nom>` pour
+un fichier ou un lien symbolique directement dans `campaigns/` ; `foreign
+content in init campaign <campagne>: notes.txt` pour un fichier à vous dans le
+dossier de campagne d'un fichier de départ ; `foreign content in init project:
 configs/analyses/lien.py` pour un lien symbolique parmi vos scripts
 d'analyse ; `foreign content in init project: scratch` quand le premier `init`
-a placé le scratch dans le projet (le cas par défaut) et que `--scratch`
-désigne maintenant un autre dossier. Rien n'est écrit. Remède : la relance n'est jamais nécessaire pour
+a placé le scratch dans le projet (le cas par défaut) et que `scratch` dans
+`eqasim-sa.yml` désigne maintenant un autre dossier. Rien n'est écrit. Remède : la relance n'est jamais nécessaire pour
 continuer ; `plan`, `run`, `check`, `estimate` et `analyze` fonctionnent
-toujours. Pour la relancer malgré tout, donnez les mêmes options qu'au premier
-`init`, rétablissez la valeur nommée et sortez du projet les autres fichiers et
-dossiers de campagne.
+toujours (sauf `plan` pour un fichier directement dans `.eqasim-sa/`, voir la
+section suivante).
+Pour la relancer malgré tout, rétablissez dans `eqasim-sa.yml` les
+valeurs du premier `init`, rétablissez la valeur nommée et sortez du projet
+le fichier nommé, ou renommez-le (`04-grid.yaml` en `04-grid.yml`). Vos propres
+configurations `.yml` et leurs dossiers de campagne sont acceptés : ils n'ont
+jamais à être déplacés. Quand l'entrée nommée commence par `.eqasim-sa/`, ne
+déplacez jamais ce dossier : voir la section suivante.
+
+## `campaign technical directory contains foreign state: .eqasim-sa/...` ou `foreign content in init campaign ...: .eqasim-sa/...`
+
+Cause : le dossier caché `.eqasim-sa/` d'une campagne contient son état
+technique (les `locks/` de `run` et d'`analyze`, les `transactions/` de `plan`
+et le dossier `slurm/`), et il n'accepte rien d'autre, pas même les fichiers du
+Finder et de l'Explorateur. Quand les fichiers cachés sont affichés
+(Cmd+Maj+. dans le Finder de macOS), ouvrir `.eqasim-sa/` ou l'un de ses
+dossiers y écrit un `.DS_Store` (`Thumbs.db` ou `desktop.ini` avec
+l'Explorateur de Windows, `._<nom>` sur un volume qui n'est ni APFS ni HFS+).
+`plan` s'arrête alors avec `campaign technical directory contains foreign
+state: .eqasim-sa/.DS_Store` (pour un fichier directement dans `.eqasim-sa/`)
+et une relance d'`init` avec `foreign content in init campaign <campagne>:
+.eqasim-sa/.DS_Store` (ou `.eqasim-sa/locks/.DS_Store`). `run`, `check`,
+`estimate`, `analyze` et `plot` ne sont pas concernés. Remède : supprimez
+uniquement le fichier nommé, par exemple `rm
+campaigns/<campagne>/.eqasim-sa/.DS_Store` (sous PowerShell, `Remove-Item
+-Force campaigns\<campagne>\.eqasim-sa\Thumbs.db`), puis relancez la commande.
+Ne déplacez, ne renommez et ne supprimez jamais le dossier `.eqasim-sa/`
+lui-même ni ses dossiers `locks/` et `transactions/` : ils contiennent l'état
+qui permet à un `run`, un `plan` ou un `analyze` interrompu de reprendre. Un
+fichier qui n'est pas l'un de ces fichiers de métadonnées y a été placé par
+quelqu'un d'autre : identifiez-le avant de le supprimer.
 
 ## `plan differs; choose a new campaign_root`
 
@@ -224,7 +312,26 @@ remplacez pas `plan.parquet`. Renommer une campagne change aussi sa
 
 Cause : état résiduel ou contenu étranger dans la racine. Remède : identifier sa
 provenance. Pour une nouvelle étude, choisir une racine vide. Ne fabriquez pas
-un plan pour recouvrir un état existant.
+un plan pour recouvrir un état existant. Les fichiers `.DS_Store`, `._<nom>`,
+`Thumbs.db` et `desktop.ini` du Finder et de l'Explorateur ne sont pas un
+état : ils sont ignorés.
+
+## `data tree contains an extra file: .DS_Store`
+
+Cause : un fichier est apparu dans le dossier des données (`data_path`) après
+qu'`init` l'a haché dans `manifest.json`, le plus souvent le `.DS_Store` que le
+Finder de macOS écrit dans un dossier que vous ouvrez (`Thumbs.db` ou
+`desktop.ini` pour l'Explorateur de Windows). Contrairement aux dossiers de
+l'étude, le dossier des données est scellé fichier par fichier : son hachage
+fait partie de l'identité de chaque campagne, et `run` s'arrête donc avant
+d'exécuter. Remède : supprimez ce fichier ; rien d'autre ne change. Si
+`manifest.json` liste lui-même un tel fichier (il était là lors d'`init`) et
+que le message est `data tree content does not match manifest: .DS_Store` ou
+`data tree is missing manifest file: .DS_Store`, remettez le dossier des
+données dans l'état haché, ou relancez `init --regenerate-data-manifest`,
+après quoi une campagne planifiée avant refuse de reprendre (voir
+[Relancer `init`](cli-reference.md#relancer-init-sur-un-projet-existant)).
+Évitez d'ouvrir le dossier des données dans le Finder ou l'Explorateur.
 
 ## `campaign <campagne> has no plan yet: run plan first`
 
@@ -237,7 +344,7 @@ ou `estimate`.
 
 Cause : `estimate`, ou l'élément `diskSpace` de `check`, n'a trouvé aucun run
 terminé à mesurer, ni dans les campagnes de calibration (celles de
-`calibration.meta_configs` et de `--calibration-meta-config`) ni dans la
+`calibration.meta_configs` et de `--calibration`) ni dans la
 campagne elle-même. Le message dit quoi lancer :
 
 - `run campaign <campagne> first` : aucune campagne de calibration n'est
@@ -264,7 +371,7 @@ méthode choisie (par exemple `bootstrap_resamples` dans un bloc `analysis` de
 Grid). Le message liste les clés permises à ce niveau ; `missing required`
 nomme une clé requise absente et `unknown` la clé refusée. Remède : corriger la
 clé comme décrit dans la [référence YAML](yaml-reference.md). Une fois le
-fichier chargé, `"${SA[@]}" show-config FICHIER` affiche la configuration
+fichier chargé, `uv run eqasim-sa show-config NOM` affiche la configuration
 complète qu'utilise eqasim-sa.
 
 ## `declare simulation seeds in experiment.seeds, not parameters.seed`
@@ -500,7 +607,11 @@ lecture seule et passe lorsqu'elle est activée ; eqasim-sa ne la modifie jamais
 un futur eqasim demande un budget plus petit, `check` indique au contraire la
 longueur maximale d'`execution.scratch` qui convient (`choose an execution.scratch
 of at most N characters`) ; placez alors le scratch sur un chemin court comme
-`C:\esa`. Sous Linux et macOS, les limites sont de 4096 et 1024 caractères et
+`C:\esa`, en écrivant `scratch: C:\esa` dans `eqasim-sa.yml` et, pour une étude
+déjà initialisée, la même valeur sous le commentaire « Machine-specific values »
+de chaque fichier de départ (une nouvelle exécution d'`init` refuse un fichier de
+départ dont l'`execution.scratch` diffère de `eqasim-sa.yml` : `init inputs
+changed: execution.scratch in configs/<fichier>`). Sous Linux et macOS, les limites sont de 4096 et 1024 caractères et
 `check` ne fait qu'avertir.
 
 ## Nom de campagne ou de sortie refusé
@@ -535,7 +646,9 @@ Le backend `slurm` exige Linux. `check` signale l'élément `backend` en échec 
 avec le même message. Préparez l'étude sur le PC, copiez-la vers le cluster par
 `scp`, `sftp` ou tout autre outil de copie, refaites le rendu des chemins machine (marqueurs
 `__MACHINE_*__` de `protocols/*/` avec `render_protocol.py`, ou édition des chemins
-du YAML), puis lancez `plan`, `check` et `run` sur le cluster. Le PC ne soumet
+du YAML), installez eqasim-sa dans le dossier eqasim du cluster et écrivez-y un
+`eqasim-sa.yml` qui désigne l'étude copiée, puis lancez `plan`, `check` et `run`
+sur le cluster depuis ce dossier. Le PC ne soumet
 jamais de job.
 
 ## `campaign runs were executed on another machine`
@@ -574,7 +687,7 @@ ignoré sur la machine qui soumet et appliqué dans le job Slurm.
 L'identité de la machine inclut les variables d'environnement du processus qui
 exécute eqasim-sa : leurs noms et leurs valeurs. `VIRTUAL_ENV` ne compte pas :
 eqasim-sa la retire de l'environnement d'eqasim et des scripts d'analyse, car
-elle désigne l'environnement d'eqasim-sa lui-même. Toutes les autres variables
+elle désigne l'environnement qui exécute eqasim-sa. Toutes les autres variables
 comptent, sauf celles-ci, propres à la session : `DISPLAY`, `HOSTNAME`, `ITERM_SESSION_ID`, `OLDPWD`, `PWD`, `SECURITYSESSIONID`, `SHLVL`, `SSH_AUTH_SOCK`, `SSH_CLIENT`, `SSH_CONNECTION`, `SSH_TTY`, `TEMP`, `TERM_PROGRAM_VERSION`, `TERM_SESSION_ID`, `TMP`, `TMPDIR`, `WINDOWID`, `WT_PROFILE_ID`, `WT_SESSION`, `XDG_SESSION_ID`, `XDG_VTNR`, `_`, et toute variable dont le nom
 commence par `SLURM_` ou `SUBMITIT_`. Ouvrir un nouveau terminal du même type ne
 déclenche donc pas le refus, mais reprendre `run` depuis un environnement
@@ -588,8 +701,9 @@ Pour reprendre de façon cohérente :
 - démarrez et reprenez une campagne depuis le même type de terminal (la même
   application de terminal, ou le même IDE), avec le même environnement virtuel
   activé, ou aucun ;
-- lancez eqasim-sa avec la même commande à chaque fois, par exemple le tableau
-  `SA` du README généré ;
+- lancez eqasim-sa avec la même commande à chaque fois, depuis le dossier
+  eqasim, par exemple `uv run eqasim-sa run 01-grid` comme dans le README
+  généré ;
 - avant de reprendre, lancez `check` sur la méta-configuration : son élément
   `same_machine` indique, sans rien exécuter, si `run` accepterait de reprendre ;
 - pour trouver la variable qui diffère, enregistrez l'environnement avant le
@@ -673,9 +787,12 @@ supprimé quand aucune commande ne tourne.
 `analyze` n'a besoin ni de l'arborescence de données ni du scratch, et ne compare
 jamais la preuve d'exécution à la machine qui analyse. Il faut : le dossier de
 campagne rapatrié (`scp` ou `sftp`), la méta-configuration avec les
-chemins machine modifiés pour cette machine, le dossier eqasim (son code, sa
-configuration et son `uv.lock` peuvent différer de ceux des runs : `analyze`
-vérifie la méta-configuration par rapport à ce que `plan.parquet` a scellé) et
+chemins machine modifiés pour cette machine, dans le dossier `configs/` de
+l'étude, le dossier eqasim avec eqasim-sa installé et un `eqasim-sa.yml` qui
+désigne cette étude (`analyze` se lance depuis ce dossier ; le code, la
+configuration et le `uv.lock` d'eqasim peuvent différer de ceux des runs :
+`analyze` vérifie la méta-configuration par rapport à ce que `plan.parquet` a
+scellé) et
 un fichier manifeste de données (un petit fichier JSON ; l'arborescence de
 données elle-même n'est pas nécessaire). `metaConfigSha256` est une provenance
 publiée, pas une contrainte d'égalité : des chemins machine différents ne

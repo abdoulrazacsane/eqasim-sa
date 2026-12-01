@@ -8,7 +8,7 @@ message instead of an import error from a compiled dependency.
 
 import sys
 
-REQUIRED_PYTHON = (3, 13)
+MINIMUM_PYTHON = (3, 13)
 REINSTALL_COMMAND = "uv sync --locked --python 3.13"
 
 
@@ -17,15 +17,16 @@ def interpreter_error(version=None, executable=None):
 
     version = sys.version_info if version is None else version
     executable = sys.executable if executable is None else executable
-    if tuple(version[:2]) == REQUIRED_PYTHON:
+    if tuple(version[:2]) >= MINIMUM_PYTHON:
         return None
     running = ".".join(str(part) for part in version[:3])
     return (
-        "eqasim-sa requires Python 3.13, but this environment runs Python "
+        "eqasim-sa requires Python 3.13 or later, but this environment runs Python "
         + running
         + " ("
         + str(executable)
-        + "). In the eqasim-sa folder, recreate the environment with Python 3.13: "
+        + "). In the folder whose environment runs eqasim-sa (your eqasim folder), "
+        + "recreate the environment with Python 3.13 or later, for example: "
         + REINSTALL_COMMAND
     )
 

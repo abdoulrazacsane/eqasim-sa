@@ -31,6 +31,7 @@ eqasim-sa/
 │   │   ├── application.py
 │   │   ├── meta_config.py
 │   │   ├── meta_config_defaults.py
+│   │   ├── project_file.py   # eqasim-sa.yml and configuration names
 │   │   ├── project_init.py
 │   │   ├── checks.py
 │   │   ├── estimate.py
@@ -78,22 +79,28 @@ flowchart TD
 
 | Item | Version/constraint |
 | --- | --- |
-| Python | `>=3.13,<3.14` |
-| pyarrow | `23.0.1` |
-| PyYAML | `6.0.3` |
-| submitit | `1.5.4` |
-| numpy | `2.3.5` |
-| pandas | `2.3.3` |
-| matplotlib | `3.10.8` |
-| scipy | `1.17.1` |
-| SALib | `1.5.2` |
+| Python | `>=3.13` |
+| pyarrow | `>=23.0.1` |
+| PyYAML | `>=6.0.3,<7` |
+| submitit | `>=1.5.4,<2` |
+| numpy | `>=2.3.5,<3` |
+| pandas | `>=2.3.3,<4` |
+| matplotlib | `>=3.10.8,<4` |
+| scipy | `>=1.17.1,<2` |
+| SALib | `==1.5.2` |
 | pytest, optional dependency in the `test` extra | `9.0.2` |
 | setuptools, build-system requirement only | `>=80` |
 
-The eight libraries between pyarrow and SALib are runtime dependencies. Pandas
-and Matplotlib are declared directly and pinned because SALib imports them at
-runtime; this prevents transitive resolver drift from changing the numerical
-environment. `pytest` is
+The eight libraries between pyarrow and SALib are runtime dependencies. Seven
+are compatible ranges, not exact pins, so that eqasim-sa installs in the
+environment of the eqasim folder next to eqasim's own numpy and pandas; the
+lower bounds are the versions of eqasim-sa's `uv.lock`. SALib stays pinned to
+1.5.2: the Morris and Sobol numerical contract (`core/sensitivity.py`) refuses
+any other SALib version, and a range would let uv install a newer one (1.6.0)
+in the eqasim folder. In a user installation,
+the `uv.lock` of the eqasim folder records the exact versions, and that
+lockfile is sealed in every plan. Pandas and Matplotlib are declared directly
+because SALib imports them at runtime. `pytest` is
 installed only with the `test` extra; `setuptools>=80` is used to build the
 package through `setuptools.build_meta` and is not declared as a runtime
 dependency. The package does not install synpp or eqasim. Current scientific
@@ -101,33 +108,46 @@ Morris and Sobol designs and analyses use the declared SALib boundary.
 
 ## Install and test
 
-From `eqasim-sa/`:
+Contributors work in a clone of the repository, with its own locked
+environment (users install eqasim-sa in their eqasim folder instead, see the
+[README](../README.md#install)):
 
-```bash
-uv sync --extra test --locked
+```
+git clone https://github.com/abdoulrazacsane/eqasim-sa.git
+cd eqasim-sa
+uv sync --locked --extra test
 uv lock --check
-uv run --locked pytest
+uv run --locked --extra test pytest
 ```
 
 Useful targeted tests:
 
-```bash
-uv run --locked pytest tests/test_init.py
-uv run --locked pytest tests/test_plan.py tests/test_check.py
-uv run --locked pytest tests/test_analyze.py tests/test_distribution.py
+```
+uv run --locked --extra test pytest tests/test_init.py
+uv run --locked --extra test pytest tests/test_project_file.py
+uv run --locked --extra test pytest tests/test_plan.py tests/test_check.py
+uv run --locked --extra test pytest tests/test_analyze.py tests/test_distribution.py
 ```
 
-Check the installed commands:
+Check the installed commands (`--help` and `--version` need no project file;
+the other public commands read `eqasim-sa.yml`, see the
+[CLI reference](cli-reference.md#project-file-and-configuration-names)):
 
-```bash
+```
 uv run --locked eqasim-sa --help
 uv run --locked eqasim-sa init --help
 uv run --locked eqasim-sa-fake-pipeline --help
 ```
 
+To try your working copy on a real model, add it from the eqasim folder as an
+editable development dependency,
+`uv add --dev --editable <path to eqasim-sa>`, then run
+`uv run eqasim-sa ...` from that folder. Like any installation of eqasim-sa,
+this changes the `pyproject.toml` and the `uv.lock` of the eqasim folder.
+
 Build distributions from the current source:
 
-```bash
+```
 uv build
 ```
 
@@ -138,7 +158,8 @@ Inspect and test the newly produced artifacts; do not assume that pre-existing
 
 `eqasim-sa` has two internal subcommands, used by the tests and to execute one
 isolated run by hand. They are not part of the user workflow: they do not
-appear in `eqasim-sa --help` or in the [CLI reference](cli-reference.md).
+appear in `eqasim-sa --help` or in the [CLI reference](cli-reference.md), and
+they do not read the project file `eqasim-sa.yml`.
 
 ### `fake-run`
 
@@ -175,12 +196,17 @@ the run archives exactly these files. Response: `runId`, `status`, `error`.
 - A fake pipeline for end-to-end runs and analyses.
 - Metadata tests and commands from a built installation.
 - The SLURM backend tested with Submitit doubles and reload contracts.
+- Project-file and configuration-name tests (`tests/test_project_file.py`); the
+  CLI tests write an `eqasim-sa.yml` with the `cli_project` helper of
+  `tests/conftest.py`.
 - Interruption, resumption, idempotency, and concurrency tests.
 
-The SLURM tests do not demonstrate operation on a real cluster. The suite is tested
-on Linux (Python 3.13: 1599 passed, 4 skipped); the GitHub Actions CI workflow
-`.github/workflows/tests.yml` runs it on Ubuntu, macOS, and Windows, and no
-Windows or macOS result is claimed until CI has run. Platform test
+The SLURM tests do not demonstrate operation on a real cluster. The GitHub
+Actions CI workflow `.github/workflows/tests.yml` runs the suite on Ubuntu, macOS, and Windows with Python
+3.13 and 3.14, and no
+Windows or macOS result is claimed until CI has run. The Windows jobs first
+enable long paths (`LongPathsEnabled` in the registry and git
+`core.longpaths`), as a real eqasim run on Windows requires. Platform test
 markers: `posix_only`, `windows_only`, and `linux_only` (slurm backend) are skipped
 automatically elsewhere.
 

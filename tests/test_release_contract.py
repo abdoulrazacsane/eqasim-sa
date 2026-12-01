@@ -16,6 +16,7 @@ from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.ledger import RunRecord
 from eqasim_sa.core.plan import build_plan
+from eqasim_sa.core.sensitivity import SALIB_VERSION
 from tests.test_analyze import (
     _age_indicator,
     _sobol_campaign,
@@ -49,18 +50,34 @@ def test_release_version_and_plan_schema_matrix(tmp_path: Path) -> None:
     project = Path(__file__).resolve().parents[1]
     pyproject = tomllib.loads((project / "pyproject.toml").read_text())
     lock = tomllib.loads((project / "uv.lock").read_text())
-    assert importlib.metadata.version("eqasim-sa") == "0.4.4"
-    assert pyproject["project"]["version"] == "0.4.4"
+    assert importlib.metadata.version("eqasim-sa") == "0.5.0"
+    assert pyproject["project"]["version"] == "0.5.0"
     locked_package = next(
         package for package in lock["package"] if package["name"] == "eqasim-sa"
     )
-    assert locked_package["version"] == "0.4.4"
+    assert locked_package["version"] == "0.5.0"
     assert pyproject["tool"]["setuptools"]["package-data"] == {
         "eqasim_sa": ["templates/*.yml", "templates/*.md"]
     }
+    assert pyproject["project"]["requires-python"] == ">=3.13"
     dependencies = set(pyproject["project"]["dependencies"])
-    assert "pandas==2.3.3" in dependencies
-    assert "matplotlib==3.10.8" in dependencies
+    # Compatible ranges, so that eqasim-sa installs into the eqasim folder's
+    # environment next to its own numpy and pandas; the lower bounds are the
+    # versions this release is tested with. SALib stays pinned: the numerical
+    # contract of core/sensitivity.py requires exactly SALib 1.5.2.
+    assert dependencies == {
+        "pyarrow>=23.0.1",
+        "PyYAML>=6.0.3,<7",
+        "submitit>=1.5.4,<2",
+        "numpy>=2.3.5,<3",
+        "pandas>=2.3.3,<4",
+        "matplotlib>=3.10.8,<4",
+        "SALib==1.5.2",
+        "scipy>=1.17.1,<2",
+    }
+    assert [
+        dependency for dependency in dependencies if "==" in dependency
+    ] == [f"SALib=={SALIB_VERSION}"]
     assert next(
         package for package in lock["package"] if package["name"] == "pandas"
     )["version"] == "2.3.3"
@@ -122,7 +139,7 @@ def test_release_version_and_plan_schema_matrix(tmp_path: Path) -> None:
 
 def test_release_wheel_verifier_without_prebuilt_distribution(tmp_path: Path) -> None:
     project = Path(__file__).resolve().parents[1]
-    wheel = tmp_path / "eqasim_sa-0.4.4-py3-none-any.whl"
+    wheel = tmp_path / "eqasim_sa-0.5.0-py3-none-any.whl"
     required = (
         "00-calibration.yml",
         "01-grid.yml",

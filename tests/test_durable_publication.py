@@ -17,7 +17,7 @@ from eqasim_sa.utils.filesystem import (
     write_bytes_atomic,
     write_atomic,
 )
-from tests.conftest import make_symlink
+from tests.conftest import fail_directory_fsync, make_symlink
 
 TEMPORARY = re.compile(r"\.t[0-9a-f]{8}")
 BACKUP = re.compile(r"\.b[0-9a-f]{8}")
@@ -60,17 +60,9 @@ def test_atomic_replacement_restores_previous_file_after_directory_fsync_failure
 ) -> None:
     destination = tmp_path / "value.parquet"
     pq.write_table(pa.table({"value": [1]}), destination, compression="zstd")
-    real_fsync = durable_publication.os.fsync
-    calls = 0
-
-    def fail_commit(descriptor: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("injected directory fsync failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(durable_publication.os, "fsync", fail_commit)
+    fail_directory_fsync(
+        monkeypatch, OSError("injected directory fsync failure")
+    )
     with pytest.raises(OSError, match="directory fsync"):
         write_parquet_atomic(pa.table({"value": [2]}), destination)
 
@@ -84,17 +76,8 @@ def test_failed_atomic_rollback_preserves_recoverable_backup(
 ) -> None:
     destination = tmp_path / "value.parquet"
     pq.write_table(pa.table({"value": [1]}), destination, compression="zstd")
-    real_fsync = durable_publication.os.fsync
     real_replace = durable_publication.os.replace
-    fsync_calls = 0
     replace_calls = 0
-
-    def fail_commit(descriptor: int) -> None:
-        nonlocal fsync_calls
-        fsync_calls += 1
-        if fsync_calls == 2:
-            raise OSError("injected directory fsync failure")
-        real_fsync(descriptor)
 
     def fail_rollback(source, target, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         nonlocal replace_calls
@@ -103,7 +86,9 @@ def test_failed_atomic_rollback_preserves_recoverable_backup(
             raise OSError("injected rollback failure")
         real_replace(source, target, *args, **kwargs)
 
-    monkeypatch.setattr(durable_publication.os, "fsync", fail_commit)
+    fail_directory_fsync(
+        monkeypatch, OSError("injected directory fsync failure")
+    )
     monkeypatch.setattr(durable_publication.os, "replace", fail_rollback)
 
     with pytest.raises(PublicationOutcomeUnknown, match="rollback"):
@@ -213,19 +198,10 @@ def test_atomic_rolls_back_every_failure_after_replace(
 ) -> None:
     destination = tmp_path / "value.bin"
     destination.write_bytes(b"original")
-    real_fsync = durable_publication.os.fsync
-    calls = 0
-
-    def fail_after_replace(descriptor: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            if interruption:
-                raise KeyboardInterrupt
-            raise OSError("injected post-replace failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(durable_publication.os, "fsync", fail_after_replace)
+    fail_directory_fsync(
+        monkeypatch,
+        KeyboardInterrupt() if interruption else OSError("injected post-replace failure"),
+    )
     expected = KeyboardInterrupt if interruption else OSError
     with pytest.raises(expected):
         write_atomic(destination, lambda path: path.write_bytes(b"replacement"))
@@ -239,17 +215,7 @@ def test_atomic_rolls_back_new_destination_to_proven_absence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     destination = tmp_path / "value.bin"
-    real_fsync = durable_publication.os.fsync
-    calls = 0
-
-    def fail_after_replace(descriptor: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("injected post-replace failure")
-        real_fsync(descriptor)
-
-    monkeypatch.setattr(durable_publication.os, "fsync", fail_after_replace)
+    fail_directory_fsync(monkeypatch, OSError("injected post-replace failure"))
     with pytest.raises(OSError, match="post-replace"):
         write_atomic(destination, lambda path: path.write_bytes(b"replacement"))
 
@@ -281,23 +247,16 @@ def test_exclusive_publication_reports_unknown_when_absence_cannot_be_restored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     destination = tmp_path / "value.parquet"
-    real_fsync = durable_publication.os.fsync
     real_unlink = durable_publication.os.unlink
-    fsync_calls = 0
-
-    def fail_commit(descriptor: int) -> None:
-        nonlocal fsync_calls
-        fsync_calls += 1
-        if fsync_calls == 2:
-            raise OSError("injected directory fsync failure")
-        real_fsync(descriptor)
 
     def fail_rollback(path, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         if Path(path) == destination:
             raise OSError("injected rollback failure")
         real_unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(durable_publication.os, "fsync", fail_commit)
+    fail_directory_fsync(
+        monkeypatch, OSError("injected directory fsync failure")
+    )
     monkeypatch.setattr(durable_publication.os, "unlink", fail_rollback)
 
     with pytest.raises(PublicationOutcomeUnknown, match="rollback"):

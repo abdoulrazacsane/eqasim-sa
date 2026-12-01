@@ -74,6 +74,7 @@ from eqasim_sa.utils.filesystem import (
     secure_directory,
     write_parquet_exclusive,
 )
+from eqasim_sa.utils.names import is_os_metadata_file
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 DOMAIN = b"eqasim-sa:design:grid:v1\0"
@@ -1070,8 +1071,12 @@ def _plan_transactions(root: Path) -> Path:
     technical = root / ".eqasim-sa"
     transactions = technical / "transactions"
     secure_directory(technical, create=True)
-    if {entry.name for entry in technical.iterdir()} - {"transactions"}:
-        raise FileExistsError("campaign technical directory contains foreign state")
+    foreign = sorted({entry.name for entry in technical.iterdir()} - {"transactions"})
+    if foreign:
+        raise FileExistsError(
+            "campaign technical directory contains foreign state: "
+            f".eqasim-sa/{foreign[0]}"
+        )
     secure_directory(transactions, create=True)
     for entry in transactions.iterdir():
         info = entry.lstat()
@@ -1082,7 +1087,8 @@ def _plan_transactions(root: Path) -> Path:
             or info.st_nlink not in {1, 2}
         ):
             raise FileExistsError(
-                "campaign transaction directory contains foreign state"
+                "campaign transaction directory contains foreign state: "
+                f".eqasim-sa/transactions/{entry.name}"
             )
     return transactions
 
@@ -1181,8 +1187,12 @@ def _validate_existing_plan_technical(root: Path) -> None:
         return
     secure_directory(technical)
     children = {entry.name: entry for entry in technical.iterdir()}
-    if set(children) - {"locks", "transactions", "slurm"}:
-        raise FileExistsError("campaign technical directory contains foreign state")
+    foreign = sorted(set(children) - {"locks", "transactions", "slurm"})
+    if foreign:
+        raise FileExistsError(
+            "campaign technical directory contains foreign state: "
+            f".eqasim-sa/{foreign[0]}"
+        )
     for child in children.values():
         secure_directory(child)
 
@@ -1227,7 +1237,10 @@ def build_plan(design: Design) -> PlanResult:
             if existing is not None:
                 raise FileExistsError("plan differs; choose a new campaign_root")
     if root.exists():
-        entries = {entry.name for entry in root.iterdir()}
+        # Finder or Explorer metadata of a folder the user opened is no state.
+        entries = {
+            entry.name for entry in root.iterdir() if not is_os_metadata_file(entry)
+        }
         if entries - {".eqasim-sa", "plan.parquet"}:
             raise FileExistsError("campaign_root contains durable state without a plan")
     transactions = _plan_transactions(root)

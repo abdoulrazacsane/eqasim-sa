@@ -178,21 +178,27 @@ campagne de production.
 ### 5. Rendre et exécuter le pilote
 
 Cette procédure suppose que vous avez terminé l'installation et `init` du
-[cas Grid](what-when-how-grid.md#2-générer-le-projet-de-départ), que `$ROOT` et
-le tableau Bash `SA` sont encore définis, et que la calibration de ressources
-`mon-analyse-sa/configs/00-calibration.yml` possède au moins un run complet.
+[cas Grid](what-when-how-grid.md#2-générer-le-projet-de-départ), et que la
+calibration de ressources `mon-analyse-sa/configs/00-calibration.yml` possède
+au moins un run complet. Les commandes se lancent depuis le dossier eqasim.
 
 Les fichiers sous `protocols/nantes-scientific/` sont des déclarations avec des
 marqueurs machine. Ils ne peuvent pas être passés directement à `eqasim-sa`.
-Depuis la racine `openmole-eqasim`, rendez le pilote avec les chemins de votre
-machine :
+Ils font partie du dépôt source d'eqasim-sa, pas du paquet installé :
+récupérez un clone ou l'archive « Source code » de la version installée, ici
+dans `eqasim-sa/`, à côté d'`eqasim-france/`, d'`eqasim-data/` et de
+`mon-analyse-sa/`. Le script de rendu exige des chemins absolus ; cet extrait
+est en Bash (sous Windows, lancez-le depuis Git Bash) et définit `$ROOT`, le
+dossier qui contient ces quatre dossiers. Depuis le dossier eqasim, dont
+l'environnement contient eqasim-sa, rendez le pilote dans le dossier
+`configs/` de l'étude avec les chemins de votre machine :
 
 ```bash
-mkdir -p rendered
-uv run --project "$ROOT/eqasim-sa" --locked python \
+ROOT="$(cd .. && pwd -P)"
+uv run python \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/01-canonical-morris-pilot.yml" \
-  "$ROOT/rendered/canonical-morris-pilot.yml" \
+  "$ROOT/mon-analyse-sa/configs/canonical-morris-pilot.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
   --model-root "$ROOT/eqasim-france" \
   --data-manifest "$ROOT/mon-analyse-sa/manifest.json" \
@@ -203,7 +209,10 @@ uv run --project "$ROOT/eqasim-sa" --locked python \
 ```
 
 Le script de rendu vérifie notamment les valeurs fixes du modèle et remplace les
-marqueurs sans modifier la question scientifique.
+marqueurs sans modifier la question scientifique. Comme toute configuration
+ajoutée à `configs/`, le fichier rendu est accepté tel quel, avec son
+dossier de campagne, par une relance d'`init`, qui n'est jamais nécessaire
+pour continuer.
 
 `config_nantes_sa.yml` désigne votre copie de la configuration eqasim de
 Nantes, placée dans le dossier eqasim et faite avec
@@ -218,15 +227,12 @@ Planifiez ensuite la campagne. Si vous possédez une campagne de calibration de
 ressources complète et compatible, fournissez-la explicitement à `check` et
 `estimate` :
 
-```bash
-PILOT="$ROOT/rendered/canonical-morris-pilot.yml"
-CALIBRATION="$ROOT/mon-analyse-sa/configs/00-calibration.yml"
-
-"${SA[@]}" plan --meta-config "$PILOT"
-"${SA[@]}" check --meta-config "$PILOT" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" estimate --meta-config "$PILOT" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" run --meta-config "$PILOT"
-"${SA[@]}" analyze --meta-config "$PILOT"
+```
+uv run eqasim-sa plan canonical-morris-pilot
+uv run eqasim-sa check canonical-morris-pilot --calibration 00-calibration
+uv run eqasim-sa estimate canonical-morris-pilot --calibration 00-calibration
+uv run eqasim-sa run canonical-morris-pilot
+uv run eqasim-sa analyze canonical-morris-pilot
 ```
 
 Sans observation de calibration compatible, `check` et `estimate` ne peuvent pas
@@ -243,13 +249,14 @@ est le champ `replicationAllocationPath` de `analysis-generation.json` (et du
 résultat JSON d'`analyze`). Continuez seulement si `status` vaut `recommended`. Les statuts `capped` et
 `infeasible` imposent de revoir le budget ou la précision visée.
 
-Le script de rendu de la production lit cette recommandation et crée une autre campagne :
+Le script de rendu de la production lit cette recommandation et crée une autre
+campagne (en Bash, depuis le dossier eqasim, avec le même `$ROOT`) :
 
 ```bash
-uv run --project "$ROOT/eqasim-sa" --locked python \
+uv run python \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/render_protocol.py" \
   "$ROOT/eqasim-sa/protocols/nantes-scientific/02-canonical-morris-production.yml" \
-  "$ROOT/rendered/canonical-morris-production.yml" \
+  "$ROOT/mon-analyse-sa/configs/canonical-morris-production.yml" \
   --model-config "$ROOT/eqasim-france/config_nantes_sa.yml" \
   --model-root "$ROOT/eqasim-france" \
   --data-manifest "$ROOT/mon-analyse-sa/manifest.json" \
@@ -258,13 +265,16 @@ uv run --project "$ROOT/eqasim-sa" --locked python \
   --data-path "$ROOT/eqasim-data" \
   --campaign-root "$ROOT/mon-analyse-sa/campaigns/canonical-morris-production" \
   --pilot-campaign-root "$ROOT/mon-analyse-sa/campaigns/canonical-morris-pilot"
+```
 
-PRODUCTION="$ROOT/rendered/canonical-morris-production.yml"
-"${SA[@]}" plan --meta-config "$PRODUCTION"
-"${SA[@]}" check --meta-config "$PRODUCTION" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" estimate --meta-config "$PRODUCTION" --calibration-meta-config "$CALIBRATION"
-"${SA[@]}" run --meta-config "$PRODUCTION"
-"${SA[@]}" analyze --meta-config "$PRODUCTION"
+Puis, dans n'importe quel shell :
+
+```
+uv run eqasim-sa plan canonical-morris-production
+uv run eqasim-sa check canonical-morris-production --calibration 00-calibration
+uv run eqasim-sa estimate canonical-morris-production --calibration 00-calibration
+uv run eqasim-sa run canonical-morris-production
+uv run eqasim-sa analyze canonical-morris-production
 ```
 
 Si le pilote recommande `R` réplications, la production contient `24 × 3 × R =
@@ -321,8 +331,8 @@ finale autorisée.
 
 En option, dessiner les figures de l'analyse publiée :
 
-```bash
-"${SA[@]}" plot --meta-config "$PRODUCTION"
+```
+uv run eqasim-sa plot canonical-morris-production
 ```
 
 Valides pour `canonical_morris` : `output-summary` (une ligne par indicateur : médiane, q05 à q95 et min à max sur les positions du plan, jamais une incertitude du modèle) ; `morris-plane` (le plan mu*-sigma avec l'IC de `mu_star`) ; `morris-convergence` (`mu_star` et son IC le long des points de contrôle) ; `morris-rank-reversals` (probabilité que l'ordre publié d'une paire de facteurs soit inversé, au dernier point de contrôle) ; et `morris-noise-floor` (écart-type intrinsèque et erreur-type Monte Carlo de la moyenne, en deux séries séparées). Chacune exige sa table publiée. Chacune porte la ligne de pied avec `claimAuthorized` (aujourd'hui toujours `false`) : aucune n'autorise une conclusion finale. Voir [Figures](workflow-and-results.md#figures).

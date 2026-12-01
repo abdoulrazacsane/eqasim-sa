@@ -27,6 +27,7 @@ from eqasim_sa.core.indicators import analysis_identity
 from eqasim_sa.core.plan import load_run_specs
 from eqasim_sa.utils.filesystem import file_lease
 from eqasim_sa.utils.text_identity import lf_sha256
+from tests.conftest import pid_alive
 from tests.test_init import initialize, invocation
 from tests.test_sealed_analysis import campaign
 
@@ -530,8 +531,7 @@ def test_script_failure_leaves_no_script_running_and_frees_the_lease(
     # The other run's script was waited for, not abandoned.
     assert len([path for path in pids.iterdir() if path.name.startswith("done-")]) == 1
     for pid in started:
-        with pytest.raises(ProcessLookupError):
-            os.kill(int(pid), 0)
+        assert not pid_alive(int(pid))
     lock = tmp_path / "campaign" / ".eqasim-sa" / "locks" / "analysis.lock"
     with file_lease(lock, blocking=False):
         pass

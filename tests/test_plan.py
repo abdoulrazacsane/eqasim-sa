@@ -238,6 +238,37 @@ def test_sobol_accepts_identifiable_factors_with_position_deduplication(tmp_path
     assert result.unique_runs == 8 < result.design_positions
 
 
+@pytest.mark.parametrize("name", [".DS_Store", "._notes", "Thumbs.db", "desktop.ini"])
+def test_plan_ignores_os_metadata_in_a_campaign_folder_without_plan(
+    tmp_path: Path, name: str
+) -> None:
+    root = tmp_path / "campaign"
+    root.mkdir()
+    (root / name).write_bytes(b"Finder")
+
+    assert build_plan(design(root)).status == "created"
+    assert (root / name).read_bytes() == b"Finder"
+
+
+@pytest.mark.parametrize("kind", ["file", "symlink", "folder"])
+def test_plan_refuses_other_state_in_a_campaign_folder_without_plan(
+    tmp_path: Path, kind: str
+) -> None:
+    root = tmp_path / "campaign"
+    root.mkdir()
+    if kind == "file":
+        (root / "notes.txt").write_text("mine\n")
+    elif kind == "folder":
+        (root / ".DS_Store").mkdir()
+    else:
+        (tmp_path / "elsewhere").write_bytes(b"x")
+        make_symlink(root / ".DS_Store", tmp_path / "elsewhere")
+
+    with pytest.raises(FileExistsError, match="durable state without a plan"):
+        build_plan(design(root))
+    assert not (root / "plan.parquet").exists()
+
+
 def test_sobol_is_deterministic_parameter_order_independent_and_sensitive(
     tmp_path: Path,
 ) -> None:
@@ -1159,7 +1190,7 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
     current = design(campaign)
     barrier = threading.Barrier(2)
     real_publish = plan_module.write_parquet_exclusive
-    real_fsync = durable_publication.os.fsync
+    real_fsync_directory = durable_publication.fsync_directory
     failed = False
     failure_lock = threading.Lock()
     local = threading.local()
@@ -1172,17 +1203,18 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
             barrier.wait(5)
         return real_publish(table, path, **options)
 
-    def fail_first_commit(descriptor: int) -> None:
+    # Injected at fsync_directory, not os.fsync: on Windows the directory
+    # flush is a no-op that never reaches os.fsync, but the exclusive commit
+    # still calls it on the campaign directory on every OS.
+    def fail_first_commit(path: Path) -> None:
         nonlocal failed
-        info = os.fstat(descriptor)
-        visible = campaign.stat(follow_symlinks=False)
-        if (info.st_dev, info.st_ino) == (visible.st_dev, visible.st_ino):
+        if Path(os.path.abspath(path)) == campaign:
             with failure_lock:
                 if not failed:
                     failed = True
                     threading.Event().wait(0.05)
                     raise OSError("injected commit failure")
-        real_fsync(descriptor)
+        real_fsync_directory(path)
 
     def publish() -> None:
         try:
@@ -1191,7 +1223,7 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
             errors.append(error)
 
     monkeypatch.setattr(plan_module, "write_parquet_exclusive", synchronized_publish)
-    monkeypatch.setattr(durable_publication.os, "fsync", fail_first_commit)
+    monkeypatch.setattr(durable_publication, "fsync_directory", fail_first_commit)
     threads = [threading.Thread(target=publish) for _ in range(2)]
     for thread in threads:
         thread.start()
@@ -1528,6 +1560,30 @@ def test_meta_config_rejects_malformed_artifacts_and_indicators(
     meta.write_text(meta.read_text().replace(DEFAULT_OUTPUTS, "") + addition)
     with pytest.raises((TypeError, ValueError), match="output|indicator"):
         load_meta_config(meta)
+
+
+@pytest.mark.parametrize("planned", [False, True])
+def test_plan_names_the_foreign_entry_of_the_technical_folder(
+    tmp_path: Path, planned: bool
+) -> None:
+    """A .DS_Store written by Finder inside .eqasim-sa/ is named, so that only
+    that file is deleted, never the technical folder."""
+
+    root = tmp_path / "campaign"
+    current = design(root, factors={"a": [1]})
+    if planned:
+        build_plan(current)
+    (root / ".eqasim-sa").mkdir(parents=True, exist_ok=True)
+    (root / ".eqasim-sa" / ".DS_Store").write_bytes(b"Finder")
+
+    with pytest.raises(
+        FileExistsError,
+        match=r"^campaign technical directory contains foreign state: "
+        r"\.eqasim-sa/\.DS_Store$",
+    ):
+        build_plan(current)
+    (root / ".eqasim-sa" / ".DS_Store").unlink()
+    assert build_plan(current).status == ("unchanged" if planned else "created")
 
 
 def test_load_run_specs_rejects_symlinked_technical_directory(

@@ -7,14 +7,14 @@ Le parseur Python est normatif : le projet ne fournit pas de JSON Schema.
 
 ## Documentation utilisateur
 
-1. [Démarrage](getting-started.md) : installation, `init` et première campagne.
+1. [Démarrage](getting-started.md) : installation dans le dossier eqasim, fichier de projet `eqasim-sa.yml`, `init` et première campagne.
 2. [Tutoriel des configurations structurées nommées](structured-configurations-tutorial.md) : comparer de bout en bout des listes `matching_attributes` ordonnées.
 3. [Référence YAML](yaml-reference.md) : contrat complet d'une méta-configuration.
 4. [Écrire un script d'analyse](analysis-scripts.md) : ajouter des grandeurs calculées à partir des fichiers archivés, même après les runs.
 5. [Archiver la sortie d'une autre étape du pipeline](archiving-pipeline-steps.md) : conserver le résultat de toute étape eqasim avec une petite étape d'export à vous.
 6. [Paramètres et méthodes](parameters-and-methods.md) : Grid, OAT discret, Morris canonique, Sobol et seeds.
 7. [Déroulement et résultats](workflow-and-results.md) : identités, stockage, reprise et figures.
-8. [Référence CLI](cli-reference.md) : commandes, JSON et codes de sortie.
+8. [Référence CLI](cli-reference.md) : fichier de projet, commandes, JSON et codes de sortie.
 9. [Dépannage](troubleshooting.md) : erreurs fréquentes et remèdes sûrs.
 10. [Glossaire](glossary.md) : vocabulaire précis du projet.
 11. [Compatibilité de version](compatibility.md) : matrices des schémas, méthodes, statuts, refus et versions.
@@ -45,9 +45,13 @@ Retour à la [page d'accueil](../README-fr.md).
 
 ## Matrice rapide
 
+Chaque commande se lance depuis le dossier eqasim, sous la forme
+`uv run eqasim-sa <commande> <nom>`, où `<nom>` est une configuration du
+dossier `configs/` de l'étude, avec ou sans `.yml` (`init` ne prend pas de nom).
+
 | Besoin | Commande | Prérequis durable | Effet principal |
 | --- | --- | --- | --- |
-| Générer un projet | `init` | modèle, données | prépare les fichiers et hache les données, sans exécuter le pipeline |
+| Générer un projet | `init` | fichier de projet `eqasim-sa.yml`, modèle, données | prépare les fichiers et hache les données, sans exécuter le pipeline |
 | Sceller un design | `plan` | méta-config valide | `plan.parquet` immuable |
 | Valider statiquement | `check` | plan, et au moins un run terminé de la calibration référencée (de la campagne elle-même quand aucune n'est référencée, comme pour `00-calibration.yml`) | contrôles sans run cible |
 | Tester réellement | `check --smoke` | conditions de `check` | deux runs temporaires réels |

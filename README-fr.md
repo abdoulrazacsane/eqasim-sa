@@ -48,12 +48,11 @@ FP/FF et de la classification de tolérance. Les tables de
 convergence apportent des éléments aux tailles déclarées sans déclarer
 automatiquement les critères d'arrêt satisfaits.
 
-Le paquet cible exactement Python 3.13 (`>=3.13,<3.14`), installé avec `uv` sans
-droits administrateur. Il est écrit pour Windows 10+, macOS 13+ et Linux : la suite est
-testée sous Linux (Python 3.13 : 1599 réussis, 4 ignorés), et le flux
-d'intégration continue GitHub Actions `.github/workflows/tests.yml` l'exécute
-sous Ubuntu, macOS et Windows ; aucun résultat Windows ou macOS n'est revendiqué
-tant que l'intégration continue n'a pas tourné. Sous
+Le paquet exige Python 3.13 ou plus récent (`>=3.13`), installé avec `uv` sans
+droits administrateur. Il est écrit pour Windows 10+, macOS 13+ et Linux : le flux
+d'intégration continue GitHub Actions `.github/workflows/tests.yml` exécute la
+suite de tests sous Ubuntu, macOS et Windows avec Python 3.13 et 3.14 ; aucun résultat Windows
+ou macOS n'est revendiqué tant que l'intégration continue n'a pas tourné. Sous
 Windows, uv s'installe avec
 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` ;
 sans chemins longs, un run eqasim réel exige qu'un administrateur les active une
@@ -62,60 +61,96 @@ est prévu pour les trois systèmes ; le backend `slurm` exige Linux. Une campag
 s'exécute entièrement sur une seule machine ; l'analyse peut se faire sur une
 autre. Voir le [démarrage](docs-fr/getting-started.md) et le
 [dépannage](docs-fr/troubleshooting.md) (longueur de chemin Windows, fins de
-ligne). Les exemples shell ci-dessous sont en Bash ; sous Windows, lancez-les
-depuis Git Bash.
+ligne). Les commandes ci-dessous sont identiques dans bash, zsh, PowerShell et
+cmd.
 
-Installez eqasim-sa depuis un clone de son dépôt : uv crée son environnement
-avec exactement les versions enregistrées dans `uv.lock`.
+## Installer
 
-```bash
-git clone --branch v0.4.4 https://github.com/abdoulrazac/eqasim-sa.git
-cd eqasim-sa
-uv sync --locked
-uv run --locked eqasim-sa --version
-uv run --locked eqasim-sa --help
+eqasim-sa s'installe comme synpp : c'est une dépendance du dossier eqasim (par
+exemple `eqasim-france/`), installée dans l'environnement de ce dossier, et
+on le lance depuis ce dossier. Dans le dossier eqasim :
+
+```
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+uv run eqasim-sa --version
 ```
 
-Sans Git, téléchargez l'archive « Source code » d'une version depuis la
-[page des versions GitHub](https://github.com/abdoulrazac/eqasim-sa/releases),
-décompressez-la et lancez `uv sync --locked` dans le dossier obtenu. Les
-exemples ci-dessous lancent eqasim-sa avec `uv run --project <dossier
-eqasim-sa> --locked eqasim-sa`, rangé dans `SA`.
+`uv add` inscrit eqasim-sa parmi les dépendances de développement du
+`pyproject.toml` du dossier eqasim, et le `uv.lock` de ce dossier enregistre
+alors la version exacte d'eqasim-sa et de ses dépendances. Cette commande
+utilise Git ; sans Git, ajoutez par son URL (la même sur toutes les machines)
+la roue (wheel) jointe à la version sur la
+[page des versions GitHub](https://github.com/abdoulrazacsane/eqasim-sa/releases) :
+`uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.0/eqasim_sa-0.5.0-py3-none-any.whl"`.
+
+`pyproject.toml` et `uv.lock` font partie de l'empreinte du code d'eqasim et du
+contexte scellé de chaque plan. Ajouter ou mettre à jour eqasim-sa les modifie :
+installez-le avant de planifier, et après une mise à jour d'eqasim-sa,
+planifiez de nouveau les campagnes (nouvelle `campaign`). C'est voulu : une
+campagne ne mélange jamais deux versions d'eqasim-sa.
+
+## Le fichier de projet `eqasim-sa.yml`
+
+eqasim-sa est à son fichier de projet `eqasim-sa.yml` ce que synpp est à
+`config.yml`. Placez-le dans le dossier eqasim (la racine du modèle) ; il relie
+ce dossier à une étude :
+
+```yaml
+study: ../mon-etude         # requis : dossier de l'étude (configs/, campaigns/, manifest.json, README)
+data_path: ../eqasim-data   # requis : données d'entrée d'eqasim
+model_config: config.yml    # facultatif, défaut config.yml : configuration eqasim
+scratch: ../scratch         # facultatif, défaut <study>/scratch
+invocation: [uv, run, --locked, python, -m, synpp]   # facultatif, cette valeur par défaut
+```
+
+Seules `study` et `data_path` sont requises. Un chemin relatif est lu depuis le
+dossier du fichier (`/` et `\` conviennent tous deux sous Windows). Le nom du
+dossier de l'étude, ici `mon-etude`, est le nom du projet, qui préfixe les noms
+de campagne : 1 à 64 lettres, chiffres, `.`, `_` et `-`, en commençant par une
+lettre ou un chiffre. L'étude et le scratch doivent se trouver hors du dossier
+eqasim. Une clé inconnue, une clé requise absente ou une valeur du mauvais type
+est refusée avec un message qui nomme la clé et le fichier.
+
+Chaque commande lit `eqasim-sa.yml` dans le dossier courant, sans le chercher
+dans les dossiers parents : lancez eqasim-sa depuis le dossier eqasim. L'option
+globale `--config FICHIER`, placée avant la commande, désigne un autre fichier
+(`uv run eqasim-sa --config autre.yml plan 01-grid`). `--version` et `--help`
+n'ont pas besoin de fichier de projet.
 
 ## Initialiser une étude
 
-Depuis la racine qui contient `eqasim-sa/`, `eqasim-france/` et `eqasim-data/` :
+Depuis le dossier eqasim, qui contient `eqasim-sa.yml` :
 
-```bash
-ROOT="$(pwd -P)"
-SA=(uv run --project "$ROOT/eqasim-sa" --locked eqasim-sa)
-
-"${SA[@]}" init \
-  --project-name mon-etude \
-  --model-root "$ROOT/eqasim-france" \
-  --data-path "$ROOT/eqasim-data"
-cd "$ROOT/mon-etude"
+```
+uv run eqasim-sa init
 ```
 
-`init` génère uniquement un squelette de projet et `manifest.json`, qui hache l'arbre
+`init` crée le dossier de l'étude et y génère uniquement un squelette de projet
+et `manifest.json`, qui hache l'arbre
 des données. Il ne crée aucun plan et n'exécute ni synpp, ni campagne, ni
 analyse. Les fichiers de départ utilisent le `config.yml` officiel du dossier eqasim ;
 pour utiliser votre propre copie, faites-la dans le dossier eqasim
 (`cp config.yml my_config.yml`, ou `cp config_nantes.yml config_nantes_sa.yml`
-pour Nantes : eqasim fournit lui-même `config_nantes.yml`) et ajoutez
-`--model-config my_config.yml`.
+pour Nantes : eqasim fournit lui-même `config_nantes.yml` ; sous cmd, `copy`
+remplace `cp`) et écrivez `model_config: my_config.yml` dans `eqasim-sa.yml`
+avant `init`.
 
-Relancer plus tard le même `init` renvoie `unchanged`, même après des plans,
+Relancer plus tard `uv run eqasim-sa init` renvoie `unchanged`, même après des plans,
 des runs et des analyses : il recrée les fichiers générés manquants (listés
 dans `restored`) et conserve tels quels les fichiers de départ et le README modifiés
-(listés dans `kept`). Il refuse, en le nommant, le changement d'une valeur
-remplie par `init` dans un fichier de départ (`init inputs changed: <clé> in
-configs/<fichier>`), un autre fichier dans `configs/` que `configs/analyses/`,
-ou un dossier de campagne à vous (voir
+(listés dans `kept`). Vos propres configurations dans `configs/` (fichiers
+`.yml`, comme une copie de `01-grid.yml`) et leurs dossiers de campagne sous
+`campaigns/` sont acceptés et laissés intacts. Il refuse, en le nommant, le
+changement d'une valeur remplie par `init` dans un fichier de départ, qu'elle
+vienne du fichier ou d'`eqasim-sa.yml` (`init inputs changed: <clé> in
+configs/<fichier>`), un lien symbolique, un fichier à vous dans le dossier de
+campagne d'un fichier de départ, ou une entrée de `configs/` qu'aucun `NAME`
+ne désigne (un fichier `.yaml`, `notes.txt`, ...) hormis `configs/analyses/`
+(voir
 [Relancer `init`](docs-fr/cli-reference.md#relancer-init-sur-un-projet-existant)).
 Une relance ne hache pas de nouveau les données : après une modification de
-l'arbre des données, ajoutez `--regenerate-data-manifest`, qui remplace
-uniquement `manifest.json`.
+l'arbre des données, lancez `uv run eqasim-sa init --regenerate-data-manifest`,
+qui remplace uniquement `manifest.json`.
 
 Avant de planifier, ajoutez `analysis.synthesis.population` à la liste `run:` de
 cette configuration eqasim : les sorties `age`, `distance` et `nbr_vehicle`
@@ -181,26 +216,33 @@ petite étape d'export à vous : voir
 [Archiver la sortie d'une autre étape du pipeline](docs-fr/archiving-pipeline-steps.md). Pour voir la configuration complète, valeurs par défaut
 comprises :
 
-```bash
-"${SA[@]}" show-config configs/01-grid.yml
+```
+uv run eqasim-sa show-config 01-grid
 ```
 
 Voir la [référence YAML](docs-fr/yaml-reference.md) pour toutes les clés.
 
 ## Enchaînement standard
 
-```bash
-# Produire d'abord les observations de calibration des ressources.
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+Chaque commande se lance depuis le dossier eqasim et nomme une configuration du
+dossier `configs/` de l'étude, avec ou sans `.yml` : `01-grid` et `01-grid.yml`
+désignent le même fichier. Produisez d'abord les observations de calibration
+des ressources :
 
-# Puis préparer, vérifier, estimer, exécuter et analyser une cible.
-"${SA[@]}" plan --meta-config configs/01-grid.yml
-"${SA[@]}" check --meta-config configs/01-grid.yml
-"${SA[@]}" estimate --meta-config configs/01-grid.yml
-"${SA[@]}" run --meta-config configs/01-grid.yml
-"${SA[@]}" analyze --meta-config configs/01-grid.yml
-"${SA[@]}" plot --meta-config configs/01-grid.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
+```
+
+Puis préparez, vérifiez, estimez, exécutez et analysez une cible :
+
+```
+uv run eqasim-sa plan 01-grid
+uv run eqasim-sa check 01-grid
+uv run eqasim-sa estimate 01-grid
+uv run eqasim-sa run 01-grid
+uv run eqasim-sa analyze 01-grid
+uv run eqasim-sa plot 01-grid
 ```
 
 La calibration concerne le temps, le stockage durable et le cache worker. Elle

@@ -6,7 +6,7 @@ import math
 import os
 import re
 import stat
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -18,6 +18,7 @@ from eqasim_sa.utils import platform
 from eqasim_sa.utils.arrow import read_parquet
 from eqasim_sa.utils.filesystem import (
     DirectoryAnchor,
+    FileIdentity,
     FileState,
     StableFile,
     absolute,
@@ -32,6 +33,7 @@ from eqasim_sa.utils.filesystem import (
     short_name,
     write_parquet_exclusive,
 )
+from eqasim_sa.utils.names import is_os_metadata_file
 from eqasim_sa.ports.simulator import Artifact, ExecutionEvidence
 
 # Indirection kept so tests can monkeypatch the metadata-only ParquetFile.
@@ -129,7 +131,7 @@ class CompletionState:
     execution_evidence: ExecutionEvidence | None
     marker: StableFile
     archive: Path
-    archive_state: FileState
+    archive_state: "ArchiveState"
     captured_artifacts: tuple[StableFile, ...]
 
 
@@ -259,12 +261,58 @@ def _entry_state(path: Path) -> os.stat_result | None:
         return None
 
 
+def _listed(directory: Path, kept: frozenset[str] = frozenset()) -> list[str]:
+    """Names in ``directory``, without the metadata files Finder and Explorer
+    write into a folder the user opens, unless ``kept`` names them (an output
+    may be archived as ``Thumbs.db``). Ignored files are never read nor hashed:
+    the completion marker records and digests the archived files by name."""
+
+    return [
+        name
+        for name in os.listdir(directory)
+        if name in kept or not is_os_metadata_file(directory / name)
+    ]
+
+
+@dataclass(frozen=True)
+class ArchiveState:
+    """A run archive folder as the stability checks see it: the same folder
+    (its identity) holding the same archived files (their names, sorted).
+
+    The folder's own size and times are left out on purpose: Finder and
+    Explorer change them when they write ``.DS_Store``, ``._<name>``,
+    ``Thumbs.db`` or ``desktop.ini`` into a folder the user opens, at any time
+    of a long ``analyze``. Every archived file keeps its own full state, so a
+    replaced or rewritten file is still detected, and a file added or removed
+    changes ``names``."""
+
+    identity: FileIdentity
+    names: tuple[str, ...]
+
+
+def archive_state(archive: Path, archived: Iterable[str]) -> ArchiveState:
+    """Capture the :class:`ArchiveState` of ``archive``, a folder whose
+    archived file names are ``archived`` (kept even when they look like OS
+    metadata: an output may be archived as ``Thumbs.db``)."""
+
+    before = os.lstat(archive)
+    if not stat.S_ISDIR(before.st_mode) or platform.is_link(archive):
+        raise ValueError(f"analysis archive is not a regular directory: {archive}")
+    names = _listed(archive, frozenset(archived))
+    after = os.lstat(archive)
+    if file_identity(after) != file_identity(before) or platform.is_link(archive):
+        raise RuntimeError(f"archive changed while listing: {archive}")
+    return ArchiveState(
+        file_identity(before), tuple(sorted(names, key=os.fsencode))
+    )
+
+
 def _verify_archive(
     campaign_root: Path,
     campaign: DirectoryAnchor,
     run_id: str,
     artifacts: tuple[ArtifactManifestEntry, ...],
-) -> tuple[Path, FileState, tuple[StableFile, ...]]:
+) -> tuple[Path, ArchiveState, tuple[StableFile, ...]]:
     archives = campaign.child("archives")
     archive = archives.child(run_id)
 
@@ -276,14 +324,13 @@ def _verify_archive(
         if not archive.is_current():
             raise RuntimeError(f"archive changed while {stage}")
 
-    initial_directory = os.lstat(archive.path)
-    if file_identity(initial_directory) != archive.identity:
-        raise RuntimeError("archive changed while opening")
-    expected_names = sorted(
-        (entry.file_name for entry in artifacts), key=lambda name: os.fsencode(name)
+    expected_names = tuple(
+        sorted((entry.file_name for entry in artifacts), key=os.fsencode)
     )
-    names = os.listdir(archive.path)
-    if sorted(names, key=lambda name: os.fsencode(name)) != expected_names:
+    initial_directory = archive_state(archive.path, expected_names)
+    if initial_directory.identity != archive.identity:
+        raise RuntimeError("archive changed while opening")
+    if initial_directory.names != expected_names:
         raise ValueError("archive inventory does not match artifact manifest")
     captured = []
     for entry in artifacts:
@@ -329,16 +376,12 @@ def _verify_archive(
                 digest,
             )
         )
-    if (
-        sorted(os.listdir(archive.path), key=lambda name: os.fsencode(name))
-        != sorted(names, key=lambda name: os.fsencode(name))
-        or file_state(os.lstat(archive.path)) != file_state(initial_directory)
-    ):
+    if archive_state(archive.path, expected_names) != initial_directory:
         raise RuntimeError("archive changed while verifying")
     require_current("verifying")
     return (
         campaign_root / "archives" / run_id,
-        file_state(initial_directory),
+        initial_directory,
         tuple(captured),
     )
 
@@ -502,7 +545,7 @@ def completion_marker_names(campaign_root: Path) -> tuple[str, ...]:
         initial = file_state(os.lstat(runs.path))
         if initial.identity != runs.identity:
             raise RuntimeError("runs directory changed while listing markers")
-        names = tuple(os.listdir(runs.path))
+        names = tuple(_listed(runs.path))
         if (
             file_state(os.lstat(runs.path)) != initial
             or not runs.is_current()

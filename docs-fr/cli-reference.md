@@ -13,23 +13,90 @@ qu'un objet JSON complet ait été écrit. `show-config` et `plot` font exceptio
 succès mais écrit ses erreurs en texte brut sur la sortie d'erreur.
 
 `eqasim-sa --version` affiche la version installée en texte brut (par exemple
-`eqasim-sa 0.4.4`) et renvoie 0.
+`eqasim-sa 0.5.0`) et renvoie 0.
+
+eqasim-sa s'installe dans l'environnement du dossier eqasim et s'y lance avec
+`uv run eqasim-sa <commande>` (voir le [démarrage](getting-started.md#installer-avec-uv)).
+Les synopsis ci-dessous omettent ce préfixe `uv run`.
+
+## Options globales et fichier de projet
+
+```text
+eqasim-sa [--version] [--config FILE] COMMANDE ...
+```
+
+| Option | Défaut | Contrat |
+| --- | --- | --- |
+| `--version` | aucun | affiche la version installée et termine |
+| `--config FILE` | `./eqasim-sa.yml` | fichier de projet ; placé avant la commande ; un chemin relatif est lu depuis le dossier courant |
+
+Les commandes publiques lisent le fichier de projet `eqasim-sa.yml` du dossier
+courant, ou celui de `--config`. Il n'est jamais cherché dans les dossiers
+parents. `--version`, `--help` (aussi celui d'une sous-commande) et l'absence
+de sous-commande n'en ont pas besoin. Le dossier du fichier est la racine du
+modèle (le dossier eqasim) ; ses chemins relatifs sont lus depuis ce dossier,
+avec `/` ou `\` sous Windows. Le fichier est lu en UTF-8, avec ou sans marque
+d'ordre des octets (BOM).
+
+| Clé | Requise | Défaut | Contrat |
+| --- | --- | --- | --- |
+| `study` | oui | aucun | dossier de l'étude (`configs/`, `campaigns/`, `manifest.json`, README), créé par `init` ; son nom est le nom du projet, segment sûr de 1 à 64 caractères qui préfixe les noms de campagne |
+| `data_path` | oui | aucun | arbre de données à hacher |
+| `model_config` | non | `config.yml` | configuration eqasim, relative au dossier eqasim ou absolue ; écrite comme `model.config` dans les fichiers de départ et nommée dans le README généré |
+| `scratch` | non | `<study>/scratch` | scratch local, créé si absent |
+| `invocation` | non | `[uv, run, --locked, python, -m, synpp]` | liste non vide de chaînes non vides, un argument par élément, dans l'ordre |
+
+`study`, `data_path`, `model_config` et `scratch` sont des chaînes non vides.
+`init` écrit `data_path` et `scratch` dans les fichiers de départ sous la forme
+choisie : absolus s'ils sont écrits absolus (sous Windows, un chemin qui
+commence par un lecteur, `\` ou `/`), sinon relatifs à `configs/` (absolus
+aussi sous Windows quand le dossier est sur un autre lecteur).
+L'étude et le scratch doivent se trouver hors du dossier eqasim. Une erreur du
+fichier de projet est rendue comme toute erreur de la commande (champ `error`
+du JSON, ou sortie d'erreur pour `show-config` et `plot`) et nomme la clé et le
+fichier : `unknown key 'foo' in project file eqasim-sa.yml; allowed keys:
+study, data_path, model_config, scratch, invocation`, `missing required key
+'data_path' in project file eqasim-sa.yml`, `key 'invocation' in project file
+... must be a non-empty list of non-empty strings`, ou `key 'study' in project
+file ...: project name '...' (the name of the study folder) must be one safe
+path segment ...`. `init` nomme de même un `model_config` absent : `key
+'model_config' in project file eqasim-sa.yml: 'my_config.yml' is <path>,
+which does not exist` (`is a symlink (name the file itself)` pour un lien
+symbolique, `is not a regular file` pour un dossier) : la valeur telle
+qu'écrite, puis le fichier lu, résolu depuis le dossier eqasim (affiché
+`<path>` sous Linux et macOS, car `init` masque les chemins absolus). Un
+fichier absent donne `project file not found: eqasim-sa.yml in the current
+directory. Run eqasim-sa from your eqasim folder,
+...`, suivi du fichier minimal.
+
+### Nom d'une configuration
+
+`show-config`, `plan`, `run`, `check`, `estimate`, `analyze` et `plot` prennent
+en argument positionnel `NAME`, une configuration du dossier `configs/` de
+l'étude, avec ou sans `.yml` : `01-grid` et `01-grid.yml` désignent
+`<study>/configs/01-grid.yml`. `NAME` est un nom de fichier, jamais un chemin.
+Sont refusés : un chemin absolu (POSIX ou Windows, par exemple `C:\...`), un nom
+qui contient `/` ou `\`, un nom vide, `.` et `..`, et un nom inconnu, y compris
+avec une autre casse : `unknown configuration '01-gird': no 01-gird.yml in
+<study>/configs; available configurations: 00-calibration, 01-grid, ...`. Les
+lettres accentuées correspondent quelle que soit la façon dont le nom du fichier
+les enregistre : macOS enregistre souvent `é` comme un `e` suivi d'un accent
+(une forme décomposée), et `04-mobilité` tapé dans un terminal trouve quand même
+ce fichier. Deux fichiers dont les noms ne diffèrent que par cette forme sont
+refusés avec `ambiguous configuration`. Sans dossier `configs/`, le message
+demande de lancer `init` d'abord.
 
 ## `init`
 
 ```text
-eqasim-sa init --project-name NAME [options]
+eqasim-sa init [--regenerate-data-manifest]
 ```
+
+Crée l'étude que désigne le fichier de projet. Toutes les entrées viennent de
+ce fichier (voir [Options globales et fichier de projet](#options-globales-et-fichier-de-projet)).
 
 | Option | Requise | Défaut | Contrat |
 | --- | --- | --- | --- |
-| `--project-name NAME` | oui | aucun | segment sûr de 1 à 64 caractères |
-| `--directory PATH` | non | `./NAME` | destination du projet |
-| `--model-root PATH` | non | `./eqasim-france` | dossier eqasim (Git n'est pas nécessaire) |
-| `--model-config FILE` | non | `config.yml` | configuration eqasim, relative à `--model-root` ou absolue ; écrite comme `model.config` dans les fichiers de départ et nommée dans le README généré |
-| `--data-path PATH` | non | `./eqasim-data` | arbre de données à hacher |
-| `--scratch PATH` | non | `<directory>/scratch` | scratch local, créé si absent |
-| `--invocation ARG` | non, répétable | `uv run --locked python -m synpp` | un argument par occurrence, dans l'ordre |
 | `--regenerate-data-manifest` | non | faux | rehache et remplace uniquement `manifest.json` |
 
 Statuts JSON : `initialized`, `unchanged` ou `failed`. Champs : `initVersion`,
@@ -46,14 +113,24 @@ exécution du pipeline.
 
 ### Relancer `init` sur un projet existant
 
-Relancer `init` avec les mêmes options renvoie `unchanged` sans rehacher les
+Relancer `init` avec le même fichier de projet renvoie `unchanged` sans rehacher les
 données. Avant d'écrire quoi que ce soit, la commande vérifie le projet :
 
 - à la racine : seulement `manifest.json`, `README.md`, `.gitattributes`,
   `configs/`, `campaigns/`, et le dossier de scratch s'il est dans le projet ;
-- dans `configs/` : seulement les quatre fichiers de départ et, éventuellement,
-  `configs/analyses/`, le dossier de vos scripts d'analyse (fichiers ordinaires
-  et sous-dossiers, sans lien symbolique ; leur contenu n'est pas lu) ;
+- dans `configs/` : les quatre fichiers de départ, vos propres
+  configurations et, éventuellement, `configs/analyses/`, le dossier de vos
+  scripts d'analyse (fichiers ordinaires et sous-dossiers, sans lien
+  symbolique ; leur contenu n'est pas lu). Vos propres configurations sont
+  les fichiers `.yml` que désigne un `NAME` (par exemple
+  `configs/04-grid-spy.yml`, une copie de `01-grid.yml`) : `init` ne les lit
+  pas et ne les modifie pas. Comme les fichiers de départ, chacune doit être un
+  fichier ordinaire à vous : ni lien symbolique, ni dossier, ni fichier ayant
+  un second lien physique, car `plan` et `run` scellent ce qu'ils y lisent.
+  Toute autre entrée (un fichier `.yaml`, `notes.txt`, un fichier caché comme
+  `.04-grid.yml`, un dossier) est refusée : aucun `NAME` ne peut la désigner,
+  c'est donc le plus souvent une configuration mal nommée qu'aucune commande ne
+  lirait jamais ;
 - les fichiers de départ : un fichier de départ modifié est conservé tel quel et listé dans `kept`,
   tant que les valeurs remplies par `init` sont toujours celles qu'`init`
   écrirait : `model.root`, `model.config`, `model.data_manifest`,
@@ -66,33 +143,68 @@ données. Avant d'écrire quoi que ce soit, la commande vérifie le projet :
   des indicateurs, ou changer `workers` ou `seeds` est donc accepté. Si l'une
   de ces valeurs diffère, la relance s'arrête avec `init inputs changed: <clé>
   in configs/<fichier>`, par exemple `init inputs changed: model.root in
-  configs/01-grid.yml` : c'est le cas quand une option (`--model-root`,
-  `--model-config`, `--data-path`, `--scratch`, `--invocation`, `--directory`,
-  `--project-name`) diffère du premier `init`, ou quand vous avez modifié cette
-  valeur. Un fichier de départ illisible en YAML arrête la relance avec `init cannot
+  configs/01-grid.yml` : c'est le cas quand le fichier de projet donne une
+  autre valeur qu'au premier `init` (`data_path`, `model_config`, `scratch`,
+  `invocation`, ou un autre emplacement du dossier eqasim ou de l'étude), ou
+  quand vous avez modifié cette valeur. Un fichier de départ illisible en YAML arrête la relance avec `init cannot
   parse configs/<fichier>: <erreur>`, où `<erreur>` donne la classe d'erreur de
   l'analyseur YAML (`ParserError`, `ScannerError`, ...), la ligne et la colonne
   quand l'analyseur les donne, et la cause (par exemple `ParserError at line 9,
   column 11: expected ',' or ']', but got '<stream end>'`). Un `README.md` modifié est conservé et listé
   dans `kept`. Un fichier de départ ou un README manquant est recréé et listé dans
   `restored` ;
-- dans `campaigns/` : seulement les dossiers de campagne des quatre fichiers de départ,
-  nommés d'après leur `campaign` : `<projet>-calibration`, `<projet>-grid`,
-  `<projet>-discrete_oat` et `<projet>-sobol`. Chacun ne peut contenir que ce
-  qu'y écrivent `plan`, `run`, `analyze` et `plot` : `plan.parquet`, `runs/`,
-  `archives/`, `logs/`, `.eqasim-sa/`, `analysis/`, `analyses-cache/`,
-  `figures/` et les fichiers de résultats publiés.
+- dans `campaigns/` : seulement des dossiers. Les dossiers de campagne des
+  quatre fichiers de départ, nommés d'après leur `campaign`
+  (`<projet>-calibration`, `<projet>-grid`, `<projet>-discrete_oat` et
+  `<projet>-sobol`), ne peuvent contenir que ce qu'y écrivent `plan`, `run`,
+  `analyze` et `plot` : `plan.parquet`, `runs/`, `archives/`, `logs/`,
+  `.eqasim-sa/`, `analysis/`, `analyses-cache/`, `figures/` et les fichiers de
+  résultats publiés. Tout autre dossier, comme la campagne d'une de vos
+  configurations (`<projet>-grid-spy`), est accepté tel quel : `init` n'y lit
+  ni n'y écrit rien, et `plan`, `run` et `analyze` le vérifient au regard de
+  sa configuration ;
+- dans le scratch : sous `esa/`, un dossier par campagne (celles des fichiers
+  de départ et les vôtres), qui ne contient que les dossiers de travail que
+  crée `run`.
 
-Tout le reste arrête la relance avec `foreign content in init project: <entrée>`
-ou `foreign content in init campaign <campagne>: <entrée>` (l'entrée est
-relative à ce dossier de campagne) : un autre fichier ou dossier
-dans `configs/` (par exemple une méta-configuration copiée), un dossier de
-campagne à vous (par exemple `<projet>-grid-structured`) ou un lien
-symbolique (par exemple `foreign content in init project:
-configs/analyses/lien.py`). Les fichiers de départ sont comparés avant les dossiers de campagne : une
+Tout le reste arrête la relance avec `foreign content in init project: <entrée>`,
+`foreign content in init campaign <campagne>: <entrée>` (l'entrée est relative
+à ce dossier de campagne de départ) ou `foreign content in init scratch` : un
+lien symbolique (par exemple `foreign content in init project:
+configs/analyses/lien.py`), un fichier directement dans `campaigns/`, un
+fichier à vous dans un dossier de campagne de départ, ou une entrée de
+`configs/` qu'aucun `NAME` ne désigne (`foreign content in init project:
+configs/notes.txt (configs/ holds the .yml configurations and the analyses
+folder)`). Les fichiers de départ sont comparés avant les dossiers de campagne : une
 `campaign` renommée est donc signalée par `init inputs changed: campaign in
 ...`. Relancer `init` n'est jamais nécessaire pour continuer : `plan`, `run`,
 `check`, `estimate` et `analyze` n'en dépendent pas.
+
+Les fichiers que le Finder de macOS et l'Explorateur de Windows écrivent dans
+un dossier que vous ouvrez ne sont pas du contenu : `.DS_Store`, `._<nom>`
+(écrit à côté de chaque fichier sur un volume qui n'est ni APFS ni HFS+),
+`Thumbs.db` et `desktop.ini` (ces deux-là quelle que soit la casse). Quand ce
+sont des fichiers ordinaires, la relance les ignore dans tous les dossiers
+qu'elle contrôle (le dossier de l'étude, `configs/`, `campaigns/`, les dossiers
+de campagne des fichiers de départ, `figures/` et le scratch) et les laisse tels
+quels ; `plan`, `run`, `check`, `estimate` et `analyze` les ignorent aussi dans
+un dossier de campagne (`runs/`, `archives/<runId>/`, `analysis/`). Un dossier
+`archives/<runId>/` peut être ouvert à tout moment, y compris pendant
+qu'`analyze` ou `check` s'exécute : ces commandes y vérifient que le dossier
+est le même et contient les mêmes fichiers archivés, et non sa date de
+modification, que le Finder change. Les fichiers du Finder et de l'Explorateur ne sont
+jamais lus, hachés ni copiés : les fichiers archivés et les sorties d'analyse
+restent vérifiés par le sha256 qu'enregistre leur marqueur de complétion ou
+leur manifeste, et une sortie archivée sous le nom `Thumbs.db` reste vérifiée.
+Un lien symbolique ou un dossier portant l'un de ces noms est refusé comme
+avant, de même que toute entrée qu'eqasim-sa n'écrit pas dans le dossier caché
+`.eqasim-sa/` d'une campagne, qui contient son état technique ; le message
+nomme cette entrée (`.eqasim-sa/.DS_Store`) : supprimez uniquement ce fichier,
+jamais le dossier (voir
+[Dépannage](troubleshooting.md#campaign-technical-directory-contains-foreign-state-eqasim-sa-ou-foreign-content-in-init-campaign--eqasim-sa)).
+Le dossier des
+données fait exception : `manifest.json` hache chacun de ses fichiers (voir
+[`data tree contains an extra file: .DS_Store`](troubleshooting.md#data-tree-contains-an-extra-file-ds_store)).
 
 Après un changement de l'arbre de données, rafraîchissez `manifest.json` avec
 `--regenerate-data-manifest`. Une relance sans cette option ne rehache pas les
@@ -107,7 +219,7 @@ s'arrête avec `data manifest changed since plan (dataManifestSha256)`.
 ## `show-config`
 
 ```text
-eqasim-sa show-config PATH
+eqasim-sa show-config NAME
 ```
 
 Affiche la méta-configuration complète, toutes valeurs par défaut appliquées
@@ -128,7 +240,7 @@ sous-commandes, il n'y a pas d'enveloppe JSON.
 ## `plan`
 
 ```text
-eqasim-sa plan --meta-config PATH
+eqasim-sa plan NAME
 ```
 
 Scelle le design déterministe dans `<campaign_root>/plan.parquet`. Une relance
@@ -140,12 +252,13 @@ Champs JSON : `status` (`created`, `unchanged` ou `failed`), `path`,
 ## `check`
 
 ```text
-eqasim-sa check --meta-config PATH \
-  [--calibration-meta-config PATH ...] [--smoke]
+eqasim-sa check NAME [--calibration NAME ...] [--smoke]
 ```
 
-`--calibration-meta-config` est répétable et s'ajoute aux chemins du bloc YAML
-`calibration` ; les doublons sont supprimés en conservant l'ordre.
+`--calibration NAME` désigne une configuration de calibration des ressources
+de `configs/`, résolue comme `NAME`. Il est répétable et s'ajoute aux chemins du
+bloc YAML `calibration` de la configuration ; les doublons sont supprimés en
+conservant l'ordre.
 
 Sans `--smoke`, les contrôles sont, dans cet ordre :
 
@@ -212,9 +325,10 @@ s'arrête avec le même message.
 ## `estimate`
 
 ```text
-eqasim-sa estimate --meta-config PATH \
-  [--calibration-meta-config PATH ...]
+eqasim-sa estimate NAME [--calibration NAME ...]
 ```
+
+`--calibration` a le même sens que pour `check`.
 
 Exige un plan cible, un bloc `execution` et au moins un run complet parmi la
 cible ou les campagnes de calibration. Pour chaque observation, `duration` et
@@ -257,7 +371,7 @@ ne calcule rien : tous les champs autres que `status`, `estimateVersion` et
 ## `run`
 
 ```text
-eqasim-sa run --meta-config PATH
+eqasim-sa run NAME
 ```
 
 Exige `execution` et un plan scellé. Exécute seulement les `runId` sans marqueur
@@ -272,7 +386,7 @@ qu'un run a échoué), `total`, `completed`, `skipped`, `failed`, `failures` (un
 ## `analyze`
 
 ```text
-eqasim-sa analyze --meta-config PATH [--descriptive-only]
+eqasim-sa analyze NAME [--descriptive-only]
 ```
 
 Recalcule les indicateurs depuis les fichiers de sortie archivés et publie
@@ -318,7 +432,7 @@ Aucune table de sensibilité n'est publiée (`sensitivityMethod` vaut `null`), e
 ## `plot`
 
 ```text
-eqasim-sa plot --meta-config PATH [--figure NAME ...]
+eqasim-sa plot [--figure FIGURE ...] NAME
 ```
 
 Dessine les figures valables pour la génération d'analyse publiée dans
@@ -338,8 +452,8 @@ rien n'est écrit sur stdout et le code de sortie est 1.
 | Code | Sens |
 | ---: | --- |
 | 0 | succès, aide sans commande, configuration affichée, plan inchangé ou run déjà complet |
-| 1 | validation invalide (y compris un fichier invalide pour `show-config`), échec métier, au moins un run échoué ou un Python autre que 3.13 |
-| 2 | arguments CLI invalides produits par `argparse` |
+| 1 | validation invalide (y compris un fichier invalide pour `show-config`), échec métier, au moins un run échoué, fichier de projet absent ou invalide, ou un Python antérieur à 3.13 |
+| 2 | arguments CLI invalides produits par `argparse` (y compris les options supprimées en 0.5.0, comme `--meta-config`) |
 | 130 | interruption clavier gérée au niveau de l'application |
 
 Les erreurs applicatives sont normalement encodées dans le JSON ; `show-config`

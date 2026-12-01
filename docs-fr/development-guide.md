@@ -29,6 +29,7 @@ eqasim-sa/
 │   │   └── figures/       # catalogue et tracé des figures
 │   ├── adapters/
 │   │   ├── application.py
+│   │   ├── project_file.py   # fichier de projet eqasim-sa.yml et noms de configs/
 │   │   ├── meta_config.py
 │   │   ├── meta_config_defaults.py
 │   │   ├── project_init.py
@@ -52,8 +53,11 @@ identités, les designs, le registre des runs (`ledger.py`) et les analyses sans
 connaître la CLI. `adapters/` charge le YAML, calcule l'empreinte du code
 d'eqasim, invoque synpp, copie les fichiers de sortie déclarés, exécute les
 scripts d'analyse avec l'interpréteur d'eqasim, gère l'exécution locale/SLURM et
-assemble l'application. `cli.py` se limite à l'analyse des arguments et aux
-enveloppes JSON.
+assemble l'application. `adapters/project_file.py` lit et valide le fichier
+de projet `eqasim-sa.yml` et résout un nom de configuration en chemin de
+`<study>/configs/`. `cli.py` se limite à l'analyse des arguments et aux
+enveloppes JSON ; les fabriques de l'application reçoivent le chemin absolu de
+la méta-configuration.
 
 Les responsabilités liées au système de fichiers sont volontairement
 regroupées dans des modules profonds : `utils/filesystem.py` possède la capture
@@ -80,22 +84,28 @@ flowchart TD
 
 | Élément | Version/contrainte |
 | --- | --- |
-| Python | `>=3.13,<3.14` |
-| pyarrow | `23.0.1` |
-| PyYAML | `6.0.3` |
-| submitit | `1.5.4` |
-| numpy | `2.3.5` |
-| pandas | `2.3.3` |
-| matplotlib | `3.10.8` |
-| scipy | `1.17.1` |
-| SALib | `1.5.2` |
+| Python | `>=3.13` |
+| pyarrow | `>=23.0.1` |
+| PyYAML | `>=6.0.3,<7` |
+| submitit | `>=1.5.4,<2` |
+| numpy | `>=2.3.5,<3` |
+| pandas | `>=2.3.3,<4` |
+| matplotlib | `>=3.10.8,<4` |
+| scipy | `>=1.17.1,<2` |
+| SALib | `==1.5.2` |
 | pytest, dépendance optionnelle de l'extra `test` | `9.0.2` |
 | setuptools, exigence du système de construction uniquement | `>=80` |
 
 Les huit bibliothèques entre pyarrow et SALib sont les dépendances d'exécution.
-Pandas et Matplotlib sont déclarées directement et épinglées, car SALib les
-importe à l'exécution ; cela empêche une dérive du résolveur transitif de modifier
-l'environnement numérique.
+Sept sont des plages compatibles, dont la borne inférieure est la version du
+`uv.lock` d'eqasim-sa : eqasim-sa s'installe ainsi à côté du numpy et du pandas
+du dossier eqasim, dont le `uv.lock` fixe alors les versions exactes. SALib
+reste fixé à 1.5.2 : le contrat numérique de Morris et Sobol
+(`core/sensitivity.py`) refuse toute autre version de SALib, et une plage
+laisserait uv installer une version plus récente (1.6.0) dans le dossier eqasim. Pandas et
+Matplotlib sont déclarées directement, car SALib les importe à l'exécution.
+`requires-python` n'a pas de borne supérieure, car uv refuse d'ajouter une
+dépendance dont la plage Python est plus étroite que celle du projet.
 `pytest` n'est installé qu'avec l'extra `test` ; `setuptools>=80` sert à
 construire le paquet via `setuptools.build_meta` et n'est pas déclaré comme
 dépendance d'exécution.
@@ -104,33 +114,46 @@ Morris et Sobol courants passent par la frontière SALib déclarée.
 
 ## Installer et tester
 
-Depuis `eqasim-sa/` :
+Les utilisateurs installent eqasim-sa dans le dossier eqasim (voir le
+[démarrage](getting-started.md#installer-avec-uv)). Pour développer, clonez le
+dépôt et installez son environnement verrouillé :
 
-```bash
-uv sync --extra test --locked
+```
+git clone https://github.com/abdoulrazacsane/eqasim-sa.git
+cd eqasim-sa
+uv sync --locked --extra test
 uv lock --check
-uv run --locked pytest
+uv run --locked --extra test pytest
 ```
 
 Tests ciblés utiles :
 
-```bash
-uv run --locked pytest tests/test_init.py
-uv run --locked pytest tests/test_plan.py tests/test_check.py
-uv run --locked pytest tests/test_analyze.py tests/test_distribution.py
+```
+uv run --locked --extra test pytest tests/test_init.py
+uv run --locked --extra test pytest tests/test_project_file.py
+uv run --locked --extra test pytest tests/test_plan.py tests/test_check.py
+uv run --locked --extra test pytest tests/test_analyze.py tests/test_distribution.py
 ```
 
-Vérifier les commandes installées :
+Vérifier les commandes installées (sans fichier de projet, `--help` et
+`--version` fonctionnent ; les autres commandes demandent un `eqasim-sa.yml`) :
 
-```bash
+```
 uv run --locked eqasim-sa --help
 uv run --locked eqasim-sa init --help
 uv run --locked eqasim-sa-fake-pipeline --help
 ```
 
+Pour essayer votre copie de travail sur un vrai modèle, ajoutez-la depuis le
+dossier eqasim comme dépendance de développement modifiable,
+`uv add --dev --editable <chemin vers eqasim-sa>`, puis lancez
+`uv run eqasim-sa ...` depuis ce dossier. Comme toute installation
+d'eqasim-sa, cela modifie le `pyproject.toml` et le `uv.lock` du dossier
+eqasim.
+
 Construire les distributions à partir de la source actuelle :
 
-```bash
+```
 uv build
 ```
 
@@ -142,7 +165,7 @@ répertoires `build/` ou `dist/` préexistants reflètent la source actuelle.
 `eqasim-sa` a deux sous-commandes internes, utilisées par les tests et pour
 exécuter un run isolé à la main. Elles ne font pas partie du parcours
 utilisateur : elles n'apparaissent ni dans `eqasim-sa --help` ni dans la
-[référence CLI](cli-reference.md).
+[référence CLI](cli-reference.md), et ne lisent pas de fichier de projet.
 
 ### `fake-run`
 
@@ -182,11 +205,12 @@ le run archive exactement ces fichiers. Réponse : `runId`, `status`, `error`.
 - Backend SLURM testé avec doubles Submitit et contrats de rechargement.
 - Tests d'interruption, reprise, idempotence et concurrence.
 
-Les tests SLURM ne démontrent pas le fonctionnement sur un cluster réel. La
-suite est testée sous Linux (Python 3.13 : 1599 réussis, 4 ignorés) ; le flux
-d'intégration continue GitHub Actions `.github/workflows/tests.yml` l'exécute
-sous Ubuntu, macOS et Windows, et aucun résultat Windows ou macOS n'est
-revendiqué tant que l'intégration continue n'a pas tourné. Marqueurs de
+Les tests SLURM ne démontrent pas le fonctionnement sur un cluster réel. Le
+flux d'intégration continue GitHub Actions `.github/workflows/tests.yml`
+exécute la suite sous Ubuntu, macOS et Windows avec Python 3.13 et 3.14, et aucun résultat
+Windows ou macOS n'est revendiqué tant que l'intégration continue n'a pas tourné. Les tâches
+Windows activent d'abord les chemins longs (`LongPathsEnabled` dans le registre
+et `core.longpaths` de git), comme l'exige un vrai run eqasim sous Windows. Marqueurs de
 plateforme : `posix_only`, `windows_only` et `linux_only` (backend slurm) sont
 ignorés automatiquement ailleurs.
 
@@ -247,6 +271,6 @@ sources.
 Setuptools découvre les paquets sous `src` et inclut `templates/*.yml` et
 `templates/*.md`. Les scripts installés sont `eqasim-sa` et
 `eqasim-sa-fake-pipeline` ; le second est conservé parce que la commande interne
-`fake-run` et les tests de distribution l'exécutent comme script installé. La prise en charge Python déclarée est volontairement
-étroite ; ne l'élargissez pas dans la documentation sans modifier et tester le
-contrat du paquet.
+`fake-run` et les tests de distribution l'exécutent comme script installé. La prise en charge Python déclarée est `>=3.13`,
+et l'intégration continue teste 3.13 et 3.14 ; n'annoncez pas d'autre version
+dans la documentation sans modifier et tester le contrat du paquet.

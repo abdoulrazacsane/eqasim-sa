@@ -1,7 +1,9 @@
 """Supervision of a launched process and every descendant it starts."""
 
 import ctypes
+import errno
 import importlib
+import os
 import subprocess
 import sys
 import time
@@ -13,7 +15,7 @@ import pytest
 
 from eqasim_sa.utils import platform, process_tree
 from eqasim_sa.utils.process_tree import ProcessTree
-from tests.conftest import pid_alive
+from tests.conftest import WindowsProcessWatch, pid_alive
 
 # Start a sleeping grandchild, publish its PID atomically, then either keep
 # sleeping ("stay") or exit at once so the grandchild is orphaned ("leave").
@@ -37,17 +39,50 @@ def wait_for(condition: Callable[[], bool], timeout: float = 15.0) -> None:
         time.sleep(0.02)
 
 
-def _spawn(tmp_path: Path, mode: str) -> tuple[ProcessTree, int]:
+class _Grandchild:
+    """The spawner's child; on Windows, also a handle held on it."""
+
+    def __init__(self, pid: int, tree: ProcessTree) -> None:
+        self.pid = pid
+        self.watch: WindowsProcessWatch | None = None
+        if sys.platform == "win32":
+            self.watch = WindowsProcessWatch(pid)
+            # A grandchild outside the job would not be stopped by it, e.g.
+            # through the job that a venv's python.exe launcher creates.
+            assert self.watch.in_job(tree._job), "grandchild escaped the job"
+
+    def assert_gone(self) -> None:
+        if not pid_alive(self.pid):
+            return
+        if self.watch is None:
+            pytest.fail("grandchild still alive once the tree is empty")
+        if self.watch.exits_within(5.0):
+            pytest.fail(
+                "grandchild still exiting when the tree reported empty: the "
+                "job's count dropped before the process had exited"
+            )
+        pytest.fail("grandchild inside the job still running 5 s after termination")
+
+    def close(self) -> None:
+        if self.watch is not None:
+            self.watch.close()
+
+
+def _spawn(tmp_path: Path, mode: str) -> tuple[ProcessTree, _Grandchild]:
     pid_file = tmp_path / "grandchild.pid"
     tree = ProcessTree()
     process = tree.start(
         [sys.executable, "-c", SPAWNER, str(pid_file), mode],
         stdin=subprocess.DEVNULL,
     )
-    wait_for(pid_file.exists)
-    if mode == "leave":
-        process.wait(timeout=15)
-    return tree, int(pid_file.read_text(encoding="utf-8"))
+    try:
+        wait_for(pid_file.exists)
+        if mode == "leave":
+            process.wait(timeout=15)
+        return tree, _Grandchild(int(pid_file.read_text(encoding="utf-8")), tree)
+    except BaseException:
+        tree.close()
+        raise
 
 
 def test_terminate_kills_grandchildren(tmp_path: Path) -> None:
@@ -56,21 +91,23 @@ def test_terminate_kills_grandchildren(tmp_path: Path) -> None:
         assert not tree.is_empty()
         tree.terminate(grace_seconds=1.0)
         assert tree.is_empty()
-        assert not pid_alive(grandchild)
+        grandchild.assert_gone()
     finally:
         tree.close()
+        grandchild.close()
 
 
 def test_orphaned_grandchild_is_still_killed(tmp_path: Path) -> None:
     tree, grandchild = _spawn(tmp_path, "leave")
     try:
-        assert pid_alive(grandchild)
+        assert pid_alive(grandchild.pid)
         assert not tree.is_empty()
         tree.terminate(grace_seconds=1.0)
         assert tree.is_empty()
-        assert not pid_alive(grandchild)
+        grandchild.assert_gone()
     finally:
         tree.close()
+        grandchild.close()
 
 
 def test_finished_tree_is_empty_and_terminate_is_a_no_op() -> None:
@@ -86,9 +123,12 @@ def test_finished_tree_is_empty_and_terminate_is_a_no_op() -> None:
 
 def test_close_stops_a_running_tree(tmp_path: Path) -> None:
     tree, grandchild = _spawn(tmp_path, "stay")
-    tree.close()
-    assert tree.is_empty()
-    assert not pid_alive(grandchild)
+    try:
+        tree.close()
+        assert tree.is_empty()
+        grandchild.assert_gone()
+    finally:
+        grandchild.close()
 
 
 def test_tree_cannot_be_started_twice() -> None:
@@ -99,6 +139,48 @@ def test_tree_cannot_be_started_twice() -> None:
             tree.start([sys.executable, "-c", "pass"])
     finally:
         tree.close()
+
+
+@pytest.mark.posix_only
+def test_exited_but_unreaped_child_is_waited_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # macOS refuses (EPERM, not ESRCH) to signal a group whose only member is
+    # a zombie: the tree must report it as not empty yet, not raise.
+    tree = ProcessTree()
+    process = tree.start([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL)
+    try:
+        # Wait for the exit without reaping, so the child stays a zombie.
+        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+        with monkeypatch.context() as patch:
+            patch.setattr(process, "poll", lambda: None)
+            assert not tree.is_empty()
+        assert tree.is_empty()
+    finally:
+        tree.close()
+
+
+@pytest.mark.posix_only
+def test_group_that_cannot_be_signalled_leaves_the_state_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(pid: int, signum: int) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    tree = ProcessTree()
+    tree.start(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.DEVNULL,
+    )
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(process_tree, "EXIT_SECONDS", 0.2)
+            patch.setattr(process_tree.os, "killpg", refuse)
+            with pytest.raises(RuntimeError, match="state is unknown"):
+                tree.terminate(grace_seconds=0.0)
+    finally:
+        tree.close()
+    assert tree.is_empty()
 
 
 @pytest.mark.posix_only
@@ -125,12 +207,23 @@ class _FakeWindowsApi:
         assign_error: OSError | None = None,
         resume_error: OSError | None = None,
         terminate_error: OSError | None = None,
+        exits: list[bool] | None = None,
+        late_members: list[int] | None = None,
+        killed_members: list[int] | None = None,
     ) -> None:
         self.calls: list[tuple[str, object]] = []
         self.active = 0
+        self.members: list[int] = []
         self.assign_error = assign_error
         self.resume_error = resume_error
         self.terminate_error = terminate_error
+        # Outcome of each wait() in turn; True once exhausted.
+        self.exits = list(exits or [])
+        # Processes that join the job after the first termination's wait.
+        self.late_members = list(late_members or [])
+        # Processes that joined just before the first termination: it kills
+        # them, but they stay listed until they have exited.
+        self.killed_members = list(killed_members or [])
 
     def create_job(self) -> int:
         self.calls.append(("create_job", None))
@@ -141,6 +234,7 @@ class _FakeWindowsApi:
         if self.assign_error is not None:
             raise self.assign_error
         self.active = 1
+        self.members = [4321]
 
     def resume(self, process: int) -> None:
         self.calls.append(("resume", process))
@@ -151,13 +245,34 @@ class _FakeWindowsApi:
         self.calls.append(("terminate", job))
         if self.terminate_error is not None:
             raise self.terminate_error
-        self.active = 0
+        self.active, self.members = 0, []
+        if self.killed_members:
+            self.members, self.killed_members = self.killed_members, []
+            self.active = len(self.members)
 
     def active_processes(self, job: int) -> int:
         return self.active
 
-    def close(self, job: int) -> None:
-        self.calls.append(("close", job))
+    def process_ids(self, job: int) -> list[int]:
+        return list(self.members)
+
+    def open_member(self, job: int, pid: int) -> int | None:
+        self.calls.append(("open", pid))
+        return pid + 100000
+
+    def wait(self, handles: tuple[int, ...], timeout: float) -> bool:
+        self.calls.append(("wait", handles))
+        exited = self.exits.pop(0) if self.exits else True
+        if exited and ("terminate", 77) in self.calls:
+            # Every terminated process has now left the job.
+            self.active, self.members = 0, []
+            if self.late_members:
+                self.members, self.late_members = self.late_members, []
+                self.active = len(self.members)
+        return exited
+
+    def close(self, handle: int) -> None:
+        self.calls.append(("close", handle))
 
 
 class _FakePopen:
@@ -211,7 +326,77 @@ def test_windows_child_starts_suspended_inside_the_job(
     tree.terminate(grace_seconds=5.0)
     assert tree.is_empty()
     tree.close()
-    assert [name for name, _ in api.calls][-2:] == ["terminate", "close"]
+    # Each process is opened before the job is terminated, and termination
+    # returns only once those handles are signalled.
+    assert api.calls[3:] == [
+        ("open", 4321),
+        ("terminate", 77),
+        ("wait", (104321,)),
+        ("close", 104321),
+        ("close", 77),
+    ]
+
+
+def test_windows_termination_also_stops_processes_started_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = _FakeWindowsApi(late_members=[5555])
+    _windows_tree(monkeypatch, api)
+    tree = ProcessTree()
+    tree.start(["eqasim"])
+    tree.terminate(grace_seconds=5.0)
+    assert tree.is_empty()
+    assert [call for call in api.calls if call[0] != "close"][3:] == [
+        ("open", 4321),
+        ("terminate", 77),
+        ("wait", (104321,)),
+        ("open", 5555),
+        ("terminate", 77),
+        ("wait", (104321, 105555)),
+    ]
+    tree.close()
+
+
+def test_windows_termination_waits_for_processes_started_just_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 5555 joins the job after the job was listed but before it was
+    # terminated: the termination kills it, and the round must wait for it to
+    # exit rather than return once it has left the job.
+    api = _FakeWindowsApi(killed_members=[5555])
+    _windows_tree(monkeypatch, api)
+    tree = ProcessTree()
+    tree.start(["eqasim"])
+    tree.terminate(grace_seconds=5.0)
+    assert tree.is_empty()
+    assert [call for call in api.calls if call[0] != "close"][3:] == [
+        ("open", 4321),
+        ("terminate", 77),
+        ("open", 5555),
+        ("wait", (104321, 105555)),
+    ]
+    tree.close()
+
+
+def test_windows_tree_is_not_empty_until_its_processes_have_exited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The first wait times out: every process has left the job, but one has
+    # not exited after the whole allowance.
+    api = _FakeWindowsApi(exits=[False])
+    _windows_tree(monkeypatch, api)
+    tree = ProcessTree()
+    tree.start(["eqasim"])
+    with pytest.raises(RuntimeError, match="state is unknown"):
+        tree.terminate(grace_seconds=5.0)
+    assert api.active == 0
+    api.exits = [False]
+    assert not tree.is_empty()
+    assert api.calls[-1] == ("wait", (104321,))
+    assert tree.is_empty()
+    assert api.calls[-1] == ("close", 104321)
+    tree.close()
+    assert api.calls[-1] == ("close", 77)
 
 
 def test_windows_assignment_failure_kills_the_suspended_child(

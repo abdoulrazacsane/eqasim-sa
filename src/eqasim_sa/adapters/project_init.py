@@ -21,6 +21,13 @@ from eqasim_sa.adapters.eqasim.config import (
 )
 from eqasim_sa.adapters.meta_config_defaults import resolve_meta_config_document
 from eqasim_sa.adapters.eqasim.workspace import WorkerWorkspace
+from eqasim_sa.adapters.project_file import (
+    PROJECT_FILE,
+    ProjectFile,
+    is_meta_config_name,
+    quoted,
+    validate_project_name,
+)
 from eqasim_sa.adapters.templates import render_project
 from eqasim_sa.core.analyses import (
     ANALYSES_CACHE_DIRECTORY,
@@ -43,7 +50,7 @@ from eqasim_sa.utils.filesystem import (
     reject_links_below,
     resolve_root,
 )
-from eqasim_sa.utils.names import validate_portable_name
+from eqasim_sa.utils.names import is_os_metadata_file
 
 
 def _directory(path: Path, name: str) -> Path:
@@ -113,12 +120,11 @@ INIT_DERIVED = {
 }
 
 
-def _project_name(value: str) -> str:
-    from eqasim_sa.adapters.eqasim.config import CAMPAIGN
+def _entries(path: Path) -> tuple[Path, ...]:
+    """The entries of a folder, without the metadata files that Finder and
+    Explorer write into a folder the user opens (see ``is_os_metadata_file``)."""
 
-    if not isinstance(value, str) or len(value) > 64 or not CAMPAIGN.fullmatch(value):
-        raise ValueError("project-name must be one safe path segment of 1 to 64 characters")
-    return validate_portable_name(value, "project-name")
+    return tuple(entry for entry in path.iterdir() if not is_os_metadata_file(entry))
 
 
 def _regular(path: Path, description: str, private: bool = False) -> None:
@@ -219,8 +225,8 @@ def _preflight_project(directory: Path, scratch_relative: Path | None) -> bool:
     if not directory.exists():
         return True
     if platform.is_link(directory) or not directory.is_dir():
-        raise ValueError("directory must not be a file or symlink")
-    entries = tuple(directory.iterdir())
+        raise ValueError("study must not be a file or symlink")
+    entries = _entries(directory)
     if not entries:
         return True
     expected = {"manifest.json", "README.md", "configs", "campaigns", GITATTRIBUTES}
@@ -245,27 +251,33 @@ def _preflight_project(directory: Path, scratch_relative: Path | None) -> bool:
         path = directory / name
         if platform.is_link(path) or not path.is_dir():
             raise FileExistsError(f"foreign content in init project: {name}")
-    config_names = {Path(path).name for path in INIT_CONFIGS.values()}
-    for entry in (directory / "configs").iterdir():
+    for entry in _entries(directory / "configs"):
+        relative = f"configs/{entry.name}"
         if entry.name == ANALYSES_DIRECTORY:
             _user_analyses(entry)
             continue
-        if platform.is_link(entry) or entry.name not in config_names:
-            raise FileExistsError(f"foreign content in init project: configs/{entry.name}")
-        _regular(entry, f"configs/{entry.name}")
+        # The starters and the user's own configurations: the files a NAME
+        # designates. Init compares only the starters, recreates only a
+        # missing one, and leaves the user's configurations untouched.
+        if not is_meta_config_name(entry.name):
+            raise FileExistsError(
+                f"foreign content in init project: {relative} (configs/ holds "
+                f"the .yml configurations and the {ANALYSES_DIRECTORY} folder)"
+            )
+        _regular(entry, relative)
     if scratch_relative and (directory / scratch_relative.parts[0]).exists():
         current = directory
         for index, part in enumerate(scratch_relative.parts):
             parent = current
             current /= part
             if not current.exists():
-                if parent != directory and any(parent.iterdir()):
+                if parent != directory and _entries(parent):
                     raise FileExistsError("foreign content in init scratch")
                 break
             if platform.is_link(current) or not current.is_dir():
                 raise FileExistsError("foreign content in init scratch")
             if index + 1 < len(scratch_relative.parts):
-                names = {entry.name for entry in current.iterdir()}
+                names = {entry.name for entry in _entries(current)}
                 next_name = scratch_relative.parts[index + 1]
                 if names not in (set(), {next_name}):
                     raise FileExistsError("foreign content in init scratch")
@@ -338,23 +350,27 @@ def _generated_files(
             continue
         if name != "README.md":
             _compare_starter(relative, actual, rendered[name])
-        # The README's only input, --model-config, is checked in the starters.
+        # The README's only input, model_config, is checked in the starters.
         kept.append(relative)
         effective[name] = actual
     return missing, kept, effective
 
 
 def _preflight_campaigns(directory: Path, campaigns: dict[str, str]) -> None:
-    """Accept under campaigns/ only the folders the starters' plans create."""
+    """Accept under campaigns/ folders, never links, and the starters' locks.
+
+    The starters' campaign folders are inspected later (``_durable_preflight``);
+    the others belong to the user's own configurations, whose ``plan`` and
+    ``run`` check them: init neither reads nor writes inside them.
+    """
 
     controls = _control_names(directory, campaigns)
-    names = set(campaigns.values())
-    for entry in (directory / "campaigns").iterdir():
+    for entry in _entries(directory / "campaigns"):
         if platform.is_link(entry):
             raise FileExistsError(f"foreign content in init project: campaigns/{entry.name}")
         if entry.name in controls:
             _regular(entry, f"campaigns/{entry.name}", private=True)
-        elif entry.name not in names or not entry.is_dir():
+        elif not entry.is_dir():
             raise FileExistsError(f"foreign content in init project: campaigns/{entry.name}")
 
 
@@ -372,7 +388,7 @@ def _init_campaign_allowed(
     }
     temporary = re.compile(r"\.([0-9a-f]{32})\.parquet\.([A-Za-z0-9_-]+)\.tmp")
     backup = re.compile(r"\.([0-9a-f]{32})\.parquet\.([A-Za-z0-9_-]+)\.backup")
-    for entry in root.iterdir():
+    for entry in _entries(root):
         if platform.is_link(entry) or entry.name not in allowed:
             raise FileExistsError(f"foreign content in init campaign {campaign}: {entry.name}")
         if entry.name == ANALYSIS_STATE_DIRECTORY:
@@ -392,7 +408,7 @@ def _init_campaign_allowed(
             continue
         if not entry.is_dir():
             raise FileExistsError(f"foreign content in init campaign {campaign}: {entry.name}")
-        for child in entry.iterdir():
+        for child in _entries(entry):
             if entry.name == "runs" and (match := temporary.fullmatch(child.name)):
                 if match.group(1) not in expected_ids:
                     raise FileExistsError(
@@ -454,6 +470,12 @@ def _init_campaign_allowed(
                     )
             if entry.name == "archives":
                 for artifact in child.iterdir():
+                    # Thumbs.db or desktop.ini can name a declared output.
+                    if (
+                        expected_artifacts is None
+                        or artifact.name not in expected_artifacts
+                    ) and is_os_metadata_file(artifact):
+                        continue
                     if (
                         platform.is_link(artifact)
                         or not artifact.is_file()
@@ -508,8 +530,11 @@ def _technical_state_allowed(
 ) -> None:
     _owned_technical_directory(path, ".eqasim-sa", campaign)
     children = {entry.name: entry for entry in path.iterdir()}
-    if set(children) - {"locks", "transactions", "slurm"}:
-        raise FileExistsError(f"foreign content in init campaign {campaign}: {path.name}")
+    foreign = sorted(set(children) - {"locks", "transactions", "slurm"})
+    if foreign:
+        raise FileExistsError(
+            f"foreign content in init campaign {campaign}: .eqasim-sa/{foreign[0]}"
+        )
     locks = children.get("locks")
     if locks is not None:
         _owned_technical_directory(locks, ".eqasim-sa/locks", campaign)
@@ -574,14 +599,14 @@ def _figures_allowed(path: Path, campaign: str) -> None:
 
     if platform.is_link(path) or not path.is_dir():
         raise foreign()
-    for child in path.iterdir():
+    for child in _entries(path):
         if platform.is_link(child) or not child.is_dir():
             raise foreign()
         if FIGURES_LEFTOVER.fullmatch(child.name):
             continue
         if FIGURES_GENERATION.fullmatch(child.name) is None:
             raise foreign()
-        for item in child.iterdir():
+        for item in _entries(child):
             if item.name != FIGURES_INDEX and not item.name.endswith(".png"):
                 raise foreign()
             try:
@@ -606,14 +631,14 @@ def _analyses_cache_allowed(path: Path, campaign: str) -> None:
             raise foreign(relative)
 
     directory(path, ANALYSES_CACHE_DIRECTORY)
-    for child in path.iterdir():
+    for child in _entries(path):
         relative = f"{ANALYSES_CACHE_DIRECTORY}/{child.name}"
         logs = child.name == ANALYSES_LOG_DIRECTORY
         if not logs and re.fullmatch(r"[A-Za-z0-9_-]+", child.name) is None:
             raise foreign(relative)
         directory(child, relative)
         patterns = (LOG_ENTRY, LOG_TEMPORARY) if logs else (CACHE_ENTRY, CACHE_TEMPORARY)
-        for item in child.iterdir():
+        for item in _entries(child):
             if not any(pattern.fullmatch(item.name) for pattern in patterns):
                 raise foreign(f"{relative}/{item.name}")
             _regular(item, f"campaigns/{campaign}/{relative}/{item.name}")
@@ -630,14 +655,14 @@ def _analysis_state_allowed(path: Path, campaign: str) -> None:
         raise FileExistsError(
             f"foreign content in init campaign {campaign}: {state_name}"
         )
-    children = {entry.name: entry for entry in path.iterdir()}
+    children = {entry.name: entry for entry in _entries(path)}
     if set(children) - {"staging", "generations"}:
         raise FileExistsError(
             f"foreign content in init campaign {campaign}: {state_name}"
         )
     staging = children.get("staging")
     if staging is not None:
-        if platform.is_link(staging) or not staging.is_dir() or any(staging.iterdir()):
+        if platform.is_link(staging) or not staging.is_dir() or _entries(staging):
             raise FileExistsError(
                 f"foreign content in init campaign {campaign}: {state_name}/staging"
             )
@@ -648,7 +673,7 @@ def _analysis_state_allowed(path: Path, campaign: str) -> None:
         raise FileExistsError(
             f"foreign content in init campaign {campaign}: {state_name}/generations"
         )
-    for generation in generations.iterdir():
+    for generation in _entries(generations):
         if (
             platform.is_link(generation)
             or not generation.is_dir()
@@ -657,7 +682,7 @@ def _analysis_state_allowed(path: Path, campaign: str) -> None:
             raise FileExistsError(
                 f"foreign content in init campaign {campaign}: {state_name}/generations"
             )
-        outputs = tuple(generation.iterdir())
+        outputs = _entries(generation)
         if not outputs or any(output.name not in OUTPUT_FILENAMES for output in outputs):
             raise FileExistsError(
                 f"foreign content in init campaign {campaign}: {state_name}/generations/"
@@ -669,6 +694,34 @@ def _analysis_state_allowed(path: Path, campaign: str) -> None:
                 f"campaigns/{campaign}/{state_name}/generations/"
                 f"{generation.name}/{output.name}",
             )
+
+
+def _empty_destination(destination: Path, staging: Path) -> None:
+    """Remove the empty study folder that the staged project replaces.
+
+    The metadata files Finder or Explorer wrote into it, if the user opened
+    it, move unchanged into the staged project, which takes the folder's place.
+    """
+
+    entries = tuple(destination.iterdir())
+    if not all(is_os_metadata_file(entry) for entry in entries):
+        raise FileExistsError("study folder changed while publishing init project")
+    moved = []
+    try:
+        for entry in entries:
+            try:
+                platform.replace_with_retry(entry, staging / entry.name)
+            except FileNotFoundError:
+                continue
+            moved.append(entry.name)
+        destination.rmdir()
+    except BaseException:
+        for name in moved:
+            try:
+                platform.replace_with_retry(staging / name, destination / name)
+            except OSError:
+                pass
+        raise
 
 
 def _publish_scaffold(
@@ -690,9 +743,7 @@ def _publish_scaffold(
         (staging / GITATTRIBUTES).write_bytes(GITATTRIBUTES_CONTENT)
         generate_data_manifest(data, staging / "manifest.json")
         if destination.exists():
-            if any(destination.iterdir()):
-                raise FileExistsError("directory changed while publishing init project")
-            destination.rmdir()
+            _empty_destination(destination, staging)
         platform.replace_with_retry(staging, destination)
         staging = None
     finally:
@@ -743,7 +794,7 @@ def _durable_preflight(
             continue
         plan = root / "plan.parquet"
         if not plan.exists():
-            if any(root.iterdir()):
+            if _entries(root):
                 raise FileExistsError(f"init campaign {name} has state without a plan")
             continue
         _regular(plan, f"campaigns/{name}/plan.parquet")
@@ -768,19 +819,27 @@ def init_from_inputs(
     invocation: tuple[str, ...],
     model_config: Path = Path("config.yml"),
     regenerate_data_manifest: bool = False,
+    *,
+    data_path_absolute: bool = False,
+    scratch_absolute: bool = False,
+    project_file: Path = Path(PROJECT_FILE),
 ) -> dict:
-    """Create or safely resume a generated demonstration project."""
+    """Create or safely resume a generated demonstration project.
+
+    ``data_path_absolute`` and ``scratch_absolute`` keep those paths absolute
+    in the starters; ``project_file`` names the project file in messages.
+    """
 
     started = time.monotonic()
-    project_name = _project_name(project_name)
+    project_name = validate_project_name(project_name)
     if not invocation or not all(
         isinstance(item, str) and item and "\0" not in item for item in invocation
     ):
         raise ValueError("invocation must contain non-empty arguments")
     lexical_directory = Path(os.path.abspath(directory))
     if not lexical_directory.parent.resolve(strict=True).is_dir():
-        raise ValueError("directory parent must be an existing directory")
-    absolute = _resolved_location(lexical_directory, "directory")
+        raise ValueError("the parent folder of study must be an existing directory")
+    absolute = _resolved_location(lexical_directory, "study")
     lexical_scratch = (
         lexical_directory / "scratch"
         if scratch is None
@@ -792,7 +851,7 @@ def init_from_inputs(
         else _resolved_location(lexical_scratch, "scratch")
     )
     if selected_scratch == absolute or absolute.is_relative_to(selected_scratch):
-        raise ValueError("directory and scratch must not contain each other in that direction")
+        raise ValueError("scratch must not be the study folder nor contain it")
     scratch_relative = (
         selected_scratch.relative_to(absolute)
         if selected_scratch.is_relative_to(absolute)
@@ -804,7 +863,7 @@ def init_from_inputs(
         raise ValueError("nested scratch must not overlap generated static paths")
     if scratch_relative is not None:
         reject_links_below(absolute, selected_scratch, "scratch")
-    model = _directory(model_root, "model-root")
+    model = _directory(model_root, "model root")
     if (
         absolute == model
         or absolute.is_relative_to(model)
@@ -812,27 +871,43 @@ def init_from_inputs(
         or selected_scratch == model
         or selected_scratch.is_relative_to(model)
     ):
-        raise ValueError("directory and scratch must not overlap model-root")
+        raise ValueError(
+            "study and scratch must not overlap the model root (the eqasim "
+            "folder, which contains the project file): place them outside it"
+        )
     new_project = _preflight_project(absolute, scratch_relative)
     restored: list[str] = []
     kept: list[str] = []
     # Like model.config: relative to the eqasim folder, or absolute.
     selected_config = model / model_config
     if platform.is_link(selected_config) or not selected_config.is_file():
-        raise ValueError("model-config must be a regular non-symlink file")
+        problem = (
+            "is a symlink (name the file itself)"
+            if platform.is_link(selected_config)
+            else "is not a regular file"
+            if os.path.lexists(selected_config)
+            else "does not exist"
+        )
+        # Relative values are read from the eqasim folder, like model.config.
+        raise ValueError(
+            f"key 'model_config' in project file {project_file}: "
+            f"{quoted(str(model_config))} is {os.path.normpath(selected_config)}, "
+            f"which {problem}"
+        )
     model_document = load_yaml_document(selected_config)
     validate_eqasim_document(model_document)
-    data = _directory(data_path, "data-path")
+    data = _directory(data_path, "data_path")
     if scratch_relative is None and selected_scratch.exists():
         selected_scratch = _directory(selected_scratch, "scratch")
     expected = render_project(
         absolute, project_name, model, data, selected_scratch,
         invocation, model_document["config"], model_config,
+        data_absolute=data_path_absolute,
+        scratch_absolute=scratch_absolute,
     )
     campaigns = _starter_campaigns(absolute, expected)
-    campaign_names = set(campaigns.values())
     if scratch_relative is None and selected_scratch.exists():
-        WorkerWorkspace.validate_scratch(selected_scratch, campaign_names)
+        WorkerWorkspace.validate_scratch(selected_scratch)
     prefix = model_document["config"].get("output_prefix", DEFAULT_OUTPUT_PREFIX)
     prefix = prefix if isinstance(prefix, str) else DEFAULT_OUTPUT_PREFIX
     if new_project:
@@ -861,7 +936,7 @@ def init_from_inputs(
             absolute, _declared_archive_files(effective, prefix, model_document["config"]), campaigns
         )
         selected_scratch = _directory_or_create(selected_scratch, "scratch")
-    WorkerWorkspace.validate_scratch(selected_scratch, campaign_names)
+    WorkerWorkspace.validate_scratch(selected_scratch)
     if not new_project:
         # Only after every check: recreate missing generated files, never
         # overwriting one that appeared meanwhile.
@@ -898,3 +973,21 @@ def init_from_inputs(
         "elapsedSeconds": time.monotonic() - started,
         "error": None,
     }
+
+
+def init_from_project(project: ProjectFile, regenerate_data_manifest: bool = False) -> dict:
+    """Create or safely resume the study the project file names."""
+
+    return init_from_inputs(
+        project.name,
+        project.study,
+        project.model_root,
+        project.data_path,
+        project.scratch,
+        project.invocation,
+        project.model_config,
+        regenerate_data_manifest,
+        data_path_absolute="data_path" in project.written_absolute,
+        scratch_absolute="scratch" in project.written_absolute,
+        project_file=project.given,
+    )

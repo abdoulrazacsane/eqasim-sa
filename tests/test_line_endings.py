@@ -192,22 +192,30 @@ def test_builtin_indicator_definition_ignores_crlf(
 
     import eqasim_sa.core.indicators as indicators
 
+    # Derive both copies from the installed source so the test holds whatever
+    # line endings the checkout has (Git for Windows defaults to CRLF).
     original = Path(inspect.getsourcefile(indicators.TotalVariationIndicator))
-    crlf_copy = tmp_path / original.name
-    crlf_copy.write_bytes(_crlf(original.read_bytes()))
-    lf_definition = indicators.analysis_identity(_builtin_indicator())
+    lf = lf_bytes(original.read_bytes())
+    lf_copy = tmp_path / "lf" / original.name
+    crlf_copy = tmp_path / "crlf" / original.name
+    lf_copy.parent.mkdir()
+    crlf_copy.parent.mkdir()
+    lf_copy.write_bytes(lf)
+    crlf_copy.write_bytes(_crlf(lf))
 
-    monkeypatch.setattr(
-        indicators.inspect, "getsourcefile", lambda value: str(crlf_copy)
-    )
-    crlf_definition = indicators.analysis_identity(_builtin_indicator())
+    def definition(source: Path) -> dict:
+        with monkeypatch.context() as patch:
+            patch.setattr(indicators.inspect, "getsourcefile", lambda value: str(source))
+            return indicators.analysis_identity(_builtin_indicator())
 
-    assert crlf_copy.read_bytes() != original.read_bytes()
+    lf_definition = definition(lf_copy)
+    crlf_definition = definition(crlf_copy)
+
+    assert crlf_copy.read_bytes() != lf_copy.read_bytes()
     # Equal definitions hash identically under INDICATOR_DEFINITION_DOMAIN.
     assert crlf_definition == lf_definition
-    assert json.dumps(lf_definition).count(
-        hashlib.sha256(lf_bytes(original.read_bytes())).hexdigest()
-    ) == 1
+    assert indicators.analysis_identity(_builtin_indicator()) == lf_definition
+    assert json.dumps(lf_definition).count(hashlib.sha256(lf).hexdigest()) == 1
     assert indicators.INDICATOR_DEFINITION_DOMAIN == (
         b"eqasim-sa:indicator-definition:v4\0"
     )
@@ -216,3 +224,13 @@ def test_builtin_indicator_definition_ignores_crlf(
 def test_manifest_hash_rejects_deeply_nested_json() -> None:
     with pytest.raises(ValueError, match="cannot be canonicalized"):
         canonical_json_sha256(b"[" * 100_000 + b"]" * 100_000)
+
+
+def test_manifest_hash_depth_limit_does_not_depend_on_the_python_version() -> None:
+    from eqasim_sa.utils.text_identity import MAX_JSON_DEPTH
+
+    nested = b"[" * MAX_JSON_DEPTH + b"]" * MAX_JSON_DEPTH
+    assert len(canonical_json_sha256(nested)) == 64
+    deeper = b'{"a":' * (MAX_JSON_DEPTH + 1) + b"1" + b"}" * (MAX_JSON_DEPTH + 1)
+    with pytest.raises(ValueError, match="cannot be canonicalized"):
+        canonical_json_sha256(deeper)

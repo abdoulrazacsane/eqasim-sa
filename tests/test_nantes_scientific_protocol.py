@@ -2,6 +2,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -257,7 +258,7 @@ def _render_command(
     campaign_root: Path,
 ) -> list[str]:
     command = [
-        "python3",
+        sys.executable,
         str(RENDERER),
         str(PROTOCOL / template),
         str(destination),

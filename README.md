@@ -10,10 +10,13 @@ files you declare, indicators computed from those files or from your own
 analysis scripts (`tv_distance`, `share`, `value`), and local and SLURM
 backends.
 
-It works with the official, unmodified eqasim: point it at an eqasim folder
-(a clone, a copy, or an archive) and the configuration file of your study.
-Git is not required; the eqasim code is identified by a fingerprint of its
-content, and synpp runs the `run:` list of your eqasim configuration as it is.
+It works with the official, unmodified eqasim, and is used like synpp: it is
+installed in the environment of your eqasim folder (a clone, a copy, or an
+archive) and run from that folder, where a short project file `eqasim-sa.yml`
+names the study folder, the data, and the eqasim configuration of your study.
+Git is not required by eqasim-sa; the eqasim code is identified by a fingerprint
+of its content, and synpp runs the `run:` list of your eqasim configuration as
+it is.
 
 All generated starters, including calibration, Grid, discrete OAT, and Sobol,
 are demonstrations: they
@@ -45,11 +48,11 @@ ranks and tolerance classification. Convergence tables report
 evidence at declared sample sizes; they do not automatically declare stopping
 criteria satisfied.
 
-The package targets exactly Python 3.13 (`>=3.13,<3.14`), installed with `uv`
+The package requires Python 3.13 or later (`>=3.13`), installed with `uv`
 without administrator rights. It is written for Windows 10+, macOS 13+, and
-Linux: the suite is tested on Linux (Python 3.13: 1599 passed, 4 skipped), and the
-GitHub Actions CI workflow `.github/workflows/tests.yml` runs it on Ubuntu,
-macOS, and Windows; no Windows or macOS result is claimed until CI has run. On Windows, uv installs
+Linux: the GitHub Actions CI workflow `.github/workflows/tests.yml` runs the
+test suite on Ubuntu, macOS, and Windows with Python 3.13 and 3.14; no Windows or macOS result is
+claimed until CI has run. On Windows, uv installs
 with `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`;
 without long paths, a real eqasim run needs an administrator to enable them once
 (eqasim's own cache exceeds 260 characters). The `local` backend is meant for all
@@ -57,38 +60,69 @@ three systems; the `slurm` backend requires Linux. A campaign runs entirely on
 one machine; analysis can be done on another one. See
 [Getting started](docs/getting-started.md) and
 [Troubleshooting](docs/troubleshooting.md) (Windows path length, line endings).
-The shell examples below are Bash; on Windows, run them from Git Bash.
+The command examples below are the same in PowerShell, cmd, Bash, and zsh.
 
-Install eqasim-sa from a clone of its repository: uv creates its environment
-with exactly the versions recorded in `uv.lock`.
+## Install
 
-```bash
-git clone --branch v0.4.4 https://github.com/abdoulrazac/eqasim-sa.git
-cd eqasim-sa
-uv sync --locked
-uv run --locked eqasim-sa --version
-uv run --locked eqasim-sa --help
+eqasim-sa is installed like synpp: as a dependency of your eqasim folder, in
+the eqasim environment. In the eqasim folder (for example `eqasim-france/`):
+
+```
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+uv run eqasim-sa --version
+uv run eqasim-sa --help
 ```
 
-Without Git, download the "Source code" archive of a release from the
-[GitHub release page](https://github.com/abdoulrazac/eqasim-sa/releases),
-unpack it, and run `uv sync --locked` in the unpacked folder. The examples
-below run eqasim-sa with `uv run --project <eqasim-sa folder> --locked
-eqasim-sa`, stored in `SA`.
+The `uv.lock` of the eqasim folder then records the exact eqasim-sa version,
+next to eqasim's own dependencies. The `git+https` form needs Git; without
+Git, add the wheel attached to the release on the
+[GitHub release page](https://github.com/abdoulrazacsane/eqasim-sa/releases) by
+its URL (the same on every machine):
+`uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.0/eqasim_sa-0.5.0-py3-none-any.whl"`.
+
+Adding or updating eqasim-sa changes the `pyproject.toml` and `uv.lock` of the
+eqasim folder. Both are part of the eqasim code fingerprint sealed in every
+plan (and the eqasim-sa version is part of the sealed context), so install
+eqasim-sa before planning, and plan again (under a new campaign) after an
+eqasim-sa update: a plan sealed before the update refuses to resume. This is
+intended.
+
+## The project file `eqasim-sa.yml`
+
+eqasim-sa reads a project file `eqasim-sa.yml` in the eqasim folder, as synpp
+reads `config.yml`. The folder that contains it is the model root. A minimal
+file:
+
+```yaml
+study: ../mon-etude
+data_path: ../eqasim-data
+```
+
+| Key | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `study` | yes | none | study folder created by `init` (`configs/`, `campaigns/`, `manifest.json`, README); its name, here `mon-etude`, is the project name that prefixes the campaign names (1 to 64 letters, digits, `.`, `_`, `-`) |
+| `data_path` | yes | none | eqasim input data, hashed into `manifest.json` |
+| `model_config` | no | `config.yml` | eqasim configuration of your study, relative to the eqasim folder or absolute |
+| `scratch` | no | `<study>/scratch` | local scratch space, created when absent |
+| `invocation` | no | `[uv, run, --locked, python, -m, synpp]` | the synpp command, one list item per argument |
+
+Relative paths are read from the folder of the file (`/` and `\` both work on
+Windows). The study and the scratch must lie outside the eqasim folder. An
+unknown key, a missing required key, or a value of the wrong type is refused
+with a message naming the key and the file. Every command reads
+`./eqasim-sa.yml` in the current directory; another file is given with
+`--config FILE` before the command (`uv run eqasim-sa --config FILE plan
+01-grid`). There is no search in parent folders. `--version` and `--help` need
+no project file.
 
 ## Initialize a study
 
-From the root containing `eqasim-sa/`, `eqasim-france/`, and `eqasim-data/`:
+With the folders `eqasim-france/`, `eqasim-data/`, and the future
+`mon-etude/` side by side, and the file above in `eqasim-france/`, run from
+`eqasim-france/`:
 
-```bash
-ROOT="$(pwd -P)"
-SA=(uv run --project "$ROOT/eqasim-sa" --locked eqasim-sa)
-
-"${SA[@]}" init \
-  --project-name mon-etude \
-  --model-root "$ROOT/eqasim-france" \
-  --data-path "$ROOT/eqasim-data"
-cd "$ROOT/mon-etude"
+```
+uv run eqasim-sa init
 ```
 
 `init` generates only a template project and `manifest.json`, which hashes the
@@ -96,18 +130,23 @@ data tree. It does not create a plan and does not run synpp, a campaign, or an
 analysis. The starters use the official `config.yml` of the eqasim folder; to
 use a copy of your own, make it in the eqasim folder
 (`cp config.yml my_config.yml`, or `cp config_nantes.yml config_nantes_sa.yml`
-for Nantes: eqasim ships `config_nantes.yml` itself) and add
-`--model-config my_config.yml`.
+for Nantes: eqasim ships `config_nantes.yml` itself; in cmd, `copy` instead of
+`cp`) and add `model_config: my_config.yml` to `eqasim-sa.yml`.
 
-Rerunning the same `init` later returns `unchanged`, even after plans, runs,
+Rerunning `init` later returns `unchanged`, even after plans, runs,
 and analyses: it recreates missing generated files (listed in `restored`) and
-keeps edited starters and README as they are (listed in `kept`). It refuses,
-naming it, a change of a value that `init` fills in a starter (`init inputs
-changed: <key> in configs/<file>`), another file in `configs/` besides
-`configs/analyses/`, or a campaign folder of your own (see
+keeps edited starters and README as they are (listed in `kept`). Your own
+configurations in `configs/` (`.yml` files, such as a copy of `01-grid.yml`)
+and their campaign folders under `campaigns/` are accepted and left untouched.
+It refuses, naming it, a change of a value that `init` fills in a starter
+(`init inputs changed: <key> in configs/<file>`, for example after a change of
+`eqasim-sa.yml`), a symbolic link, a file of your own inside a starter's
+campaign folder, or an entry of `configs/` that no `NAME` designates (a
+`.yaml` file, `notes.txt`, ...) besides `configs/analyses/` (see
 [Rerunning `init`](docs/cli-reference.md#rerunning-init-on-an-existing-project)).
-A rerun does not hash the data again: after a change of the data tree, add
-`--regenerate-data-manifest`, which replaces only `manifest.json`.
+A rerun does not hash the data again: after a change of the data tree, run
+`uv run eqasim-sa init --regenerate-data-manifest`, which replaces only
+`manifest.json`.
 
 Before planning, add `analysis.synthesis.population` to the `run:` list of that
 eqasim configuration: the `age`, `distance`, and `nbr_vehicle` outputs compared
@@ -169,26 +208,32 @@ pipeline step, add a small export stage of your own: see
 [Archiving the output of another pipeline step](docs/archiving-pipeline-steps.md).
 To see the complete configuration, defaults included:
 
-```bash
-"${SA[@]}" show-config configs/01-grid.yml
+```
+uv run eqasim-sa show-config 01-grid
 ```
 
 See the [YAML reference](docs/yaml-reference.md) for every key.
 
 ## Standard workflow
 
-```bash
-# First produce the resource calibration observations.
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+Every command runs from the eqasim folder and names a configuration of
+`<study>/configs/`, with or without `.yml` (`01-grid` or `01-grid.yml`).
+First produce the resource calibration observations:
 
-# Then prepare, check, estimate, run, and analyze a target.
-"${SA[@]}" plan --meta-config configs/01-grid.yml
-"${SA[@]}" check --meta-config configs/01-grid.yml
-"${SA[@]}" estimate --meta-config configs/01-grid.yml
-"${SA[@]}" run --meta-config configs/01-grid.yml
-"${SA[@]}" analyze --meta-config configs/01-grid.yml
-"${SA[@]}" plot --meta-config configs/01-grid.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
+```
+
+Then prepare, check, estimate, run, and analyze a target:
+
+```
+uv run eqasim-sa plan 01-grid
+uv run eqasim-sa check 01-grid
+uv run eqasim-sa estimate 01-grid
+uv run eqasim-sa run 01-grid
+uv run eqasim-sa analyze 01-grid
+uv run eqasim-sa plot 01-grid
 ```
 
 Calibration covers runtime, durable storage, and worker cache. It does not

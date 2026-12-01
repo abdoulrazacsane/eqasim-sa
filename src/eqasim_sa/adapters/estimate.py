@@ -30,6 +30,7 @@ def _estimate_state(
     target=None,
     deadline: float | None = None,
     snapshot: list | None = None,
+    captured: list | None = None,
 ):  # type: ignore[no-untyped-def]
     target = target or (
         load_meta_config(path, deadline=deadline)
@@ -89,6 +90,8 @@ def _estimate_state(
             )
         if snapshot is not None:
             snapshot.extend(campaign_snapshot.tracked_states)
+        if captured is not None:
+            captured.append(campaign_snapshot)
         observations.extend(campaign_snapshot.measurements)
         if root == target_root:
             target_durable += campaign_snapshot.durable_bytes

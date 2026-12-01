@@ -11,12 +11,27 @@ publique générale GNU version 2.0 uniquement](LICENSE) du projet.
 
 ## Environnement de développement
 
-Le projet cible Python 3.13. Installez l'environnement verrouillé depuis la
-racine du dépôt :
+Le projet exige Python 3.13 ou plus récent et est testé avec 3.13 et 3.14.
+Clonez le dépôt et installez l'environnement de développement verrouillé depuis
+sa racine, puis lancez les tests :
 
-```bash
-uv sync --extra test --locked
 ```
+git clone https://github.com/abdoulrazacsane/eqasim-sa.git
+cd eqasim-sa
+uv sync --locked --extra test
+uv run --locked --extra test pytest
+```
+
+Cet environnement de développement est distinct d'une installation
+utilisateur, où eqasim-sa est une dépendance du dossier eqasim
+(`uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"`,
+voir le [README](README-fr.md#installer)).
+
+Pour essayer votre copie de travail sur un vrai modèle, ajoutez-la comme
+dépendance de développement modifiable du dossier eqasim, depuis ce dossier :
+`uv add --dev --editable <chemin vers eqasim-sa>`, puis
+`uv run eqasim-sa --version`. Cela modifie le `pyproject.toml` et le `uv.lock`
+du dossier eqasim, comme toute installation d'eqasim-sa.
 
 N'ajoutez pas aux commits les fichiers générés, environnements virtuels,
 identifiants, jeux de données locaux ou résultats de campagne. N'ajoutez aucune
@@ -45,27 +60,25 @@ projet.
 
 Exécutez les contrôles adaptés à votre modification : au moins les tests et le
 contrôle statique ci-dessous (imports et variables inutilisés, redéfinitions).
-La suite de tests dure quelques minutes. Elle est testée sous Linux
-(Python 3.13 : 1599 réussis, 4 ignorés) ; le flux d'intégration continue
+La suite de tests dure quelques minutes. Le flux d'intégration continue
 GitHub Actions `.github/workflows/tests.yml` l'exécute sous Ubuntu, macOS et
-Windows, et aucun résultat Windows ou macOS n'est revendiqué tant que
-l'intégration continue n'a pas tourné.
+Windows avec Python 3.13 et 3.14, et aucun résultat Windows ou macOS n'est
+revendiqué tant que l'intégration continue n'a pas tourné.
 
-```bash
+```
 uv run --locked --extra test pytest
 uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
 ```
 
 Avant de proposer une version, exécutez au minimum la validation complète :
 
-```bash
+```
 uv lock --check
 uv run --locked --extra test pytest
 uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
 git diff --check
 uv build
-uv run --locked python .github/scripts/verify_release_wheel.py \
-  dist/eqasim_sa-0.4.4-py3-none-any.whl
+uv run --locked python .github/scripts/verify_release_wheel.py dist/eqasim_sa-0.5.0-py3-none-any.whl
 ```
 
 Inspectez les archives nouvellement construites. Les fichiers préexistants dans

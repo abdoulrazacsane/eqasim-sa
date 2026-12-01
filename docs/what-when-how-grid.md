@@ -49,28 +49,31 @@ analysis.
 
 ### 2. Generate the starter project
 
-First follow the [installation instructions](getting-started.md#install-with-uv),
-then run the following commands from the `openmole-eqasim` root:
+First follow the [installation instructions](getting-started.md#install-in-the-eqasim-folder)
+and [write the project file](getting-started.md#write-the-project-file)
+`eqasim-sa.yml` in the eqasim folder, with `study: ../mon-analyse-sa`. Every
+command of this guide then runs from the eqasim folder, the same in
+PowerShell, cmd, Bash, and zsh:
 
-```bash
-"${SA[@]}" init \
-  --project-name mon-analyse-sa \
-  --model-root "$ROOT/eqasim-france" \
-  --data-path "$ROOT/eqasim-data"
-cd mon-analyse-sa
+```
+uv run eqasim-sa init
 ```
 
-`init` creates a **rendered, ready-to-use** file at `configs/01-grid.yml`. The
+`init` creates a **rendered, ready-to-use** file at `configs/01-grid.yml` of
+the study folder `mon-analyse-sa/`. The
 source file `src/eqasim_sa/templates/01-grid.yml` is only a template containing
 placeholders; do not run it directly.
 
 ### 3. Declare the parameter and replications
 
 To isolate the effect of `sampling_rate`, derive a new campaign from the
-generated file and give it a new name:
+generated file and give it a new name. Copy `configs/01-grid.yml` of the study
+to `configs/01-grid-sampling-rate.yml`, with your file manager or, from the
+eqasim folder, in Bash, zsh, or PowerShell (in cmd, `copy` with `\` instead of
+`/`):
 
-```bash
-cp configs/01-grid.yml configs/01-grid-sampling-rate.yml
+```
+cp ../mon-analyse-sa/configs/01-grid.yml ../mon-analyse-sa/configs/01-grid-sampling-rate.yml
 ```
 
 In `configs/01-grid-sampling-rate.yml`, replace the corresponding blocks with:
@@ -89,7 +92,7 @@ Leave the rest of the generated file unchanged, including `outputs`, `calibratio
 and `execution`. The new `campaign` name also gives the campaign its own folder,
 `campaigns/mon-analyse-sa-grid-sampling-rate/`. To check the complete
 configuration, defaults included, run
-`"${SA[@]}" show-config configs/01-grid-sampling-rate.yml`.
+`uv run eqasim-sa show-config 01-grid-sampling-rate`.
 
 Your eqasim configuration must contain `config.sampling_rate` (the official
 `config.yml` does) and list `analysis.synthesis.population` in `run:` (see
@@ -164,16 +167,15 @@ mean.
 Here, calibration measures the required runtime and disk space. It does not
 calibrate the model's scientific parameters.
 
-```bash
-"${SA[@]}" plan --meta-config configs/00-calibration.yml
-"${SA[@]}" run --meta-config configs/00-calibration.yml
+```
+uv run eqasim-sa plan 00-calibration
+uv run eqasim-sa run 00-calibration
 
-TARGET=configs/01-grid-sampling-rate.yml
-"${SA[@]}" plan --meta-config "$TARGET"
-"${SA[@]}" check --meta-config "$TARGET"
-"${SA[@]}" estimate --meta-config "$TARGET"
-"${SA[@]}" run --meta-config "$TARGET"
-"${SA[@]}" analyze --meta-config "$TARGET"
+uv run eqasim-sa plan 01-grid-sampling-rate
+uv run eqasim-sa check 01-grid-sampling-rate
+uv run eqasim-sa estimate 01-grid-sampling-rate
+uv run eqasim-sa run 01-grid-sampling-rate
+uv run eqasim-sa analyze 01-grid-sampling-rate
 ```
 
 The commands have different roles:
@@ -192,7 +194,8 @@ runs.
 
 ### 6. Read the results
 
-The campaign state is stored under `campaigns/mon-analyse-sa-grid-sampling-rate/`:
+The campaign state is stored under `campaigns/mon-analyse-sa-grid-sampling-rate/`
+of the study:
 
 - `plan.parquet` links each `runId` to its rate and seed;
 - `analysis-generation.json` points to the current immutable generation under
@@ -203,10 +206,12 @@ The campaign state is stored under `campaigns/mon-analyse-sa-grid-sampling-rate/
 - its `governed-report.json` confirms `demonstration_noninferential` and
   `claimAuthorized: false`.
 
-The following script prints the observed mean for each rate and indicator:
+The following script prints the observed mean for each rate and indicator. Save
+it as `grid_means.py` next to the study and the eqasim folder (not inside the
+eqasim folder, whose `*.py` files are part of the eqasim code fingerprint),
+then run it from the eqasim folder with `uv run python ../grid_means.py`:
 
-```bash
-uv run --project "$ROOT/eqasim-sa" --locked python - <<'PY'
+```python
 from collections import defaultdict
 import json
 from pathlib import Path
@@ -214,7 +219,7 @@ from statistics import fmean
 
 import pyarrow.parquet as pq
 
-root = Path("campaigns/mon-analyse-sa-grid-sampling-rate")
+root = Path("../mon-analyse-sa/campaigns/mon-analyse-sa-grid-sampling-rate")
 manifest = json.loads((root / "analysis-generation.json").read_text())
 plan = {row["runId"]: row for row in pq.read_table(root / "plan.parquet").to_pylist()}
 groups = defaultdict(list)
@@ -226,7 +231,6 @@ for row in pq.read_table(indicators).to_pylist():
 
 for (rate, indicator), values in sorted(groups.items()):
     print(rate, indicator, f"mean={fmean(values):.4f}", f"min={min(values):.4f}", f"max={max(values):.4f}")
-PY
 ```
 
 Here is a **fictional illustration**, included only to show how to read the
@@ -246,8 +250,8 @@ to go beyond this observation.
 
 Optionally, draw the figures of the published analysis:
 
-```bash
-"${SA[@]}" plot --meta-config "$TARGET"
+```
+uv run eqasim-sa plot 01-grid-sampling-rate
 ```
 
 Valid for `grid`: `output-summary` (one row per indicator: median, q05 to q95 and min to max across the plan positions, never model uncertainty), and `grid-response` (the published mean per value of each numeric parameter, one line per combination of the other parameters, with the 95% CI between replications when both bounds exist; skipped if no parameter is numeric). Both describe the observed values and seeds only. See [Figures](workflow-and-results.md#figures).

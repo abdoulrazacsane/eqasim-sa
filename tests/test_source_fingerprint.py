@@ -49,6 +49,19 @@ def test_code_edit_changes_digest(tmp_path):
     assert model_source_sha256(tmp_path) != before
 
 
+@pytest.mark.parametrize(
+    "relative", ["a/._main.py", "b/._Foo.java", "._pyproject.toml", "a/.DS_Store"]
+)
+def test_os_metadata_files_are_ignored(tmp_path, relative):
+    """macOS writes an AppleDouble ._<name> next to a source file on exFAT,
+    FAT and some SMB volumes when Finder opens or tags it."""
+
+    base_tree(tmp_path)
+    before = model_source_sha256(tmp_path)
+    write(tmp_path, relative, b"\0\x05\x16\x07\0\x02\0\0Mac OS X")
+    assert model_source_sha256(tmp_path) == before
+
+
 def test_non_code_files_are_ignored(tmp_path):
     base_tree(tmp_path)
     before = model_source_sha256(tmp_path)
