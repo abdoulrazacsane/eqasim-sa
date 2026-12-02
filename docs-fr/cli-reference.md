@@ -65,9 +65,12 @@ which does not exist` (`is a symlink (name the file itself)` pour un lien
 symbolique, `is not a regular file` pour un dossier) : la valeur telle
 qu'écrite, puis le fichier lu, résolu depuis le dossier eqasim (affiché
 `<path>` sous Linux et macOS, car `init` masque les chemins absolus). Un
-fichier absent donne `project file not found: eqasim-sa.yml in the current
-directory. Run eqasim-sa from your eqasim folder,
-...`, suivi du fichier minimal.
+fichier absent, `init` le crée à partir d'un modèle commenté (voir
+[`init`](#init)) ; toute autre commande échoue avec `project file not found:
+eqasim-sa.yml in the current directory. Run eqasim-sa from your eqasim folder,
+... uv run eqasim-sa init creates it from a commented template.`, suivi du
+fichier minimal. Avec `--config FILE`, le message indique `at the path given
+with --config` et nomme `uv run eqasim-sa --config FILE init`.
 
 ### Nom d'une configuration
 
@@ -99,10 +102,12 @@ ce fichier (voir [Options globales et fichier de projet](#options-globales-et-fi
 | --- | --- | --- | --- |
 | `--regenerate-data-manifest` | non | faux | rehache et remplace uniquement `manifest.json` |
 
-Statuts JSON : `initialized`, `unchanged` ou `failed`. Champs : `initVersion`,
-`projectName`, `manifest`, `readme`, `metaConfigs`, `restored`, `kept`,
-`elapsedSeconds`, `error`. `elapsedSeconds` est la durée de la commande, aussi
-dans un résultat `failed`. Lors d'une relance, `restored` liste les fichiers
+Statuts JSON : `projectFileCreated`, `initialized`, `unchanged` ou `failed`.
+Champs : `initVersion` (4), `projectName`, `projectFile`, `manifest`,
+`readme`, `metaConfigs`, `restored`, `kept`, `next`, `elapsedSeconds`,
+`error`. `projectFile` est le fichier de projet tel que donné
+(`eqasim-sa.yml`, ou le `FILE` de `--config`). `elapsedSeconds` est la durée
+de la commande, aussi dans un résultat `failed`. Lors d'une relance, `restored` liste les fichiers
 générés qui manquaient et ont été recréés (`.gitattributes`, `README.md`, un
 fichier de départ), et `kept` liste les fichiers de départ et le README modifiés, conservés tels
 quels (chemins relatifs au projet ; les deux sont vides pour un nouveau
@@ -110,6 +115,32 @@ projet). Aucun fichier de départ, README ou `.gitattributes` n'est jamais
 écrasé.
 La commande ne fait qu'écrire le projet : le hachage des données n'est pas une
 exécution du pipeline.
+
+### Créer le fichier de projet
+
+Quand le fichier de projet n'existe pas, `init` le crée à partir d'un modèle
+commenté et s'arrête : il ne crée aucune étude et ne hache aucune donnée. Le
+résultat a le statut `projectFileCreated`, renvoie 0, et `next` dit quoi faire :
+
+```json
+{"elapsedSeconds": 0.002, "error": null, "initVersion": 4, "kept": [], "manifest": null, "metaConfigs": {"calibration": null, "discrete_oat": null, "grid": null, "sobol": null}, "next": "check the paths in eqasim-sa.yml, then run again: uv run eqasim-sa init", "projectFile": "eqasim-sa.yml", "projectName": null, "readme": null, "restored": [], "status": "projectFileCreated"}
+```
+
+Le modèle, en UTF-8 avec des fins de ligne LF, fixe `study: ../my-study`,
+`data_path: ../eqasim-data` et `model_config: config.yml`, et montre
+`scratch` et `invocation` en commentaire ; chaque clé a un commentaire qui
+l'explique. Modifiez les valeurs, puis relancez `init` : il lit alors le
+fichier et se comporte comme décrit ci-dessous (`next` vaut `null` dans tout
+autre résultat). La création ne remplace jamais rien : une entrée qui existe à
+ce chemin (un fichier, un dossier, un lien symbolique, même dont la cible
+n'existe pas), ou qui apparaît pendant l'écriture du fichier, est refusée et
+laissée telle quelle. Un dossier absent est refusé aussi (`cannot create
+project file FILE: its folder FOLDER does not exist; ...`) : `init` ne crée
+aucun dossier pour le fichier de projet. Une écriture que le système refuse
+(un dossier où vous ne pouvez pas écrire, un volume en lecture seule, un
+système de fichiers sans liens physiques) donne `cannot create project file
+FILE: REASON`. `init --regenerate-data-manifest` sans fichier de projet
+échoue et demande de lancer d'abord `init` sans cette option.
 
 ### Relancer `init` sur un projet existant
 
@@ -451,8 +482,8 @@ rien n'est écrit sur stdout et le code de sortie est 1.
 
 | Code | Sens |
 | ---: | --- |
-| 0 | succès, aide sans commande, configuration affichée, plan inchangé ou run déjà complet |
-| 1 | validation invalide (y compris un fichier invalide pour `show-config`), échec métier, au moins un run échoué, fichier de projet absent ou invalide, ou un Python antérieur à 3.13 |
+| 0 | succès, aide sans commande, fichier de projet créé par `init`, configuration affichée, plan inchangé ou run déjà complet |
+| 1 | validation invalide (y compris un fichier invalide pour `show-config`), échec métier, au moins un run échoué, fichier de projet absent (sauf pour `init`) ou invalide, ou un Python antérieur à 3.13 |
 | 2 | arguments CLI invalides produits par `argparse` (y compris les options supprimées en 0.5.0, comme `--meta-config`) |
 | 130 | interruption clavier gérée au niveau de l'application |
 

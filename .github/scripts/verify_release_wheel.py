@@ -11,6 +11,7 @@ REQUIRED_TEMPLATES = {
     "eqasim_sa/templates/03-sobol.yml",
     "eqasim_sa/templates/README.md",
     "eqasim_sa/templates/__init__.py",
+    "eqasim_sa/templates/project-file/eqasim-sa.yml",
 }
 FORBIDDEN_PARTS = {"docs", "docs-fr", "protocols"}
 

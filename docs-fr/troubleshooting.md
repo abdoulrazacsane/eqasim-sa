@@ -22,9 +22,15 @@ uv sync --locked --python 3.13
 Cause : la commande n'a pas été lancée depuis le dossier eqasim, ou ce dossier
 n'a pas encore de fichier de projet `eqasim-sa.yml`. eqasim-sa ne le cherche
 pas dans les dossiers parents. Remède : lancer la commande depuis le dossier
-eqasim, y créer `eqasim-sa.yml` (au minimum `study` et `data_path`, voir le
-[démarrage](getting-started.md#le-fichier-de-projet-eqasim-sayml)), ou passer
-`--config FICHIER` avant la commande.
+eqasim, ou passer `--config FICHIER` avant la commande. Si le fichier n'existe
+pas encore, lancez `uv run eqasim-sa init` depuis le dossier eqasim (ou
+`uv run eqasim-sa --config FICHIER init`) : il crée le fichier à partir d'un
+modèle commenté et s'arrête avec le statut `projectFileCreated` ; vérifiez-en
+les chemins, puis relancez `init`. Vous pouvez aussi l'écrire vous-même (au
+minimum `study` et `data_path`, voir le
+[démarrage](getting-started.md#le-fichier-de-projet-eqasim-sayml)).
+`init --regenerate-data-manifest` ne crée jamais le fichier : sans lui, il
+échoue et demande de lancer d'abord `init` sans cette option.
 
 Les autres erreurs nomment la clé et le fichier : `unknown key '...' in project
 file ...; allowed keys: study, data_path, model_config, scratch, invocation`
@@ -36,6 +42,35 @@ file ...: project name '...' (the name of the study folder) must be one safe
 path segment ...` quand le nom du dossier de l'étude ne peut pas préfixer les
 noms de campagne. Remède : corriger la clé nommée ; renommer au besoin le
 dossier de l'étude avant `init`.
+
+## `cannot create project file ...` et `project file ... is a symbolic link`
+
+Cause : `init` n'a trouvé aucun fichier de projet à lire et n'a pas pu le créer
+à partir du modèle, parce que :
+
+- le dossier du fichier n'existe pas (`cannot create project file FILE: its
+  folder FOLDER does not exist; ...`) ou n'est pas un dossier (`... is not a
+  folder`) : `init` ne crée aucun dossier pour le fichier de projet ;
+- le chemin est un lien symbolique dont la cible n'existe pas (`project file
+  FILE is a symbolic link whose target does not exist; init never replaces
+  it`) ;
+- un fichier est apparu à ce chemin pendant que `init` l'écrivait (`project
+  file FILE appeared while init was creating it; init never replaces it`) ;
+- le système a refusé l'écriture (`cannot create project file FILE:
+  Permission denied`, `Read-only file system`, `Operation not supported`,
+  ...) : un dossier où vous ne pouvez pas écrire, un volume en lecture seule,
+  ou un système de fichiers sans liens physiques (exFAT, certains partages
+  réseau), dont la création exclusive a besoin.
+
+Rien n'est remplacé ni supprimé. Remède : créer le dossier, supprimer le lien
+(ou le faire pointer vers un fichier existant), ou donner un autre fichier
+avec `--config FICHIER` ; après l'apparition d'un fichier, relancer `init`
+pour l'utiliser ; après une écriture refusée, écrire le fichier vous-même (au
+minimum `study` et `data_path`) ou donner un fichier sur un autre volume avec
+`--config FICHIER`. Toutes les autres commandes, et
+`init --regenerate-data-manifest`, donnent le même message pour un lien dont
+la cible n'existe pas, et non `project file not found`. Un dossier au chemin du fichier de projet donne `project file
+FILE must be a regular file` : renommez ou supprimez ce dossier.
 
 ## `model.config not found: ... (a relative path is read from model.root)`
 

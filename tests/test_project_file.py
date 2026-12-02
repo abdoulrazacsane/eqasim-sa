@@ -551,18 +551,18 @@ def test_every_command_reports_a_missing_project_file(
     assert "project file not found: eqasim-sa.yml in the current directory" in output
 
 
-def test_init_reports_a_missing_project_file(
+def test_init_creates_a_missing_project_file_instead_of_failing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
+    # The template itself: tests/test_project_file_template.py.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["eqasim-sa", "init"])
 
-    assert main() == 1
+    assert main() == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["status"] == "failed"
-    assert payload["projectName"] is None
-    assert payload["error"].startswith("project file not found: eqasim-sa.yml")
-    assert "study: ../my-study" in payload["error"]
+    assert payload["status"] == "projectFileCreated"
+    assert payload["projectName"] is None and payload["error"] is None
+    assert load_project_file().name == "my-study"
 
 
 def test_a_windows_editor_file_with_bom_and_crlf_is_read(tmp_path: Path) -> None:

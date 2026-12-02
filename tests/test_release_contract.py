@@ -57,7 +57,11 @@ def test_release_version_and_plan_schema_matrix(tmp_path: Path) -> None:
     )
     assert locked_package["version"] == "0.5.0"
     assert pyproject["tool"]["setuptools"]["package-data"] == {
-        "eqasim_sa": ["templates/*.yml", "templates/*.md"]
+        "eqasim_sa": [
+            "templates/*.yml",
+            "templates/*.md",
+            "templates/project-file/*.yml",
+        ]
     }
     assert pyproject["project"]["requires-python"] == ">=3.13"
     dependencies = set(pyproject["project"]["dependencies"])
@@ -147,6 +151,7 @@ def test_release_wheel_verifier_without_prebuilt_distribution(tmp_path: Path) ->
         "03-sobol.yml",
         "README.md",
         "__init__.py",
+        "project-file/eqasim-sa.yml",
     )
     with zipfile.ZipFile(wheel, "w") as archive:
         for name in required:

@@ -66,7 +66,19 @@ contexte d'une campagne.
 
 Comme synpp lit `config.yml`, eqasim-sa lit le fichier de projet
 `eqasim-sa.yml`, placé dans le dossier eqasim (la racine du modèle). Il relie
-ce dossier à une étude. Un fichier minimal :
+ce dossier à une étude. Laissez `init` le créer : depuis le dossier eqasim,
+sans fichier de projet,
+
+```
+uv run eqasim-sa init
+```
+
+écrit `eqasim-sa.yml` à partir d'un modèle commenté, affiche le statut
+`projectFileCreated` et s'arrête : aucune étude n'est créée et aucune donnée
+n'est hachée. Chaque clé du fichier est expliquée par un commentaire. Vérifiez
+les chemins (le modèle utilise `../my-study` et `../eqasim-data`), puis
+relancez `uv run eqasim-sa init`, comme dans la section suivante. Vous pouvez
+aussi écrire le fichier vous-même ; un fichier minimal :
 
 ```yaml
 study: ../mon-analyse-sa
@@ -89,10 +101,12 @@ ou un nom d'étude invalide est refusé avec un message qui nomme la clé et le
 fichier. Chaque commande lit `eqasim-sa.yml` dans le dossier courant, sans le
 chercher dans les dossiers parents ; l'option globale `--config FICHIER`,
 placée avant la commande, désigne un autre fichier
-(`uv run eqasim-sa --config autre.yml init`). Sans fichier de projet, la
-commande explique qu'il faut la lancer depuis le dossier eqasim ou passer
-`--config`, et affiche le fichier minimal ci-dessus. `--version` et `--help`
-n'ont pas besoin de fichier de projet.
+(`uv run eqasim-sa --config autre.yml init`). Sans fichier de projet, `init`
+le crée comme ci-dessus ; les autres commandes expliquent qu'il faut les
+lancer depuis le dossier eqasim ou passer `--config`, que
+`uv run eqasim-sa init` crée le fichier à partir du modèle commenté, et
+affichent le fichier minimal ci-dessus. `--version` et `--help` n'ont pas
+besoin de fichier de projet.
 
 Les dossiers `eqasim-france/`, `eqasim-data/` et `mon-analyse-sa/` côte à côte
 sous une même racine ne sont qu'un exemple. Chacun peut se trouver n'importe où,

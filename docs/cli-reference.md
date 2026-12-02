@@ -32,10 +32,13 @@ directory, which must be the eqasim folder (the model root), as synpp reads
 names another project file (`uv run eqasim-sa --config FILE plan 01-grid`).
 There is no search in parent folders. `--version`, `--help`, the `--help` of a
 command, and `eqasim-sa` without a command need no project file. Without one,
-a command fails with `project file not found: eqasim-sa.yml in the current
+`init` creates it from a commented template (see [`init`](#init)); every other
+command fails with `project file not found: eqasim-sa.yml in the current
 directory. Run eqasim-sa from your eqasim folder, the folder that contains
-eqasim-sa.yml, or pass --config FILE before the command`, followed by a
-minimal file.
+eqasim-sa.yml, or pass --config FILE before the command. uv run eqasim-sa init
+creates it from a commented template.`, followed by a minimal file. With
+`--config FILE`, the message says `at the path given with --config` and names
+`uv run eqasim-sa --config FILE init`.
 
 ```yaml
 study: ../my-study          # required
@@ -107,15 +110,43 @@ uv run eqasim-sa init
 | --- | --- | --- | --- |
 | `--regenerate-data-manifest` | no | false | rehashes and replaces only `manifest.json` |
 
-JSON statuses: `initialized`, `unchanged`, or `failed`. Fields: `initVersion`,
-`projectName`, `manifest`, `readme`, `metaConfigs`, `restored`, `kept`,
-`elapsedSeconds`, `error`. `elapsedSeconds` is the duration of the command,
-also in a `failed` result. On a rerun, `restored` lists the generated files
+JSON statuses: `projectFileCreated`, `initialized`, `unchanged`, or `failed`.
+Fields: `initVersion` (4), `projectName`, `projectFile`, `manifest`, `readme`,
+`metaConfigs`, `restored`, `kept`, `next`, `elapsedSeconds`, `error`.
+`projectFile` is the project file as given (`eqasim-sa.yml`, or the `FILE`
+of `--config`). `elapsedSeconds` is the duration of the command, also in a
+`failed` result. On a rerun, `restored` lists the generated files
 that were missing and were recreated (`.gitattributes`, `README.md`, a
 starter), and `kept` lists the edited starters and README that were kept as
 they are (project-relative paths; both empty for a new project). No starter,
 README or `.gitattributes` is ever overwritten.
 The command is template-only: hashing the data is not a pipeline execution.
+
+### Creating the project file
+
+When the project file does not exist, `init` creates it from a commented
+template and stops: it creates no study and hashes no data. The result has
+the status `projectFileCreated`, returns 0, and `next` says what to do:
+
+```json
+{"elapsedSeconds": 0.002, "error": null, "initVersion": 4, "kept": [], "manifest": null, "metaConfigs": {"calibration": null, "discrete_oat": null, "grid": null, "sobol": null}, "next": "check the paths in eqasim-sa.yml, then run again: uv run eqasim-sa init", "projectFile": "eqasim-sa.yml", "projectName": null, "readme": null, "restored": [], "status": "projectFileCreated"}
+```
+
+The template, UTF-8 with LF line endings, sets `study: ../my-study`,
+`data_path: ../eqasim-data`, and `model_config: config.yml`, and shows
+`scratch` and `invocation` as comments; each key has a comment that explains
+it. Edit the values, then run `init` again: it then reads the file and
+behaves as described below (`next` is `null` in every other result). The
+creation never replaces anything: an entry that exists at that path (a file,
+a folder, a symbolic link, even one whose target does not exist), or one that
+appears while the file is written, is refused and left as it is. A missing
+folder is refused too (`cannot create project file FILE: its folder FOLDER
+does not exist; ...`): `init` creates no folder for the project file. A
+write the system refuses (a folder you cannot write to, a read-only volume, a
+file system without hard links) gives `cannot create project file FILE:
+REASON`.
+`init --regenerate-data-manifest` without a project file fails and asks to run
+`init` without that option first.
 
 ### Rerunning `init` on an existing project
 
@@ -447,8 +478,8 @@ written to stdout, and the exit code is 1.
 
 | Code | Meaning |
 | ---: | --- |
-| 0 | success, help without a command, configuration shown, unchanged plan, or run already complete |
-| 1 | failed validation (including an invalid file for `show-config`), missing or invalid project file, unknown configuration name, application failure, at least one failed run, or a Python older than 3.13 |
+| 0 | success, help without a command, project file created by `init`, configuration shown, unchanged plan, or run already complete |
+| 1 | failed validation (including an invalid file for `show-config`), missing (except for `init`) or invalid project file, unknown configuration name, application failure, at least one failed run, or a Python older than 3.13 |
 | 2 | invalid CLI arguments reported by `argparse` (including the options removed in 0.5.0, such as `--meta-config`) |
 | 130 | keyboard interrupt handled at the application level |
 
