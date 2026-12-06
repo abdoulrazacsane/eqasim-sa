@@ -125,7 +125,7 @@ Plans and their evidence use exactly the domains below:
 | --- | --- |
 | Execution context (`eqasimSourceSha256`) | `eqasim-sa:context:v3` |
 | eqasim code fingerprint | `eqasim-sa:model-source:v1` |
-| Execution evidence (`schemaVersion: 3`, `modelSourceSha256`) | `eqasim-sa:execution-evidence:v3` |
+| Execution evidence (`schemaVersion: 4`, `modelSourceSha256`) | `eqasim-sa:execution-evidence:v4` |
 | `eqasim-sa` software identity | `eqasim-sa:software-identity:v2` |
 | Indicator definition (`tv_distance`, `share`, `value`; an analysis output is described by `{name, analysis, inputs, separator}`) | `eqasim-sa:indicator-definition:v4` |
 | Analysis result (analysis, script, inputs, run parameters, environment) | `eqasim-sa:analysis-result:v1` |

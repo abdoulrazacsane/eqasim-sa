@@ -132,7 +132,7 @@ ci-dessous :
 | --- | --- |
 | Contexte d'exécution (`eqasimSourceSha256`) | `eqasim-sa:context:v3` |
 | Empreinte du code d'eqasim | `eqasim-sa:model-source:v1` |
-| Preuves d'exécution (`schemaVersion: 3`, `modelSourceSha256`) | `eqasim-sa:execution-evidence:v3` |
+| Preuves d'exécution (`schemaVersion: 4`, `modelSourceSha256`) | `eqasim-sa:execution-evidence:v4` |
 | Identité logicielle d'`eqasim-sa` | `eqasim-sa:software-identity:v2` |
 | Définition d'indicateur (`tv_distance`, `share`, `value` ; une sortie d'analyse est décrite par `{name, analysis, inputs, separator}`) | `eqasim-sa:indicator-definition:v4` |
 | Résultat d'analyse (analyse, script, entrées, paramètres du run, environnement) | `eqasim-sa:analysis-result:v1` |

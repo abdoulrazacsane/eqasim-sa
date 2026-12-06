@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed (breaking)
+
+- Execution evidence (schema 4, domain `eqasim-sa:execution-evidence:v4`) no
+  longer records the names of the environment variables passed to eqasim
+  (`environmentVariables`). The names could reveal the tools installed or the
+  credentials present, and they were copied into `captured-run-set.json`. The
+  environment is still covered by `environmentSha256`, one digest of all names
+  and values, so a resume or a scientific analysis still refuses runs made in
+  another environment; the `same_machine` refusal now says only
+  `environment differs`, without naming the variables. Campaigns whose runs
+  carry schema 3 evidence are refused: prepare a new campaign.
+
 ## 0.5.0 - 2026-11-30
 
 eqasim-sa is now used like synpp: it is installed as a dependency of the eqasim

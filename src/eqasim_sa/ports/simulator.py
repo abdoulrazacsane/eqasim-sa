@@ -12,8 +12,8 @@ JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
 ResolvedConfig: TypeAlias = dict[str, JsonValue]
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 CHILD_ENVIRONMENT_DOMAIN = b"eqasim-sa:child-environment:v1\0"
-EXECUTION_EVIDENCE_DOMAIN = b"eqasim-sa:execution-evidence:v3\0"
-EXECUTION_EVIDENCE_SCHEMA_VERSION = 3
+EXECUTION_EVIDENCE_DOMAIN = b"eqasim-sa:execution-evidence:v4\0"
+EXECUTION_EVIDENCE_SCHEMA_VERSION = 4
 
 
 def _recorded_absolute(path: str) -> bool:
@@ -36,7 +36,6 @@ class MachineIdentity:
 
     executable_sha256: str
     environment_sha256: str
-    environment_variables: tuple[str, ...]
     invocation: tuple[str, ...]
     model_config_sha256: str
     eqasim_sa_sha256: str | None
@@ -49,7 +48,6 @@ class ExecutionEvidence:
     context_hash: str
     data_tree_sha256: str
     environment_sha256: str
-    environment_variables: tuple[str, ...]
     executable_sha256: str
     invocation: tuple[str, ...]
     model_source_sha256: str
@@ -91,22 +89,12 @@ class ExecutionEvidence:
             or not _recorded_absolute(self.invocation[0])
         ):
             raise ValueError("execution evidence invocation must use an absolute executable")
-        if (
-            type(self.environment_variables) is not tuple
-            or not all(
-                type(name) is str and name and "=" not in name and "\0" not in name
-                for name in self.environment_variables
-            )
-            or tuple(sorted(set(self.environment_variables))) != self.environment_variables
-        ):
-            raise ValueError("execution evidence environment names are invalid")
 
     def _descriptor(self) -> dict[str, object]:
         descriptor = {
             "contextHash": self.context_hash,
             "dataTreeSha256": self.data_tree_sha256,
             "environmentSha256": self.environment_sha256,
-            "environmentVariables": list(self.environment_variables),
             "executableSha256": self.executable_sha256,
             "invocation": list(self.invocation),
             "modelSourceSha256": self.model_source_sha256,
@@ -147,7 +135,6 @@ class ExecutionEvidence:
                 "dataTreeSha256",
                 "evidenceSha256",
                 "environmentSha256",
-                "environmentVariables",
                 "executableSha256",
                 "invocation",
                 "modelSourceSha256",
@@ -160,15 +147,12 @@ class ExecutionEvidence:
                 or set(document) != expected
             ):
                 raise ValueError
-            if not isinstance(document["environmentVariables"], list) or not isinstance(
-                document["invocation"], list
-            ):
+            if not isinstance(document["invocation"], list):
                 raise ValueError
             evidence = cls(
                 context_hash=document["contextHash"],
                 data_tree_sha256=document["dataTreeSha256"],
                 environment_sha256=document["environmentSha256"],
-                environment_variables=tuple(document["environmentVariables"]),
                 executable_sha256=document["executableSha256"],
                 invocation=tuple(document["invocation"]),
                 model_source_sha256=document["modelSourceSha256"],

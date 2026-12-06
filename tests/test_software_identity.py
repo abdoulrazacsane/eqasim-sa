@@ -101,12 +101,11 @@ def test_execution_evidence_binds_runner_digest() -> None:
         context_hash="c" * 64,
         data_tree_sha256="1" * 64,
         environment_sha256="2" * 64,
-        environment_variables=("PATH",),
         executable_sha256="3" * 64,
         invocation=("/usr/bin/test",),
         model_source_sha256="4" * 64,
         model_config_sha256="5" * 64,
-        schema_version=3,
+        schema_version=4,
         eqasim_sa_sha256="6" * 64,
     )
     payload = evidence.canonical_bytes()
@@ -128,7 +127,6 @@ def _evidence_with_executable(executable: str) -> ExecutionEvidence:
         context_hash="c" * 64,
         data_tree_sha256="1" * 64,
         environment_sha256="2" * 64,
-        environment_variables=("PATH",),
         executable_sha256="3" * 64,
         invocation=(executable, "-m", "synpp"),
         model_source_sha256="4" * 64,

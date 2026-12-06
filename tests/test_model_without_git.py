@@ -236,7 +236,6 @@ def _evidence(**changes: object) -> ExecutionEvidence:
         context_hash="0" * 64,
         data_tree_sha256="1" * 64,
         environment_sha256="2" * 64,
-        environment_variables=("PATH",),
         executable_sha256="3" * 64,
         invocation=("/usr/bin/test",),
         model_source_sha256="4" * 64,
@@ -247,20 +246,30 @@ def _evidence(**changes: object) -> ExecutionEvidence:
     return ExecutionEvidence(**values)  # type: ignore[arg-type]
 
 
-def test_evidence_v3_round_trip_and_v2_rejected() -> None:
+def test_evidence_v4_round_trip_and_older_rejected() -> None:
     evidence = _evidence()
     payload = evidence.canonical_bytes()
     document = json.loads(payload)
 
-    assert evidence.schema_version == 3
-    assert document["schemaVersion"] == 3
+    assert evidence.schema_version == 4
+    assert document["schemaVersion"] == 4
+    assert "environmentVariables" not in document
     assert document["modelSourceSha256"] == "4" * 64
     assert "modelCommit" not in document
     assert ExecutionEvidence.from_bytes(payload) == evidence
-    assert EXECUTION_EVIDENCE_DOMAIN == b"eqasim-sa:execution-evidence:v3\0"
+    assert EXECUTION_EVIDENCE_DOMAIN == b"eqasim-sa:execution-evidence:v4\0"
 
     with pytest.raises(ValueError):
         _evidence(schema_version=2)
+    with pytest.raises(ValueError):
+        _evidence(schema_version=3)
+    v3 = dict(document)
+    v3["environmentVariables"] = ["PATH"]
+    v3["schemaVersion"] = 3
+    with pytest.raises(ValueError, match="invalid or noncanonical"):
+        ExecutionEvidence.from_bytes(
+            json.dumps(v3, sort_keys=True, separators=(",", ":")).encode()
+        )
     with pytest.raises(ValueError):
         _evidence(model_source_sha256="a" * 40)
     legacy = dict(document)

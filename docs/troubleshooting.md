@@ -668,17 +668,15 @@ message names each cause in plain words, followed by the `differing` fields:
 | Cause | Fields | Typical reason |
 | --- | --- | --- |
 | `executable differs` | `executable_sha256`, `invocation` | another machine, or the eqasim environment was reinstalled or moved |
-| `environment differs` | `environment_sha256`, `environment_variables` | another machine, or a different shell environment (virtual environment, `PATH`, other variables) |
+| `environment differs` | `environment_sha256` | another machine, or a different shell environment (virtual environment, `PATH`, other variables) |
 | `model configuration changed` | `model_config_sha256` | the eqasim `model.config` file was edited since the first runs (machine-only keys such as `data_path` or `processes` excepted) |
 | `eqasim-sa installation changed` | `eqasim_sa_sha256` | `eqasim-sa` was updated or reinstalled |
 
-`environment differs` is followed by the names of the variables added or
-removed since the first runs, for example `environment differs (variables
-added: UV, UV_RUN_RECURSION_DEPTH)`. Values are never shown, since they may
-hold secrets. The runs record each variable's name but only one digest of all
-values: when the names are the same, the message says `same variable names,
-some values differ` without naming the variable (often `PATH`); when names
-were added or removed, a changed value cannot be told apart.
+`environment differs` does not say which variable changed. The runs record
+neither the names nor the values of the environment variables, which may
+reveal the tools installed or hold secrets: they keep only one digest of all
+names and values. Comparing the output of `env` in the shell that started the
+campaign and in the current one shows the difference (often `PATH`).
 
 Remedy: prepare a new campaign (new `campaign_root`) on this machine, or restore
 what changed. For the `slurm` backend, `same_machine` is skipped on the

@@ -259,7 +259,6 @@ class ExecutionSeal:
             context_hash=context_hash,
             data_tree_sha256=manifest.tree_sha256,
             environment_sha256=environment_sha256,
-            environment_variables=tuple(sorted(child_environment)),
             executable_sha256=executable_sha256,
             invocation=self.invocation,
             model_source_sha256=model_source_sha256,
@@ -362,7 +361,6 @@ def current_machine_identity(
     return MachineIdentity(
         executable_sha256=executable_sha256,
         environment_sha256=child_environment_sha256(child_environment),
-        environment_variables=tuple(sorted(child_environment)),
         invocation=invocation,
         model_config_sha256=model_config_sha256(meta.model_bytes),
         eqasim_sa_sha256=meta.software_identity.sha256,

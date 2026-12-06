@@ -353,8 +353,8 @@ def test_execution_seal_freezes_child_environment_and_absolute_invocation(
     assert seal.environment["EQASIM_SPY_RECORD"] == str(frozen_record)
     assert frozen_record.is_file() and not changed_record.exists()
     assert secret.encode() not in (manifest.execution_evidence or b"")
-    assert "EQASIM_TEST_SECRET" in evidence.environment_variables
-    assert evidence.schema_version == 3
+    assert b"EQASIM_TEST_SECRET" not in (manifest.execution_evidence or b"")
+    assert evidence.schema_version == 4
     assert evidence.eqasim_sa_sha256 == loaded.eqasim_sa_sha256
 
 
@@ -1605,7 +1605,6 @@ def _evidence() -> ExecutionEvidence:
         context_hash="1" * 64,
         data_tree_sha256="2" * 64,
         environment_sha256="3" * 64,
-        environment_variables=("PATH",),
         executable_sha256="4" * 64,
         invocation=(os.path.abspath("python"),),
         model_source_sha256="5" * 64,
@@ -1637,16 +1636,7 @@ def test_resume_with_other_executable_is_refused() -> None:
     [
         ("executable_sha256", "0" * 64, "executable differs"),
         ("invocation", (os.path.abspath("other"),), "executable differs"),
-        (
-            "environment_sha256",
-            "0" * 64,
-            "environment differs (same variable names, some values differ)",
-        ),
-        (
-            "environment_variables",
-            ("HOME", "PATH"),
-            "environment differs (variables added: HOME)",
-        ),
+        ("environment_sha256", "0" * 64, "environment differs"),
         ("model_config_sha256", "0" * 64, "model configuration changed"),
         ("eqasim_sa_sha256", "0" * 64, "eqasim-sa installation changed"),
     ],
@@ -1662,21 +1652,15 @@ def test_resume_refusal_names_the_cause(field: str, value: object, cause: str) -
     )
 
 
-def test_resume_refusal_names_added_and_removed_variables_never_values() -> None:
+def test_resume_refusal_never_shows_environment_names_or_values() -> None:
     from eqasim_sa.core.run import require_same_machine
 
-    existing = replace(_evidence(), environment_variables=("OLD", "PATH"))
-    current = replace(
-        _evidence(),
-        environment_sha256="0" * 64,
-        environment_variables=("PATH", "UV", "UV_RUN_RECURSION_DEPTH"),
-    )
+    current = replace(_evidence(), environment_sha256="0" * 64)
     with pytest.raises(ValueError) as error:
-        require_same_machine({"r": existing}, current)
+        require_same_machine({"r": _evidence()}, current)
     assert str(error.value) == (
         "campaign runs were executed on another machine or with other inputs: "
-        "environment differs (variables added: UV, UV_RUN_RECURSION_DEPTH; "
-        "removed: OLD) (differing: environment_sha256, environment_variables); "
+        "environment differs (differing: environment_sha256); "
         "prepare a new campaign on this machine"
     )
     assert "3" * 64 not in str(error.value) and "0" * 64 not in str(error.value)
@@ -1888,4 +1872,3 @@ def test_machine_identity_ignores_the_virtual_env(
     monkeypatch.delenv("VIRTUAL_ENV")
 
     assert first == second == current_machine_identity(loaded)
-    assert "VIRTUAL_ENV" not in first.environment_variables

@@ -700,18 +700,16 @@ clair, suivie des champs `differing` :
 | Cause | Champs | Raison typique |
 | --- | --- | --- |
 | `executable differs` | `executable_sha256`, `invocation` | autre machine, ou environnement eqasim réinstallé ou déplacé |
-| `environment differs` | `environment_sha256`, `environment_variables` | autre machine, ou environnement de shell différent (environnement virtuel, `PATH`, autres variables) |
+| `environment differs` | `environment_sha256` | autre machine, ou environnement de shell différent (environnement virtuel, `PATH`, autres variables) |
 | `model configuration changed` | `model_config_sha256` | le fichier `model.config` d'eqasim a été modifié depuis les premiers runs (hors clés propres à la machine comme `data_path` ou `processes`) |
 | `eqasim-sa installation changed` | `eqasim_sa_sha256` | `eqasim-sa` a été mis à jour ou réinstallé |
 
-`environment differs` est suivi des noms des variables ajoutées ou retirées
-depuis les premiers runs, par exemple `environment differs (variables added:
-UV, UV_RUN_RECURSION_DEPTH)`. Les valeurs ne sont jamais affichées, car elles
-peuvent contenir des secrets. Les runs enregistrent le nom de chaque variable
-mais une seule empreinte de toutes les valeurs : quand les noms sont les mêmes,
-le message indique `same variable names, some values differ` sans nommer la
-variable (souvent `PATH`) ; quand des noms ont été ajoutés ou retirés, une
-valeur modifiée ne peut pas être distinguée.
+`environment differs` ne dit pas quelle variable a changé. Les runs
+n'enregistrent ni les noms ni les valeurs des variables d'environnement, qui
+peuvent révéler les outils installés ou contenir des secrets : ils n'en gardent
+qu'une seule empreinte de tous les noms et valeurs. Comparer la sortie de `env`
+dans le shell qui a lancé la campagne et dans le shell actuel montre la
+différence (souvent `PATH`).
 
 Remède : préparer une nouvelle campagne (nouveau `campaign_root`) sur cette
 machine, ou rétablir ce qui a changé. Pour le backend `slurm`, `same_machine` est
