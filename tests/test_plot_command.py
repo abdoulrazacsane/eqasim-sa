@@ -75,6 +75,7 @@ def test_plot_grid_writes_only_valid_figures(tmp_path: Path) -> None:
     assert _names(directory) == {
         "output-summary.png",
         "grid-response-tv_distance_age__ref_reference_.png",
+        "by-level-tv_distance_age__ref_reference_.png",
         "figures.json",
     }
     index = json.loads((directory / "figures.json").read_text())
@@ -157,7 +158,7 @@ def test_rerun_with_narrower_selection_leaves_no_stale_png(tmp_path: Path) -> No
     result = plot_campaign(root, ("output-summary",))
 
     directory = Path(result["directory"])
-    assert _names(directory) == {"output-summary.png", "figures.json"}
+    assert _names(directory) == {"output-summary.png", "by-level-tv_distance_age__ref_reference_.png", "figures.json"}
     assert _names(directory.parent) == {directory.name}
 
 
@@ -227,7 +228,7 @@ def test_retired_cleanup_failure_is_best_effort(tmp_path: Path, monkeypatch) -> 
     result = plot_campaign(root, ())
 
     directory = Path(result["directory"])
-    assert _names(directory) >= {"output-summary.png", "figures.json"}
+    assert _names(directory) >= {"output-summary.png", "by-level-tv_distance_age__ref_reference_.png", "figures.json"}
 
 
 def test_not_applicable_is_skipped_in_auto_and_fatal_when_explicit(
@@ -243,13 +244,13 @@ def test_not_applicable_is_skipped_in_auto_and_fatal_when_explicit(
     result = plot_campaign(root, ())
     assert result["skipped"] == [{"name": "grid-response", "reason": "no numeric parameter"}]
     directory = Path(result["directory"])
-    assert _names(directory) == {"output-summary.png", "figures.json"}
+    assert _names(directory) == {"output-summary.png", "by-level-tv_distance_age__ref_reference_.png", "figures.json"}
     index = json.loads((directory / "figures.json").read_text())
     assert index["skipped"] == result["skipped"]
 
     with pytest.raises(FigureNotApplicable, match="no numeric parameter"):
         plot_campaign(root, ("grid-response",))
-    assert _names(directory) == {"output-summary.png", "figures.json"}
+    assert _names(directory) == {"output-summary.png", "by-level-tv_distance_age__ref_reference_.png", "figures.json"}
 
 
 def test_indicator_names_are_sanitised_and_collisions_fail(

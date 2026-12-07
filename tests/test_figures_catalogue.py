@@ -35,11 +35,12 @@ def test_select_empty_means_all_applicable_and_requested_subset():
     assert [f.name for f in select_figures("sobol", roles, ("sobol-indices",))] == ["sobol-indices"]
 
 
-def test_catalogue_has_eleven_figures_in_matrix_order():
+def test_catalogue_has_fourteen_catalogue_entries_in_matrix_order():
     assert [f.name for f in FIGURES] == [
         "output-summary", "grid-response", "oat-effects", "sobol-indices", "morris-plane",
         "morris-convergence", "morris-rank-reversals", "morris-noise-floor",
-        "multiscramble-indices", "multiscramble-convergence", "multiscramble-by-scramble"]
+        "multiscramble-indices", "multiscramble-convergence", "multiscramble-by-scramble",
+        "by-level", "by-level", "by-level"]
 
 
 def test_multiscramble_convergence_needs_governed_report():

@@ -24,6 +24,9 @@ FIGURES: tuple[FigureSpec, ...] = (
     FigureSpec("multiscramble-indices", "multiscramble_sobol", ("sensitivity",)),
     FigureSpec("multiscramble-convergence", "multiscramble_sobol", ("convergence", "governedReport")),
     FigureSpec("multiscramble-by-scramble", "multiscramble_sobol", ("byScramble",)),
+    FigureSpec("by-level", "grid", ("levelSummary", "varianceShare")),
+    FigureSpec("by-level", "sobol", ("levelSummary", "varianceShare")),
+    FigureSpec("by-level", "multiscramble_sobol", ("levelSummary", "varianceShare")),
 )
 
 

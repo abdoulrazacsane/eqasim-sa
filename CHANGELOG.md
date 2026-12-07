@@ -9,6 +9,10 @@
   per-level summaries and the main-effect variance share (eta squared) of each
   factor, with a bootstrap interval for `sobol` only. Both are sealed in the
   analysis manifest.
+- `plot` draws a `by-level` figure for `grid`, `sobol` and `multiscramble_sobol`:
+  one box per level of each factor (published quantiles and mean) with the
+  factor's eta squared in the panel title. It is refused for `discrete_oat` and
+  `canonical_morris`, and absent from generations without the level tables.
 
 ## 0.5.1 - 2026-12-07
 
