@@ -169,6 +169,8 @@ campaigns/mon-analyse-sa-grid/
 │           ├── indicators.parquet
 │           ├── replication-dispersion.parquet
 │           ├── output-summary.parquet
+│           ├── level-summary.parquet  # grid and Sobol methods
+│           ├── factor-variance-share.parquet  # grid and Sobol methods
 │           ├── convergence-evidence.parquet  # scientific methods only
 │           ├── sobol-indices.parquet  # method: sobol
 │           ├── sobol-second-order.parquet  # method: sobol, below the work cap
@@ -261,6 +263,7 @@ campaign whose dispersion table is published.
 | `multiscramble-indices` | `multiscramble_sobol` | sensitivity table | `first_order_mean` and `total_order_mean` with their CI at the last checkpoint, that is the largest base sample size N (the title gives N and the number of scrambles). Each actionable factor shows its rank, and the title states the ranking rule of the objective: for `ff`, increasing upper CI bound of the total order (rank 1 = best candidate to fix); for `fp`, decreasing mean first order (rank 1 = most influential factor). Tied factors share their average rank, printed as is (for example 2.5). Non-actionable factors (the seed factor) are grey, hatched, placed apart, and show no rank. |
 | `multiscramble-convergence` | `multiscramble_sobol` | convergence table, governed report | The CI width against the base sample size N of each checkpoint (the number of scrambles stays fixed), per actionable factor, of the order that matches the objective (first order for `fp`, total order for `ff`), plus the maximum over the actionable factors. The seed factor is grey and excluded from that maximum. The stopping criterion reads the primary indicator only: there the maximum is labelled as the criterion and the `ci_width` threshold is drawn when the governed report defines one; on the other indicators the curve is only labelled "max over actionable factors", with no threshold. |
 | `multiscramble-by-scramble` | `multiscramble_sobol` | by-scramble table | One point per scramble and per factor, at the last checkpoint (the largest base sample size N, given in the title). |
+| `by-level` | `grid`, `sobol`, `multiscramble_sobol` | level-summary and factor-variance-share tables | One figure per indicator, one panel per factor (seed last), one box per level in level order: whiskers q05 and q95, box q25 to q75, line at the median, marker at the mean, exactly as published (nothing is recomputed). The panel title gives the published eta squared (the share of variance explained by the factor alone), or "eta² n/a" when none is published. Absent from generations that predate these tables. |
 
 Every confidence interval is drawn exactly as published, never clamped, even
 when a bootstrap interval does not contain its estimate. Every figure carries a
@@ -347,6 +350,33 @@ unbiased `standardDeviation`, `minimum`, linear `q05`, `median`, linear `q95`,
 and `maximum`. Values are joined back to every row of `plan.parquet`, so
 structurally duplicated design positions retain their design weight instead of
 being collapsed to unique run IDs.
+
+### `level-summary.parquet` and `factor-variance-share.parquet`
+
+Produced for `grid`, `sobol` and `multiscramble_sobol` (not for `discrete_oat`,
+`canonical_morris`, nor with `descriptive_only`). Rows used: every plan row for
+`grid`; only the base `A` and `B` rows (`A:row:i`, `B:row:i`, or
+`scramble:s:A|B:row:i` for multi-scramble) for the Sobol methods. Rows are
+joined back to the plan, so duplicated design positions keep their design
+weight. Factor levels come from the sealed domains (`sobol`,
+`multiscramble_sobol`) or from the sorted values of the whole plan (`grid`), so
+`level_index` means the same level for every indicator.
+
+`level-summary.parquet` has one row per indicator, factor and observed level:
+`indicator`, `factor`, `is_seed`, `level`, `level_index`, `n`, `mean`, `std`
+(null when `n` is 1), `minimum`, `q05`, `q25`, `median`, `q75`, `q95`,
+`maximum`. A level with no observation is omitted.
+
+`factor-variance-share.parquet` has one row per indicator and factor:
+`indicator`, `factor`, `is_seed`, `levels` (levels with at least one
+observation), `eta2`, `eta2_ci_low`, `eta2_ci_high`. `eta2` is the share of the
+indicator variance explained by the factor's level means. It is the exact
+main-effect share on a complete, balanced design and a descriptive ratio
+otherwise; it is null when the indicator is constant. The confidence interval
+exists only for `sobol`: a seeded percentile bootstrap over rows with
+`bootstrap_resamples` draws at `confidence_level`. Draws with zero total
+variance are skipped; the interval is null if every draw is degenerate or if
+`eta2` is null. `grid` and `multiscramble_sobol` publish null intervals.
 
 ### `discrete-oat-effects.parquet`
 

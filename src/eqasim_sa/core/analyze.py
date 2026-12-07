@@ -33,6 +33,7 @@ from eqasim_sa.core.methods.canonical_morris import (
 )
 from eqasim_sa.core.methods.common import validate_bootstrap_resamples
 from eqasim_sa.core.methods.discrete_oat import _discrete_oat_effects
+from eqasim_sa.core.methods.levels import level_tables
 from eqasim_sa.core.methods.multiscramble_sobol import (
     _multiscramble_sobol_tables,
 )
@@ -466,6 +467,28 @@ def _analyze_campaign(
                     outputs["diagnostics"] = AnalysisArtifact(
                         "multiscramble-sobol-diagnostics.parquet", diagnostics_table
                     )
+            if not descriptive_only and method in {
+                "grid",
+                "sobol",
+                "multiscramble_sobol",
+            }:
+                summary_table, share_table = level_tables(
+                    plan_table,
+                    rows,
+                    method,
+                    bootstrap_resamples=(
+                        bootstrap_resamples if method == "sobol" else None
+                    ),
+                    confidence_level=(
+                        confidence_level if method == "sobol" else None
+                    ),
+                )
+                outputs["levelSummary"] = AnalysisArtifact(
+                    "level-summary.parquet", summary_table
+                )
+                outputs["varianceShare"] = AnalysisArtifact(
+                    "factor-variance-share.parquet", share_table
+                )
             complete = (
                 len(completed_ids) == len(expected_ids)
                 and not missing_ids

@@ -1745,7 +1745,9 @@ def test_manifest_v8_seals_immutable_outputs_and_complete_provenance(
         "dispersion",
         "governedReport",
         "indicators",
+        "levelSummary",
         "outputSummary",
+        "varianceShare",
     }
     for record in manifest["outputs"].values():
         relative = Path(record["path"])
@@ -3077,3 +3079,103 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
     assert payload["dispersionPath"] is None
     assert payload["sensitivityMethod"] == "sobol"
     assert payload["sensitivityPath"] == str(root / "sobol-indices.parquet")
+
+
+def _grid_with_factor(tmp_path: Path) -> Path:
+    root = tmp_path / "grid-factor"
+    run_ids = [f"{i:032x}" for i in range(1, 5)]
+    levels = [0, 0, 1, 1]
+    write_parquet_atomic(
+        grid_plan_table(
+            {
+                "designId": [f"{i:032x}" for i in range(11, 15)],
+                "method": ["grid"] * 4,
+                "role": ["point"] * 4,
+                "runId": run_ids,
+                "seed": [1, 2, 1, 2],
+                "contextHash": [GRID_CONTEXT_HASH] * 4,
+                "a": levels,
+            }
+        ),
+        root / "plan.parquet",
+    )
+    for index, (run_id, level) in enumerate(zip(run_ids, levels)):
+        write_csv(
+            pa.table({"synthetic": [float(level) + index / 10]}),
+            root / "archives" / run_id / "age.csv",
+        )
+        _write_verified_run(
+            root,
+            RunRecord(
+                run_id, "test", 1 + index % 2, GRID_CONTEXT_HASH, "node", 1.0,
+                {"a": level},
+            ),
+        )
+    return root
+
+
+def _published_level_tables(root: Path, result) -> tuple[list, list]:
+    manifest = json.loads((root / "analysis-generation.json").read_text())
+    outputs = manifest["outputs"]
+    paths = {}
+    for role, name in (
+        ("levelSummary", "level-summary.parquet"),
+        ("varianceShare", "factor-variance-share.parquet"),
+    ):
+        path = root / outputs[role]["path"]
+        assert path.name == name
+        assert outputs[role]["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        paths[role] = pq.read_table(path).to_pylist()
+    return paths["levelSummary"], paths["varianceShare"]
+
+
+@pytest.mark.usefixtures("synthetic_indicator")
+@pytest.mark.parametrize("method", ["grid", "sobol", "multiscramble_sobol"])
+def test_analysis_publishes_level_tables(tmp_path: Path, method: str) -> None:
+    kwargs: dict = {"completeness_threshold": 1.0, "method": method}
+    if method == "grid":
+        root = _grid_with_factor(tmp_path)
+    elif method == "sobol":
+        root = _sobol_campaign(tmp_path)
+        kwargs.update(seed_role="factor", bootstrap_resamples=31, confidence_level=0.9)
+    else:
+        design = multiscramble_design(tmp_path / "ms-levels")
+        build_plan(design)
+        root = design.campaign_root
+        for run_id, row in {
+            r["runId"]: r for r in pq.read_table(root / "plan.parquet").to_pylist()
+        }.items():
+            value = float(row["a"] + row["seed"] / 10 + row["a"] * row["seed"] / 20)
+            write_csv(pa.table({"synthetic": [value]}), root / "archives" / run_id / "age.csv")
+            _write_verified_run(
+                root,
+                RunRecord(
+                    run_id, "test", row["seed"], design.context_hash, "node", 1.0,
+                    {"a": row["a"]},
+                ),
+                execution_evidence(design.context_hash),
+            )
+        kwargs.update(seed_role="factor", confidence_level=design.confidence_level)
+    result = _analyze(root, (_age_indicator(),), **kwargs)
+    summary, shares = _published_level_tables(root, result)
+    assert summary and {r["factor"] for r in summary} >= {"a"}
+    assert {r["factor"] for r in shares} >= {"a"}
+    ci = [(r["eta2"], r["eta2_ci_low"], r["eta2_ci_high"]) for r in shares]
+    if method == "sobol":
+        assert any(
+            eta2 is not None and low is not None and high is not None
+            for eta2, low, high in ci
+        )
+        assert all((eta2 is None) or (low is None) == (high is None) for eta2, low, high in ci)
+    else:
+        assert all(low is None and high is None for _, low, high in ci)
+
+
+@pytest.mark.usefixtures("synthetic_indicator")
+def test_morris_and_oat_publish_no_level_tables(tmp_path: Path) -> None:
+    root = _discrete_oat_campaign(tmp_path)
+    _analyze(
+        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+    )
+    outputs = json.loads((root / "analysis-generation.json").read_text())["outputs"]
+    assert "levelSummary" not in outputs and "varianceShare" not in outputs

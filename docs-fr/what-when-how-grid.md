@@ -266,7 +266,7 @@ En option, dessiner les figures de l'analyse publiée :
 uv run eqasim-sa plot 01-grid-sampling-rate
 ```
 
-Valides pour `grid` : `output-summary` (une ligne par indicateur : médiane, q05 à q95 et min à max sur les positions du plan, jamais une incertitude du modèle), et `grid-response` (la moyenne publiée par valeur de chaque paramètre numérique, une ligne par combinaison des autres paramètres, avec l'IC à 95 % entre réplications quand les deux bornes existent ; ignorée si aucun paramètre n'est numérique). Les deux décrivent seulement les valeurs et les seeds observées. Voir [Figures](workflow-and-results.md#figures).
+Valides pour `grid` : `output-summary` (une ligne par indicateur : médiane, q05 à q95 et min à max sur les positions du plan, jamais une incertitude du modèle), et `grid-response` (la moyenne publiée par valeur de chaque paramètre numérique, une ligne par combinaison des autres paramètres, avec l'IC à 95 % entre réplications quand les deux bornes existent ; ignorée si aucun paramètre n'est numérique), et `by-level` (une boîte par niveau de chaque facteur, avec l'eta carré publié dans le titre du panneau). Elles décrivent seulement les valeurs et les seeds observées. Voir [Figures](workflow-and-results.md#figures).
 
 ## Ce que vous pouvez conclure
 

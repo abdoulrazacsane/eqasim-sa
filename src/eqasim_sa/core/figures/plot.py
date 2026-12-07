@@ -20,6 +20,7 @@ from eqasim_sa.core.figures.common import (
 )
 from eqasim_sa.core.figures.published import PublishedAnalysis, load_published_analysis
 from eqasim_sa.core.figures.render_grid import render_grid_response
+from eqasim_sa.core.figures.render_levels import render_by_level
 from eqasim_sa.core.figures.render_morris import (
     render_morris_convergence,
     render_morris_noise_floor,
@@ -49,6 +50,7 @@ RENDERERS: Mapping[str, Callable[[PublishedAnalysis], list[RenderedFigure]]] = {
     "multiscramble-indices": render_multiscramble_indices,
     "multiscramble-convergence": render_multiscramble_convergence,
     "multiscramble-by-scramble": render_multiscramble_by_scramble,
+    "by-level": render_by_level,
 }
 
 FIGURES_DIRECTORY = "figures"
