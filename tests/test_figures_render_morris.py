@@ -93,6 +93,37 @@ def test_plane_has_sigma_equals_mu_star_line():
     assert list(diag[0].get_xdata()) == list(diag[0].get_ydata())
 
 
+def _plane_lines(table):
+    (rf,) = render_morris_plane(_stub("sensitivity", table))
+    return rf, rf.figure.axes[0].get_lines()
+
+
+def _cone(lines):
+    return [l for l in lines if l.get_label().startswith("sigma = mu*·sqrt(r)/2")]
+
+
+def test_plane_draws_ratio_reference_lines():
+    _, lines = _plane_lines(_effects())
+    labels = {l.get_label() for l in lines}
+    assert {"sigma/mu* = 0.1", "sigma/mu* = 0.5", "sigma = mu*"} <= labels
+
+
+def test_plane_draws_cone_line_from_trajectories():
+    _, lines = _plane_lines(_effects())
+    (line,) = _cone(lines)
+    assert line.get_label() == "sigma = mu*·sqrt(r)/2, r = 4"
+    xs, ys = line.get_data()
+    assert ys[-1] == pytest.approx(xs[-1] * 2 / 2)
+
+
+def test_plane_omits_cone_line_when_trajectories_differ():
+    rows = _effects().to_pylist()
+    rows[0]["trajectories"] = 6
+    rf, lines = _plane_lines(pa.Table.from_pylist(rows))
+    assert not _cone(lines)
+    assert any("trajectories differ" in t.get_text() for t in rf.figure.texts)
+
+
 def test_plane_stamps_incomplete_banner():
     (rf,) = render_morris_plane(
         _stub("sensitivity", _effects(), status="incomplete_noninferential")

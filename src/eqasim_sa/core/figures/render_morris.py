@@ -86,12 +86,35 @@ def render_morris_plane(analysis: PublishedAnalysis) -> list[RenderedFigure]:
         ax.plot(
             [0.0, top], [0.0, top], linestyle="--", color="grey", label="sigma = mu*"
         )
+        for ratio, style in ((0.1, ":"), (0.5, (0, (1, 4)))):
+            ax.plot(
+                [0.0, top],
+                [0.0, ratio * top],
+                linestyle=style,
+                color="dimgrey",
+                label=f"sigma/mu* = {ratio}",
+            )
+        trajectories = {r["trajectories"] for r in drawn if r["trajectories"] is not None}
+        notes = []
+        if len(trajectories) == 1:
+            r_count = trajectories.pop()
+            ax.plot(
+                [0.0, top],
+                [0.0, top * math.sqrt(r_count) / 2],
+                linestyle="-.",
+                color="grey",
+                label=f"sigma = mu*·sqrt(r)/2, r = {r_count}",
+            )
+        elif len(trajectories) > 1:
+            notes.append("cone line not drawn: trajectories differ between factors")
         ax.set_xlabel(f"mu* ({indicator})")
         ax.set_ylabel("sigma")
         ax.set_title("mu*–sigma plane", fontsize=10)
         ax.legend(fontsize=7, loc="upper left")
         if omitted:
-            _note(figure, "not plotted (sigma or mu* missing): " + ", ".join(omitted))
+            notes.append("not plotted (sigma or mu* missing): " + ", ".join(omitted))
+        if notes:
+            _note(figure, "; ".join(notes))
         stamp(figure, analysis)
         figures.append(
             RenderedFigure(
