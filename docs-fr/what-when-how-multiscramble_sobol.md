@@ -237,6 +237,10 @@ Avant d'écrire cette phrase, vérifiez :
 - `multiscramble-sobol-convergence.parquet` pour la stabilité entre points de contrôle ;
 - `multiscramble-sobol-diagnostics.parquet` pour les valeurs hors plage, contrastes et duplications ;
 - `convergence-evidence.parquet` pour le passage du critère `ci_width` ;
+- `level-summary.parquet` et `factor-variance-share.parquet` pour la sortie
+  niveau par niveau et la part de variance de l'effet principal de chaque
+  facteur (eta carré, sans intervalle), sur les lignes de base `A` et `B` de
+  tous les scrambles ; elles sont descriptives et ne remplacent pas les indices ;
 - `governed-report.json` pour le statut de la campagne.
 
 Les indices bruts ne sont pas tronqués dans `[0, 1]`. Une valeur hors plage avec

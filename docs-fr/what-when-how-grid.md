@@ -215,6 +215,10 @@ L'état de campagne se trouve sous `campaigns/mon-analyse-sa-grid-sampling-rate/
 - le fichier `indicators.parquet` de cette génération contient les trois valeurs TV de chaque run ;
 - son `replication-dispersion.parquet` résume la variation entre seeds pour chaque taux ;
 - son `output-summary.parquet` résume l'ensemble du design ;
+- son `level-summary.parquet` donne, pour chaque indicateur et chaque taux, le
+  nombre de runs, la moyenne, l'écart-type et les quantiles entre seeds ;
+- son `factor-variance-share.parquet` donne, pour chaque indicateur, la part de
+  variance expliquée par le taux seul (`eta2`, sans intervalle pour `grid`) ;
 - son `governed-report.json` confirme `demonstration_noninferential` et
   `claimAuthorized: false`.
 
@@ -275,7 +279,10 @@ trois indicateurs et les trois seeds déclarées.
 
 Vous ne pouvez pas dire que `sampling_rate` explique une part globale de la
 variance, qu'il est le paramètre le plus important, ou que `0.002` est optimal.
-Grid n'explore que les combinaisons écrites dans le fichier.
+Grid n'explore que les combinaisons écrites dans le fichier. L'eta carré publié
+dans `factor-variance-share.parquet` et affiché par `by-level` ne décrit que ces
+combinaisons (les niveaux et l'équilibre propres à la grille), pas une part
+globale de la variance.
 
 ## Adapter ce cas
 

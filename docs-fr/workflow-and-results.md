@@ -262,14 +262,14 @@ dont la table de dispersion est publiée.
 | `grid-response` | `grid` | `replication-dispersion.parquet`, au moins un paramètre numérique | Une figure par indicateur, un sous-graphique par paramètre numérique pris comme x, une courbe par combinaison des autres paramètres (jamais moyennée), avec l'IC95 publié entre réplications. Un point à une seule réplication n'a pas de segment d'intervalle ; quand tous les points de l'indicateur n'ont qu'une réplication, le titre du sous-graphique indique « 1 replication, no CI » (sinon « mean ± 95% CI across replications »). L'IC n'est tracé que si ses deux bornes sont publiées. Sans paramètre numérique, la figure est ignorée (listée sous `skipped` dans `figures.json`), ou la commande échoue si vous l'avez demandée explicitement. |
 | `oat-effects` | `discrete_oat` | table de sensibilité | Barres de `mu_star` par facteur, `sigma` en marqueur, `seed_std` en trait de référence. Titre « local normalized OAT effects, not global ». Les facteurs sans `mu_star` sont omis et listés. |
 | `sobol-indices` | `sobol` | table de sensibilité | Barres groupées `first_order` et `total_order` avec l'IC bootstrap. Porte le bandeau « demonstration: single scramble, non-inferential CIs ». |
-| `morris-plane` | `canonical_morris` | table de sensibilité | Le plan mu*–sigma, l'IC de `mu_star` en barres horizontales, la diagonale sigma = mu*, les droites sigma/mu* = 0,1 et 0,5, et le cône sigma = mu*·sqrt(r)/2 (r = `trajectories` publiées ; un point au-dessus a un mu non distinguable de 0 à ±2 erreurs-types ; non tracé, avec une note, si r diffère entre facteurs). Un facteur sans `sigma` ou `mu_star` fini est omis et listé. |
+| `morris-plane` | `canonical_morris` | table de sensibilité | Le plan mu*–sigma, l'IC de `mu_star` en barres horizontales, la diagonale sigma = mu*, les droites sigma/mu* = 0,1 et 0,5, et le cône sigma = mu*·sqrt(r)/2 (r = `trajectories` publiées ; un point au-dessus a un mu non distinguable de 0 à ±2 erreurs-types ; plus raide que la diagonale, la droite s'arrête à la hauteur du haut de la diagonale ; non tracé, avec une note, si r diffère entre facteurs). Un facteur sans `sigma` ou `mu_star` fini est omis et listé. |
 | `morris-convergence` | `canonical_morris` | table de convergence | `mu_star` et son IC selon `checkpoint_trajectories`, une courbe par facteur. |
 | `morris-rank-reversals` | `canonical_morris` | table d'inversions de rang | Carte `factor_a` × `factor_b` de la probabilité que l'ordre publié de la paire soit inversé, au dernier point de contrôle. Affichée n/a quand aucune probabilité n'est publiée pour la paire (par exemple en cas d'égalité). |
 | `morris-noise-floor` | `canonical_morris` | `noise-floor.parquet` | Deux séries distinctes par trajectoire et par rang : l'écart-type intrinsèque et l'erreur-type Monte-Carlo de la moyenne (pas sd ± mcse). `replication-allocation.json` n'est publié qu'en phase pilote ; quand il l'est et que son `targetMcse` est fini, la ligne de référence `targetMcse` n'est tracée que sur la figure de son `primaryIndicator`. |
 | `multiscramble-indices` | `multiscramble_sobol` | table de sensibilité | `first_order_mean` et `total_order_mean` avec leur IC au dernier point de contrôle, c'est-à-dire la plus grande taille d'échantillon de base N (le titre donne N et le nombre de scrambles). Chaque facteur actionnable porte son rang, et le titre énonce la règle de rang de l'objectif : pour `ff`, borne haute de l'IC de l'ordre total croissante (rang 1 = meilleur candidat à fixer) ; pour `fp`, premier ordre moyen décroissant (rang 1 = facteur le plus influent). Les facteurs à égalité partagent leur rang moyen, affiché tel quel (par exemple 2.5). Les facteurs non actionnables (le facteur graine) sont grisés, hachurés, placés à part et sans rang. |
 | `multiscramble-convergence` | `multiscramble_sobol` | table de convergence, rapport gouverné | La largeur de l'IC en fonction de la taille d'échantillon de base N de chaque point de contrôle (le nombre de scrambles reste fixe), par facteur actionnable, pour l'ordre qui correspond à l'objectif (premier ordre pour `fp`, ordre total pour `ff`), plus le maximum sur les facteurs actionnables. Le facteur graine est grisé et exclu de ce maximum. Le critère d'arrêt ne lit que l'indicateur principal : sur celui-ci, le maximum est légendé comme critère et le seuil `ci_width` est tracé quand le rapport gouverné en définit un ; sur les autres indicateurs, la courbe est seulement légendée « max over actionable factors », sans seuil. |
 | `multiscramble-by-scramble` | `multiscramble_sobol` | table par scramble | Un point par scramble et par facteur, au dernier point de contrôle (la plus grande taille d'échantillon de base N, donnée dans le titre). |
-| `by-level` | `grid`, `sobol`, `multiscramble_sobol` | tables level-summary et factor-variance-share | Une figure par indicateur, un panneau par facteur (seed en dernier), une boîte par niveau dans l'ordre des niveaux : moustaches q05 et q95, boîte q25 à q75, trait à la médiane, marqueur à la moyenne, tels que publiés (rien n'est recalculé). Le titre du panneau donne l'eta carré publié (part de variance expliquée par le facteur seul), ou « eta² n/a » s'il n'y en a pas. Absente des générations antérieures à ces tables. |
+| `by-level` | `grid`, `sobol`, `multiscramble_sobol` | tables level-summary et factor-variance-share | Une figure par indicateur, un panneau par facteur (seed en dernier), une boîte par niveau dans l'ordre des niveaux : moustaches q05 et q95, boîte q25 à q75, trait à la médiane, marqueur à la moyenne, tels que publiés (rien n'est recalculé). Le titre du panneau donne l'eta carré publié (part de variance expliquée par le facteur seul), ou « eta² n/a » s'il n'y en a pas. Si aucun niveau de facteur n'est publié, la figure est ignorée (listée sous `skipped` dans `figures.json`), ou la commande échoue si vous l'avez demandée explicitement. Absente des générations antérieures à ces tables. |
 
 Tous les intervalles de confiance sont tracés exactement comme publiés, jamais
 tronqués, même lorsqu'un IC bootstrap ne contient pas son estimation. Chaque
@@ -372,7 +372,7 @@ scellés (`sobol`, `multiscramble_sobol`) ou des valeurs triées de tout le plan
 
 `level-summary.parquet` a une ligne par indicateur, facteur et niveau observé :
 `indicator`, `factor`, `is_seed`, `level`, `level_index`, `n`, `mean`, `std`
-(nul si `n` vaut 1), `minimum`, `q05`, `q25`, `median`, `q75`, `q95`,
+(vaut `null` si `n` vaut 1), `minimum`, `q05`, `q25`, `median`, `q75`, `q95`,
 `maximum`. Un niveau sans observation est omis.
 
 `factor-variance-share.parquet` a une ligne par indicateur et facteur :
@@ -380,12 +380,15 @@ scellés (`sobol`, `multiscramble_sobol`) ou des valeurs triées de tout le plan
 observation), `eta2`, `eta2_ci_low`, `eta2_ci_high`. `eta2` est la part de la
 variance de l'indicateur expliquée par les moyennes par niveau du facteur. C'est
 la part exacte d'effet principal sur un plan complet et équilibré, un rapport
-descriptif sinon ; elle est nulle si l'indicateur est constant. L'intervalle de
+descriptif sinon. `eta2` vaut `null` si les valeurs observées sont toutes égales
+(indicateur constant) ou si moins de deux niveaux sont observés (`levels`
+inférieur à 2 : aucun effet principal n'est identifiable). L'intervalle de
 confiance n'existe que pour `sobol` : bootstrap percentile sur les lignes, avec
 `bootstrap_resamples` tirages au niveau `confidence_level`, graine fixée. Les
-tirages de variance totale nulle sont ignorés ; l'intervalle est nul si tous les
-tirages sont dégénérés ou si `eta2` est nulle. `grid` et `multiscramble_sobol`
-publient des intervalles nuls.
+tirages dont les valeurs sont toutes égales ou qui comptent moins de deux
+niveaux sont ignorés ; l'intervalle vaut `null` si tous les tirages sont ignorés
+ou si `eta2` vaut `null`. `grid` et `multiscramble_sobol` publient des
+intervalles `null`.
 
 ### `discrete-oat-effects.parquet`
 
@@ -402,7 +405,7 @@ Produite au point de contrôle final de `method: canonical_morris`. Colonnes :
 `top_k_probability`, `trajectories`, `replications`, `elementary_effects`,
 `delta`, `mu`, `mu_star`, `mu_star_ci_low`, `mu_star_ci_high`, `sigma` nullable,
 `seed_std` nullable, `bootstrap_resamples`, `confidence_level` et, en dernière
-colonne, `sigma_over_mu_star` nullable (`sigma / mu_star` ; null si `sigma` est
+colonne, `sigma_over_mu_star` nullable (`sigma / mu_star` ; vaut `null` si `sigma` est
 absent ou si `mu_star` vaut 0).
 
 Les effets sont d'abord moyennés sur les `R` réplications de chaque trajectoire,

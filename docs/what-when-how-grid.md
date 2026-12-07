@@ -203,6 +203,10 @@ of the study:
 - that generation's `indicators.parquet` contains the three TV values for each run;
 - its `replication-dispersion.parquet` summarizes variation between seeds for each rate;
 - its `output-summary.parquet` summarizes the entire design;
+- its `level-summary.parquet` gives, for each indicator and rate, the number of
+  runs, mean, standard deviation and quantiles across seeds;
+- its `factor-variance-share.parquet` gives, for each indicator, the share of
+  variance explained by the rate alone (`eta2`, without interval for `grid`);
 - its `governed-report.json` confirms `demonstration_noninferential` and
   `claimAuthorized: false`.
 
@@ -263,7 +267,10 @@ three indicators and the three declared seeds.
 
 You cannot say that `sampling_rate` explains a global share of variance, that it
 is the most important parameter, or that `0.002` is optimal. Grid explores only
-the combinations listed in the file.
+the combinations listed in the file. The eta squared published in
+`factor-variance-share.parquet` and shown by `by-level` describes these listed
+combinations only (the grid's own levels and balance), not a global share of
+variance.
 
 ## Adapt this example
 

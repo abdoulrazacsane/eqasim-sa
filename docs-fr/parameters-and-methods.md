@@ -309,9 +309,13 @@ pilote non vide et exactement le nombre de seeds sélectionné.
 Le `method: sobol` généré est une démonstration non inférentielle : un
 scramble, `N(2D+2)` positions et un bootstrap déterministe des lignes. Le fichier
 inchangé `sobol-indices.parquet` classe l'ordre total décroissant et fournit les
-intervalles bootstrap. Son manifeste d'analyse déclare
-`inferenceStatus: demonstration_noninferential` ; ne réinterprétez pas ces
-sorties comme une preuve multi-scramble.
+intervalles bootstrap. Sur les mêmes rééchantillonnages bootstrap,
+`sobol-second-order.parquet` donne l'indice de second ordre de chaque couple de
+facteurs (non publié au-delà du plafond de travail de 50 000 000 cellules) et
+`sobol-summary.parquet` la somme des indices de premier ordre par indicateur ;
+voir [Déroulement et résultats](workflow-and-results.md). Son manifeste
+d'analyse déclare `inferenceStatus: demonstration_noninferential` ; ne
+réinterprétez pas ces sorties comme une preuve multi-scramble.
 
 Chaque domaine Sobol contient au moins deux valeurs distinctes, homogènes, de
 type `int`, `float` ou `string`. L'ordre des modalités est significatif. Pour un

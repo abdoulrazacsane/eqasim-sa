@@ -256,14 +256,14 @@ campaign whose dispersion table is published.
 | `grid-response` | `grid` | `replication-dispersion.parquet`, at least one numeric parameter | One figure per indicator, one subplot per numeric parameter used as x, one line per combination of the other parameters (never averaged), with the published 95% CI between replications, drawn only when both bounds exist. A point with a single replication has no interval segment; when every point of the indicator has a single replication, the subplot title says "1 replication, no CI" (otherwise "mean ± 95% CI across replications"). Without a numeric parameter the figure is skipped (listed under `skipped` in `figures.json`), or the command fails if you requested it explicitly. |
 | `oat-effects` | `discrete_oat` | sensitivity table | Bars of `mu_star` per factor, `sigma` as a marker, `seed_std` as a reference tick. Titled "local normalized OAT effects, not global". Factors without `mu_star` are omitted and listed. |
 | `sobol-indices` | `sobol` | sensitivity table | Grouped `first_order` and `total_order` bars with the bootstrap CI. Carries the banner "demonstration: single scramble, non-inferential CIs". |
-| `morris-plane` | `canonical_morris` | sensitivity table | The mu*-sigma plane, the CI of `mu_star` as horizontal bars, the diagonal sigma = mu*, the lines sigma/mu* = 0.1 and 0.5, and the cone sigma = mu*·sqrt(r)/2 (r = published `trajectories`; a point above it has a mu not distinguishable from 0 at ±2 standard errors; not drawn, with a note, if r differs between factors). A factor without a finite `sigma` or `mu_star` is omitted and listed. |
+| `morris-plane` | `canonical_morris` | sensitivity table | The mu*-sigma plane, the CI of `mu_star` as horizontal bars, the diagonal sigma = mu*, the lines sigma/mu* = 0.1 and 0.5, and the cone sigma = mu*·sqrt(r)/2 (r = published `trajectories`; a point above it has a mu not distinguishable from 0 at ±2 standard errors; when steeper than the diagonal, the line stops at the top of the diagonal; not drawn, with a note, if r differs between factors). A factor without a finite `sigma` or `mu_star` is omitted and listed. |
 | `morris-convergence` | `canonical_morris` | convergence table | `mu_star` and its CI along `checkpoint_trajectories`, one line per factor. |
 | `morris-rank-reversals` | `canonical_morris` | rank-reversal table | A `factor_a` by `factor_b` map of the probability that the published order of the pair is reversed, at the last checkpoint. Shown as n/a when no probability is published for the pair (for example a tie). |
 | `morris-noise-floor` | `canonical_morris` | `noise-floor.parquet` | Two separate series per trajectory and rank: the intrinsic standard deviation and the Monte Carlo standard error of the mean (not sd +/- mcse). `replication-allocation.json` is published in the pilot phase only; when it is, and its `targetMcse` is finite, the `targetMcse` reference line is drawn on the figure of its `primaryIndicator` only. |
 | `multiscramble-indices` | `multiscramble_sobol` | sensitivity table | `first_order_mean` and `total_order_mean` with their CI at the last checkpoint, that is the largest base sample size N (the title gives N and the number of scrambles). Each actionable factor shows its rank, and the title states the ranking rule of the objective: for `ff`, increasing upper CI bound of the total order (rank 1 = best candidate to fix); for `fp`, decreasing mean first order (rank 1 = most influential factor). Tied factors share their average rank, printed as is (for example 2.5). Non-actionable factors (the seed factor) are grey, hatched, placed apart, and show no rank. |
 | `multiscramble-convergence` | `multiscramble_sobol` | convergence table, governed report | The CI width against the base sample size N of each checkpoint (the number of scrambles stays fixed), per actionable factor, of the order that matches the objective (first order for `fp`, total order for `ff`), plus the maximum over the actionable factors. The seed factor is grey and excluded from that maximum. The stopping criterion reads the primary indicator only: there the maximum is labelled as the criterion and the `ci_width` threshold is drawn when the governed report defines one; on the other indicators the curve is only labelled "max over actionable factors", with no threshold. |
 | `multiscramble-by-scramble` | `multiscramble_sobol` | by-scramble table | One point per scramble and per factor, at the last checkpoint (the largest base sample size N, given in the title). |
-| `by-level` | `grid`, `sobol`, `multiscramble_sobol` | level-summary and factor-variance-share tables | One figure per indicator, one panel per factor (seed last), one box per level in level order: whiskers q05 and q95, box q25 to q75, line at the median, marker at the mean, exactly as published (nothing is recomputed). The panel title gives the published eta squared (the share of variance explained by the factor alone), or "eta² n/a" when none is published. Absent from generations that predate these tables. |
+| `by-level` | `grid`, `sobol`, `multiscramble_sobol` | level-summary and factor-variance-share tables | One figure per indicator, one panel per factor (seed last), one box per level in level order: whiskers q05 and q95, box q25 to q75, line at the median, marker at the mean, exactly as published (nothing is recomputed). The panel title gives the published eta squared (the share of variance explained by the factor alone), or "eta² n/a" when none is published. When no factor level is published, the figure is skipped (listed under `skipped` in `figures.json`), or the command fails if you requested it explicitly. Absent from generations that predate these tables. |
 
 Every confidence interval is drawn exactly as published, never clamped, even
 when a bootstrap interval does not contain its estimate. Every figure carries a
@@ -372,11 +372,14 @@ weight. Factor levels come from the sealed domains (`sobol`,
 observation), `eta2`, `eta2_ci_low`, `eta2_ci_high`. `eta2` is the share of the
 indicator variance explained by the factor's level means. It is the exact
 main-effect share on a complete, balanced design and a descriptive ratio
-otherwise; it is null when the indicator is constant. The confidence interval
-exists only for `sobol`: a seeded percentile bootstrap over rows with
-`bootstrap_resamples` draws at `confidence_level`. Draws with zero total
-variance are skipped; the interval is null if every draw is degenerate or if
-`eta2` is null. `grid` and `multiscramble_sobol` publish null intervals.
+otherwise. It is null when the observed values are all equal (constant
+indicator) or when fewer than two levels are observed (`levels` below 2: no
+main effect can be identified). The confidence interval exists only for
+`sobol`: a seeded percentile bootstrap over rows with `bootstrap_resamples`
+draws at `confidence_level`. Draws whose values are all equal or that hold
+fewer than two levels are skipped; the interval is null if every draw is
+skipped or if `eta2` is null. `grid` and `multiscramble_sobol` publish null
+intervals.
 
 ### `discrete-oat-effects.parquet`
 

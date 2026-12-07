@@ -243,6 +243,10 @@ Before writing that sentence, check:
 - `multiscramble-sobol-convergence.parquet` for stability across checkpoints;
 - `multiscramble-sobol-diagnostics.parquet` for out-of-range values, contrasts, and duplicates;
 - `convergence-evidence.parquet` to see whether the `ci_width` criterion passed;
+- `level-summary.parquet` and `factor-variance-share.parquet` for the output
+  level by level and each factor's main-effect variance share (eta squared,
+  without interval), over the base `A` and `B` rows of every scramble; they are
+  descriptive and do not replace the indices;
 - `governed-report.json` for the campaign status.
 
 Raw indices are not clipped to `[0, 1]`. An out-of-range value from a finite

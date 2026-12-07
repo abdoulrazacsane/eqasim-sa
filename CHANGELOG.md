@@ -6,7 +6,8 @@
 
 - `morris-plane` draws the reference lines sigma/mu* = 0.1 and 0.5 and the
   cone sigma = mu*·sqrt(r)/2 (r = published `trajectories`; omitted with a
-  note when r differs between factors of an indicator), next to sigma = mu*.
+  note when r differs between factors of an indicator; stopped at the top of
+  the diagonal when steeper than it), next to sigma = mu*.
 - `canonical-morris-ranking.parquet` gains a last column,
   `sigma_over_mu_star` (`sigma / mu_star`, nullable: null when `sigma` is
   absent or `mu_star` is 0). `canonical-morris-convergence.parquet` is
@@ -24,12 +25,14 @@
 - `analyze` publishes `level-summary.parquet` and
   `factor-variance-share.parquet` for `grid`, `sobol` and `multiscramble_sobol`:
   per-level summaries and the main-effect variance share (eta squared) of each
-  factor, with a bootstrap interval for `sobol` only. Both are sealed in the
-  analysis manifest.
+  factor, with a bootstrap interval for `sobol` only. eta squared is null when
+  the observed values are all equal or fewer than two levels are observed. Both
+  are sealed in the analysis manifest.
 - `plot` draws a `by-level` figure for `grid`, `sobol` and `multiscramble_sobol`:
   one box per level of each factor (published quantiles and mean) with the
   factor's eta squared in the panel title. It is refused for `discrete_oat` and
-  `canonical_morris`, and absent from generations without the level tables.
+  `canonical_morris`, absent from generations without the level tables, and
+  skipped when no factor level is published.
 
 ## 0.5.1 - 2026-12-07
 

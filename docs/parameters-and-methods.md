@@ -305,7 +305,11 @@ exactly the selected seed count.
 The generated `method: sobol` plan is a noninferential demonstration. It
 uses one scramble, `N(2D+2)` positions, and deterministic row bootstrap. Its
 unchanged `sobol-indices.parquet` ranks decreasing total-order indices and reports
-bootstrap intervals. The analysis manifest records
+bootstrap intervals. From the same bootstrap resamples,
+`sobol-second-order.parquet` gives the second-order index of every pair of
+factors (not published above the 50,000,000-cell work cap) and
+`sobol-summary.parquet` the sum of first-order indices per indicator; see
+[Workflow and results](workflow-and-results.md). The analysis manifest records
 `inferenceStatus: demonstration_noninferential`; do not reinterpret these outputs as
 multi-scramble evidence.
 
