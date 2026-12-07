@@ -172,6 +172,9 @@ campaigns/mon-analyse-sa-grid/
 │           ├── replication-dispersion.parquet
 │           ├── output-summary.parquet
 │           ├── convergence-evidence.parquet  # méthodes scientifiques uniquement
+│           ├── sobol-indices.parquet  # method: sobol
+│           ├── sobol-second-order.parquet  # method: sobol, sous le plafond de travail
+│           ├── sobol-summary.parquet  # method: sobol
 │           └── governed-report.json
 ├── analysis-generation.json
 └── figures/  # écrit par `plot`, hors de la génération scellée
@@ -432,6 +435,49 @@ Colonnes : `indicator`, `factor`, `rank`, `base_sample_size`,
 décroissant. Ce fichier appartient au Sobol de démonstration; son bootstrap de lignes
 reste non inférentiel et le manifeste porte
 `inferenceStatus: demonstration_noninferential`.
+
+### `sobol-second-order.parquet`
+
+Colonnes : `indicator`, `factor_a`, `factor_b`, `second_order`,
+`second_order_ci_low`, `second_order_ci_high`. Une ligne par couple de facteurs
+et par indicateur, soit D(D−1)/2 lignes par indicateur, `seed` compris ;
+`factor_a` précède `factor_b` dans l'ordre scellé des facteurs (triés par nom),
+et les lignes suivent cet ordre. Publié sous le rôle de manifeste
+`secondOrder`.
+
+L'estimateur est l'extension de Saltelli (2002) de celui de
+`sobol-indices.parquet`, sous la même forme symétrique (moyenne des formes
+A→B et B→A). Avec A, B, ABᵢ, BAᵢ centrés sur la moyenne de A et B, et V leur
+variance :
+
+```text
+Vc[j,k] = ( mean(BA_j·AB_k − A·B) + mean(AB_j·BA_k − A·B) ) / (2V)
+S2[j,k] = Vc[j,k] − S1[j] − S1[k]
+```
+
+où S1 sont les valeurs `first_order` publiées. L'intervalle est un intervalle
+de percentiles sur les mêmes rééchantillonnages bootstrap que
+`sobol-indices.parquet` (mêmes tirages, mêmes rééchantillonnages dégénérés
+sautés, même `confidence_level`) : ajouter cette table ne change pas
+`sobol-indices.parquet`. Un indice négatif est publié tel quel, jamais ramené
+à 0.
+
+Le second ordre coûte D(D−1)/2 · N · (B+1) cellules de travail (D facteurs,
+N taille d'échantillon de base, B rééchantillonnages). Au-delà du plafond de
+50 000 000 cellules, la table n'est pas publiée, le rôle `secondOrder` est
+absent et le reste de l'analyse est publié normalement. Ce plafond ne change
+pas les analyses acceptées.
+
+### `sobol-summary.parquet`
+
+Colonnes : `indicator`, `sum_first_order`, `sum_first_order_ci_low`,
+`sum_first_order_ci_high`. Une ligne par indicateur, publiée sous le rôle de
+manifeste `sobolSummary`. `sum_first_order` est la somme des `first_order`
+publiés de l'indicateur, `seed` compris ; son intervalle est un intervalle de
+percentiles de la somme par rééchantillonnage, sur les mêmes rééchantillonnages
+bootstrap que `sobol-indices.parquet`. Une somme nettement inférieure à 1
+signale des interactions entre facteurs. Comme `sobol-indices.parquet`, ces deux
+tables appartiennent au Sobol de démonstration et sont non inférentielles.
 
 ### Sorties Sobol multi-scramble
 

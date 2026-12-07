@@ -64,6 +64,8 @@ OUTPUT_FILENAMES = frozenset(
         "noise-floor.parquet",
         "replication-allocation.json",
         "sobol-indices.parquet",
+        "sobol-second-order.parquet",
+        "sobol-summary.parquet",
         "multiscramble-sobol-indices.parquet",
         "multiscramble-sobol-by-scramble.parquet",
         "multiscramble-sobol-convergence.parquet",

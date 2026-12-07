@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `method: sobol` publishes two new tables from the same bootstrap resamples
+  as `sobol-indices.parquet`, which is unchanged:
+  `sobol-second-order.parquet` (role `secondOrder`: second-order index of
+  every pair of factors per indicator, symmetric Saltelli (2002) estimator
+  using the published first-order indices, with its bootstrap interval) and
+  `sobol-summary.parquet` (role `sobolSummary`: sum of first-order indices per
+  indicator, with its bootstrap interval). The second-order table is not
+  published when D(D−1)/2 · N · (B+1) exceeds the 50,000,000-cell bootstrap
+  work cap; the analysis still succeeds. Negative indices are published as
+  they are.
+
 ## 0.5.1 - 2026-12-07
 
 ### Fixed (breaking)

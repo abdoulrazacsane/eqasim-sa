@@ -170,6 +170,9 @@ campaigns/mon-analyse-sa-grid/
 │           ├── replication-dispersion.parquet
 │           ├── output-summary.parquet
 │           ├── convergence-evidence.parquet  # scientific methods only
+│           ├── sobol-indices.parquet  # method: sobol
+│           ├── sobol-second-order.parquet  # method: sobol, below the work cap
+│           ├── sobol-summary.parquet  # method: sobol
 │           └── governed-report.json
 ├── analysis-generation.json
 └── figures/  # written by `plot`, not part of the sealed generation
@@ -424,6 +427,47 @@ order; ties are broken by ascending factor name.
 This file belongs to demonstration `method: sobol`, whose row bootstrap remains a
 demonstration-only uncertainty calculation. Its analysis manifest contains
 `inferenceStatus: demonstration_noninferential`.
+
+### `sobol-second-order.parquet`
+
+Columns: `indicator`, `factor_a`, `factor_b`, `second_order`,
+`second_order_ci_low`, `second_order_ci_high`. One row per pair of factors and
+per indicator, D(D−1)/2 rows per indicator, `seed` included; `factor_a` comes
+before `factor_b` in the sealed factor order (sorted by name), and rows follow
+that order. Published under the manifest role `secondOrder`.
+
+The estimator is the Saltelli (2002) extension of the one behind
+`sobol-indices.parquet`, in the same symmetric form (mean of the A→B and B→A
+forms). With A, B, ABᵢ, BAᵢ centred on the mean of A and B, and V their
+variance:
+
+```text
+Vc[j,k] = ( mean(BA_j·AB_k − A·B) + mean(AB_j·BA_k − A·B) ) / (2V)
+S2[j,k] = Vc[j,k] − S1[j] − S1[k]
+```
+
+where S1 are the published `first_order` values. The interval is a percentile
+interval over the same bootstrap resamples as `sobol-indices.parquet` (same
+draws, same skipped degenerate resamples, same `confidence_level`), so adding
+this table does not change `sobol-indices.parquet`. Negative estimates are
+published as they are, never set to 0.
+
+The second order costs D(D−1)/2 · N · (B+1) work cells (D factors, N base
+sample size, B bootstrap resamples). Above the safe cap of 50,000,000 cells,
+the table is not published, there is no `secondOrder` role, and the rest of
+the analysis is published normally. This cap does not change which analyses
+are accepted.
+
+### `sobol-summary.parquet`
+
+Columns: `indicator`, `sum_first_order`, `sum_first_order_ci_low`,
+`sum_first_order_ci_high`. One row per indicator, published under the manifest
+role `sobolSummary`. `sum_first_order` is the sum of the published
+`first_order` values of the indicator, `seed` included; its interval is a
+percentile interval of the per-resample sum over the same bootstrap resamples
+as `sobol-indices.parquet`. A sum well below 1 points to interactions between
+factors. Like `sobol-indices.parquet`, both tables belong to demonstration
+`method: sobol` and are non-inferential.
 
 ### Multi-scramble Sobol outputs
 
