@@ -147,6 +147,15 @@ Vous pouvez vérifier que le fichier est produit, que chaque facteur apparaît e
 que les colonnes sont finies. Vous ne devez pas transformer ce tableau fictif en
 phrase telle que « `sampling_rate` explique 28 % avec certitude ».
 
+Deux tables compagnes utilisent les mêmes rééchantillonnages bootstrap :
+`sobol-second-order.parquet` donne l'indice de second ordre de chaque couple de
+facteurs, et `sobol-summary.parquet` la somme des indices de premier ordre par
+indicateur ; une somme nettement inférieure à 1 signale des interactions.
+`level-summary.parquet` et `factor-variance-share.parquet` décrivent la sortie
+modalité par modalité et donnent la part de variance de l'effet principal de
+chaque facteur (eta carré). Les mêmes réserves de démonstration s'appliquent à
+toutes ces tables.
+
 Les estimations brutes peuvent même sortir de `[0, 1]` avec un échantillon fini.
 Cela ne doit pas être masqué ou tronqué : c'est un signal diagnostique de
 l'instabilité de l'estimation.

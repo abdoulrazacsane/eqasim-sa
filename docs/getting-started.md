@@ -328,9 +328,9 @@ The `plan` commands return a JSON object with `status`, `designPositions`, and
 | Stage | Minimum JSON on first execution | Expected files after `run`/`analyze` |
 | --- | --- | --- |
 | Calibration | `plan`: `created`, 3 positions, 3 unique runs; `run`: `completed`, 3 completed | `campaigns/mon-analyse-sa-calibration/plan.parquet`, 3 markers under `runs/`, 3 archives with thirteen files each with eqasim's default `output_formats` (`persons.csv`, ..., `vehicles.csv`, `activities_spatial.gpkg`, ..., `trips_spatial.gpkg`, `age.csv`, `distance.csv`, `nbr_vehicle.csv`) |
-| Grid | `plan`: `created`, 4 positions, 4 unique runs; `run`: 4 completed; `analyze`: `completed` | `analysis-generation.json`; selected generation: `indicators.parquet`, `replication-dispersion.parquet`, `output-summary.parquet`, `governed-report.json` |
+| Grid | `plan`: `created`, 4 positions, 4 unique runs; `run`: 4 completed; `analyze`: `completed` | `analysis-generation.json`; selected generation: `indicators.parquet`, `replication-dispersion.parquet`, `output-summary.parquet`, `level-summary.parquet`, `factor-variance-share.parquet`, `governed-report.json` |
 | Discrete OAT | `plan`: `created`, 8 positions, 6 unique runs; `run`: 6 completed; `analyze`: sensitivity `discrete_oat` | `analysis-generation.json`; selected generation: `indicators.parquet`, `replication-dispersion.parquet`, `discrete-oat-effects.parquet`, `output-summary.parquet`, `governed-report.json` |
-| Sobol | `plan`: `created`, 48 positions, 4 unique runs; `run`: 4 completed; `analyze`: sensitivity `sobol` | `analysis-generation.json`; selected generation: `indicators.parquet`, `sobol-indices.parquet`, `output-summary.parquet`, `governed-report.json` |
+| Sobol | `plan`: `created`, 48 positions, 4 unique runs; `run`: 4 completed; `analyze`: sensitivity `sobol` | `analysis-generation.json`; selected generation: `indicators.parquet`, `sobol-indices.parquet`, `sobol-second-order.parquet`, `sobol-summary.parquet`, `output-summary.parquet`, `level-summary.parquet`, `factor-variance-share.parquet`, `governed-report.json` |
 
 An identical rerun of `plan` returns `unchanged`. For an already complete
 campaign, `run` returns `status: completed` and `total: 0`.

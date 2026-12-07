@@ -355,9 +355,9 @@ Les commandes `plan` renvoient un objet JSON avec `status`, `designPositions` et
 | Étape | JSON minimal à la première exécution | Fichiers attendus après `run`/`analyze` |
 | --- | --- | --- |
 | Calibration | `plan` : `created`, 3 positions, 3 runs uniques ; `run` : `completed`, 3 complétés | `campaigns/mon-analyse-sa-calibration/plan.parquet`, 3 marqueurs sous `runs/`, 3 archives de treize fichiers chacune avec la valeur par défaut d'eqasim pour `output_formats` (`persons.csv`, …, `vehicles.csv`, `activities_spatial.gpkg`, …, `trips_spatial.gpkg`, `age.csv`, `distance.csv`, `nbr_vehicle.csv`) |
-| Grid | `plan` : `created`, 4 positions, 4 runs uniques ; `run` : 4 complétés ; `analyze` : `completed` | `analysis-generation.json` ; génération désignée : `indicators.parquet`, `replication-dispersion.parquet`, `output-summary.parquet`, `governed-report.json` |
+| Grid | `plan` : `created`, 4 positions, 4 runs uniques ; `run` : 4 complétés ; `analyze` : `completed` | `analysis-generation.json` ; génération désignée : `indicators.parquet`, `replication-dispersion.parquet`, `output-summary.parquet`, `level-summary.parquet`, `factor-variance-share.parquet`, `governed-report.json` |
 | OAT discret | `plan` : `created`, 8 positions, 6 runs uniques ; `run` : 6 complétés ; `analyze` : sensibilité `discrete_oat` | `analysis-generation.json` ; génération désignée : `indicators.parquet`, `replication-dispersion.parquet`, `discrete-oat-effects.parquet`, `output-summary.parquet`, `governed-report.json` |
-| Sobol | `plan` : `created`, 48 positions, 4 runs uniques ; `run` : 4 complétés ; `analyze` : sensibilité `sobol` | `analysis-generation.json` ; génération désignée : `indicators.parquet`, `sobol-indices.parquet`, `output-summary.parquet`, `governed-report.json` |
+| Sobol | `plan` : `created`, 48 positions, 4 runs uniques ; `run` : 4 complétés ; `analyze` : sensibilité `sobol` | `analysis-generation.json` ; génération désignée : `indicators.parquet`, `sobol-indices.parquet`, `sobol-second-order.parquet`, `sobol-summary.parquet`, `output-summary.parquet`, `level-summary.parquet`, `factor-variance-share.parquet`, `governed-report.json` |
 
 Une relance identique de `plan` renvoie `unchanged`. Une campagne déjà complète
 renvoie pour `run` `status: completed` et `total: 0`.

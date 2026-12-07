@@ -146,6 +146,13 @@ You can check that the file was produced, that every factor appears, and that
 the columns contain finite values. You must not turn this fictional table into a
 statement such as "`sampling_rate` explains 28% with certainty."
 
+Two companion tables use the same bootstrap resamples: `sobol-second-order.parquet`
+gives the second-order index of each pair of factors, and `sobol-summary.parquet`
+the sum of the first-order indices per indicator; a sum well below 1 points to
+interactions. `level-summary.parquet` and `factor-variance-share.parquet` describe
+the output level by level and give each factor's main-effect variance share (eta
+squared). The same demonstration caveats apply to all of them.
+
 Raw estimates may even fall outside `[0, 1]` with a finite sample. Do not hide or
 truncate them: they are a diagnostic sign of estimation instability.
 
