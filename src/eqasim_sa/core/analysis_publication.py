@@ -69,6 +69,8 @@ OUTPUT_FILENAMES = frozenset(
         "multiscramble-sobol-convergence.parquet",
         "multiscramble-sobol-diagnostics.parquet",
         "output-summary.parquet",
+        "level-summary.parquet",
+        "factor-variance-share.parquet",
         "convergence-evidence.parquet",
         "governed-report.json",
         "captured-run-set.json",

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `analyze` publishes `level-summary.parquet` and
+  `factor-variance-share.parquet` for `grid`, `sobol` and `multiscramble_sobol`:
+  per-level summaries and the main-effect variance share (eta squared) of each
+  factor, with a bootstrap interval for `sobol` only. Both are sealed in the
+  analysis manifest.
+
 ## 0.5.1 - 2026-12-07
 
 ### Fixed (breaking)

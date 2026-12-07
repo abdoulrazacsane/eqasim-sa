@@ -171,6 +171,8 @@ campaigns/mon-analyse-sa-grid/
 │           ├── indicators.parquet
 │           ├── replication-dispersion.parquet
 │           ├── output-summary.parquet
+│           ├── level-summary.parquet  # grid et méthodes de Sobol
+│           ├── factor-variance-share.parquet  # grid et méthodes de Sobol
 │           ├── convergence-evidence.parquet  # méthodes scientifiques uniquement
 │           └── governed-report.json
 ├── analysis-generation.json
@@ -352,6 +354,34 @@ l'écart-type non biaisé `standardDeviation`, `minimum`, les quantiles linéair
 `q05`, `median`, `q95` et `maximum`. Les valeurs sont rejointes à chaque ligne de
 `plan.parquet` : les positions de design structurellement dupliquées conservent
 donc leur poids au lieu d'être réduites aux runId uniques.
+
+### `level-summary.parquet` et `factor-variance-share.parquet`
+
+Produits pour `grid`, `sobol` et `multiscramble_sobol` (ni pour `discrete_oat`,
+`canonical_morris`, ni avec `descriptive_only`). Lignes utilisées : toutes les
+lignes du plan pour `grid` ; seulement les lignes de base `A` et `B`
+(`A:row:i`, `B:row:i`, ou `scramble:s:A|B:row:i` pour le multi-scramble) pour
+les méthodes de Sobol. Les valeurs sont rejointes au plan : les positions de
+design dupliquées conservent donc leur poids. Les niveaux viennent des domaines
+scellés (`sobol`, `multiscramble_sobol`) ou des valeurs triées de tout le plan
+(`grid`) : `level_index` désigne le même niveau pour tous les indicateurs.
+
+`level-summary.parquet` a une ligne par indicateur, facteur et niveau observé :
+`indicator`, `factor`, `is_seed`, `level`, `level_index`, `n`, `mean`, `std`
+(nul si `n` vaut 1), `minimum`, `q05`, `q25`, `median`, `q75`, `q95`,
+`maximum`. Un niveau sans observation est omis.
+
+`factor-variance-share.parquet` a une ligne par indicateur et facteur :
+`indicator`, `factor`, `is_seed`, `levels` (niveaux avec au moins une
+observation), `eta2`, `eta2_ci_low`, `eta2_ci_high`. `eta2` est la part de la
+variance de l'indicateur expliquée par les moyennes par niveau du facteur. C'est
+la part exacte d'effet principal sur un plan complet et équilibré, un rapport
+descriptif sinon ; elle est nulle si l'indicateur est constant. L'intervalle de
+confiance n'existe que pour `sobol` : bootstrap percentile sur les lignes, avec
+`bootstrap_resamples` tirages au niveau `confidence_level`, graine fixée. Les
+tirages de variance totale nulle sont ignorés ; l'intervalle est nul si tous les
+tirages sont dégénérés ou si `eta2` est nulle. `grid` et `multiscramble_sobol`
+publient des intervalles nuls.
 
 ### `discrete-oat-effects.parquet`
 

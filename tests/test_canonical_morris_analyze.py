@@ -878,7 +878,9 @@ def test_other_method_publishes_no_canonical_outputs(tmp_path: Path) -> None:
         "dispersion",
         "governedReport",
         "indicators",
+        "levelSummary",
         "outputSummary",
+        "varianceShare",
     ]
 
 
