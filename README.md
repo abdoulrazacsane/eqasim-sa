@@ -67,7 +67,7 @@ The command examples below are the same in PowerShell, cmd, Bash, and zsh.
 In your eqasim folder (for example `eqasim-france/`):
 
 ```
-uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.1"
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.6.0"
 uv run eqasim-sa init
 ```
 
@@ -89,7 +89,7 @@ eqasim-sa is installed like synpp: as a dependency of your eqasim folder, in
 the eqasim environment. In the eqasim folder (for example `eqasim-france/`):
 
 ```
-uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.1"
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.6.0"
 uv run eqasim-sa --version
 uv run eqasim-sa --help
 ```
@@ -99,7 +99,7 @@ next to eqasim's own dependencies. The `git+https` form needs Git; without
 Git, add the wheel attached to the release on the
 [GitHub release page](https://github.com/abdoulrazacsane/eqasim-sa/releases) by
 its URL (the same on every machine):
-`uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.1/eqasim_sa-0.5.1-py3-none-any.whl"`.
+`uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.6.0/eqasim_sa-0.6.0-py3-none-any.whl"`.
 
 Adding or updating eqasim-sa changes the `pyproject.toml` and `uv.lock` of the
 eqasim folder. Both are part of the eqasim code fingerprint sealed in every

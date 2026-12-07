@@ -13,7 +13,7 @@ qu'un objet JSON complet ait été écrit. `show-config` et `plot` font exceptio
 succès mais écrit ses erreurs en texte brut sur la sortie d'erreur.
 
 `eqasim-sa --version` affiche la version installée en texte brut (par exemple
-`eqasim-sa 0.5.1`) et renvoie 0.
+`eqasim-sa 0.6.0`) et renvoie 0.
 
 eqasim-sa s'installe dans l'environnement du dossier eqasim et s'y lance avec
 `uv run eqasim-sa <commande>` (voir le [démarrage](getting-started.md#installer-avec-uv)).

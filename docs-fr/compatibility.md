@@ -2,7 +2,7 @@
 
 [English](../docs/compatibility.md) | **Français**
 
-Cette page décrit `eqasim-sa` 0.5.1 ; le [journal des modifications](../CHANGELOG.md)
+Cette page décrit `eqasim-sa` 0.6.0 ; le [journal des modifications](../CHANGELOG.md)
 liste ses changements depuis la 0.3.0, parmi lesquels
 les facteurs structurés, le modèle eqasim identifié sans Git, les scripts
 d'analyse, `show-config`, `plot` et, en 0.5.0, l'usage à la manière de synpp :
@@ -38,6 +38,13 @@ La 0.5.1 enregistre le nombre de processus d'eqasim dans la preuve d'exécution
 campagne avec une autre valeur de `processes`. Elle garde la ligne de commande
 et les autres formats ; une campagne planifiée avec la 0.5.0 n'est pas reprise
 par la 0.5.1 : planifiez une nouvelle campagne.
+
+La 0.6.0 ajoute des tables d'analyse (second ordre et somme des premiers ordres
+de Sobol, `sigma_over_mu_star` de Morris, résumés par modalité et eta carré) et
+la figure `by-level` ; les tables et colonnes existantes ne changent pas. Elle
+garde la ligne de commande et les formats de plan et de run ; comme la version
+d'eqasim-sa fait partie du contexte, une campagne planifiée avec la 0.5.1 n'est
+pas reprise par la 0.6.0.
 
 ## Matrice des plans et méthodes
 
@@ -199,6 +206,7 @@ protocole Nantes réel a été planifié ou exécuté.
 
 | Version | Python | Schémas de plan lus/écrits | Manifeste d'analyse | Migration |
 | --- | --- | --- | --- | --- |
+| 0.6.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.1 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.4.4 | `>=3.13,<3.14` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |

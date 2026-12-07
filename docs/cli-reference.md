@@ -13,7 +13,7 @@ prints YAML, never JSON; `plot` prints JSON on success but writes its errors as
 plain text on standard error.
 
 `eqasim-sa --version` prints the installed version as plain text (for example
-`eqasim-sa 0.5.1`) and returns 0.
+`eqasim-sa 0.6.0`) and returns 0.
 
 eqasim-sa is installed in the environment of the eqasim folder and run from
 it, so every example below is written as `uv run eqasim-sa <command> <NAME>`,

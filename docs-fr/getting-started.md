@@ -37,11 +37,11 @@ installée dans son environnement, et chaque commande se lance depuis ce
 dossier. Dans le dossier eqasim (ici `eqasim-france/`) :
 
 ```
-uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.1"
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.6.0"
 uv run eqasim-sa --version
 ```
 
-La seconde commande affiche la version installée, `eqasim-sa 0.5.1`. `uv add`
+La seconde commande affiche la version installée, `eqasim-sa 0.6.0`. `uv add`
 inscrit eqasim-sa parmi les dépendances de développement du `pyproject.toml`
 du dossier eqasim et installe l'environnement de ce dossier ; son `uv.lock`
 enregistre alors la version exacte d'eqasim-sa et de ses dépendances. La
@@ -50,7 +50,7 @@ toutes les machines) la roue (wheel) jointe à la version sur la
 [page des versions GitHub](https://github.com/abdoulrazacsane/eqasim-sa/releases) :
 
 ```
-uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.1/eqasim_sa-0.5.1-py3-none-any.whl"
+uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.6.0/eqasim_sa-0.6.0-py3-none-any.whl"
 ```
 
 Le lockfile référencé dans une méta-configuration (par défaut le `uv.lock` du
