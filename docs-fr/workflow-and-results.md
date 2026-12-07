@@ -370,7 +370,9 @@ Produite au point de contrôle final de `method: canonical_morris`. Colonnes :
 `indicator`, `factor`, rang float `rank`, `rank_ci_low`, `rank_ci_high`,
 `top_k_probability`, `trajectories`, `replications`, `elementary_effects`,
 `delta`, `mu`, `mu_star`, `mu_star_ci_low`, `mu_star_ci_high`, `sigma` nullable,
-`seed_std` nullable, `bootstrap_resamples`, `confidence_level`.
+`seed_std` nullable, `bootstrap_resamples`, `confidence_level` et, en dernière
+colonne, `sigma_over_mu_star` nullable (`sigma / mu_star` ; null si `sigma` est
+absent ou si `mu_star` vaut 0).
 
 Les effets sont d'abord moyennés sur les `R` réplications de chaque trajectoire,
 puis les estimations sont calculées sur les `T` moyennes de trajectoire. Ainsi,
@@ -389,7 +391,7 @@ par défaut. Les bornes de rang utilisent les quantiles empiriques `lower` et
 
 ### `canonical-morris-convergence.parquet`
 
-Contient les mêmes colonnes et calculs que le classement, avec
+Contient les mêmes colonnes et calculs que le classement, hors `sigma_over_mu_star`, avec
 `checkpoint_trajectories` à la place de `trajectories`, pour chaque point de contrôle
 déclaré. Ces lignes alimentent la preuve de convergence gouvernée distincte.
 

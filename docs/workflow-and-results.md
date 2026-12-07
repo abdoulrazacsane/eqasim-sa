@@ -362,7 +362,9 @@ Produced for the final checkpoint of `method: canonical_morris`. Columns are:
 `indicator`, `factor`, float `rank`, `rank_ci_low`, `rank_ci_high`,
 `top_k_probability`, `trajectories`, `replications`, `elementary_effects`,
 `delta`, `mu`, `mu_star`, `mu_star_ci_low`, `mu_star_ci_high`, nullable `sigma`,
-nullable `seed_std`, `bootstrap_resamples`, and `confidence_level`.
+nullable `seed_std`, `bootstrap_resamples`, `confidence_level`, and, as the last
+column, nullable `sigma_over_mu_star` (`sigma / mu_star`; null when `sigma` is
+absent or `mu_star` is 0).
 
 Effects are averaged over the `R` replications within each trajectory before
 the estimates are computed across `T` trajectory means. Consequently,
@@ -381,8 +383,9 @@ is respected.
 
 ### `canonical-morris-convergence.parquet`
 
-Contains the same columns and calculations as the ranking table, replacing
-`trajectories` with `checkpoint_trajectories`, for every declared checkpoint.
+Contains the same columns and calculations as the ranking table, except
+`sigma_over_mu_star`, replacing `trajectories` with `checkpoint_trajectories`,
+for every declared checkpoint.
 Checkpoint rows feed the separately published governed convergence evidence.
 
 ### `canonical-morris-rank-reversals.parquet`

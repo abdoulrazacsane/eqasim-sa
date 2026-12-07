@@ -4,6 +4,10 @@
 
 ### Added
 
+- `canonical-morris-ranking.parquet` gains a last column,
+  `sigma_over_mu_star` (`sigma / mu_star`, nullable: null when `sigma` is
+  absent or `mu_star` is 0). `canonical-morris-convergence.parquet` is
+  unchanged.
 - `method: sobol` publishes two new tables from the same bootstrap resamples
   as `sobol-indices.parquet`, which is unchanged:
   `sobol-second-order.parquet` (role `secondOrder`: second-order index of

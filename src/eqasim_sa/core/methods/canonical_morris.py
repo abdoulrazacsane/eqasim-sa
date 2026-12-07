@@ -636,7 +636,12 @@ def _canonical_morris_tables(
                 )
                 convergence_rows.append(values)
                 if checkpoint == trajectories:
-                    ranking_rows.append(values)
+                    sigma_over_mu_star = (
+                        None
+                        if sigma is None or mu_star == 0
+                        else sigma / mu_star
+                    )
+                    ranking_rows.append((*values, sigma_over_mu_star))
             for left_index, factor_a in enumerate(ordered):
                 for factor_b in ordered[left_index + 1 :]:
                     point_tie = estimates[factor_a][1] == estimates[factor_b][1]
@@ -670,7 +675,7 @@ def _canonical_morris_tables(
                         )
                     )
     convergence_schema = _canonical_effect_schema("checkpoint_trajectories")
-    ranking_schema = _canonical_effect_schema("trajectories")
+    ranking_schema = _canonical_effect_schema("trajectories", ratio=True)
     reversal_schema = pa.schema(
         [
             pa.field("indicator", pa.string(), False),
@@ -844,7 +849,10 @@ def _top_k_weights(values: dict[str, float], top_k: int) -> dict[str, float]:
     return weights
 
 
-def _canonical_effect_schema(trajectory_name: str) -> pa.Schema:
+def _canonical_effect_schema(
+    trajectory_name: str, *, ratio: bool = False
+) -> pa.Schema:
+    ratio_fields = [pa.field("sigma_over_mu_star", pa.float64())] if ratio else []
     return pa.schema(
         [
             pa.field("indicator", pa.string(), False),
@@ -865,5 +873,6 @@ def _canonical_effect_schema(trajectory_name: str) -> pa.Schema:
             pa.field("seed_std", pa.float64()),
             pa.field("bootstrap_resamples", pa.int64(), False),
             pa.field("confidence_level", pa.float64(), False),
+            *ratio_fields,
         ]
     )
