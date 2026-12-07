@@ -102,3 +102,18 @@ def test_catalogue_by_level_refused_for_morris_and_oat(method):
 def test_old_generation_without_the_roles_does_not_apply():
     with pytest.raises(ValueError, match="by-level"):
         select_figures("grid", frozenset({"outputSummary"}), ("by-level",))
+
+
+def test_by_level_without_any_level_is_not_applicable():
+    from eqasim_sa.core.figures.common import FigureNotApplicable
+    from eqasim_sa.core.methods.levels import LEVEL_SUMMARY_SCHEMA, VARIANCE_SHARE_SCHEMA
+
+    empty = StubAnalysis(
+        "grid", "descriptive", REPORT,
+        {
+            "levelSummary": LEVEL_SUMMARY_SCHEMA.empty_table(),
+            "varianceShare": VARIANCE_SHARE_SCHEMA.empty_table(),
+        },
+    )
+    with pytest.raises(FigureNotApplicable, match="no factor levels published"):
+        render_by_level(empty)

@@ -116,6 +116,17 @@ def test_plane_draws_cone_line_from_trajectories():
     assert ys[-1] == pytest.approx(xs[-1] * 2 / 2)
 
 
+def test_plane_cone_line_stops_at_the_top_for_many_trajectories():
+    _, lines = _plane_lines(_effects(checkpoints=(100,)))
+    (cone,) = _cone(lines)
+    (diag,) = [l for l in lines if l.get_label() == "sigma = mu*"]
+    xs, ys = cone.get_data()
+    assert cone.get_label() == "sigma = mu*·sqrt(r)/2, r = 100"
+    assert max(ys) == pytest.approx(max(diag.get_ydata()))
+    assert xs[-1] == pytest.approx(2 * max(diag.get_xdata()) / 10)
+    assert ys[-1] == pytest.approx(xs[-1] * 10 / 2)
+
+
 def test_plane_omits_cone_line_when_trajectories_differ():
     rows = _effects().to_pylist()
     rows[0]["trajectories"] = 6

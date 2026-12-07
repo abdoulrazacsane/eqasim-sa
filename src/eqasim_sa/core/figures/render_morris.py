@@ -98,9 +98,12 @@ def render_morris_plane(analysis: PublishedAnalysis) -> list[RenderedFigure]:
         notes = []
         if len(trajectories) == 1:
             r_count = trajectories.pop()
+            slope = math.sqrt(r_count) / 2
+            # A steep cone stops at y = top so autoscale does not squeeze the points.
+            end = top / slope if slope > 1 else top
             ax.plot(
-                [0.0, top],
-                [0.0, top * math.sqrt(r_count) / 2],
+                [0.0, end],
+                [0.0, end * slope],
                 linestyle="-.",
                 color="grey",
                 label=f"sigma = mu*·sqrt(r)/2, r = {r_count}",

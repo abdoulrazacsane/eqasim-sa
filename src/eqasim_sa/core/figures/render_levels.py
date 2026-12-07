@@ -2,7 +2,12 @@
 
 from matplotlib.figure import Figure
 
-from eqasim_sa.core.figures.common import RenderedFigure, ordered_indicators, stamp
+from eqasim_sa.core.figures.common import (
+    FigureNotApplicable,
+    RenderedFigure,
+    ordered_indicators,
+    stamp,
+)
 from eqasim_sa.core.figures.published import PublishedAnalysis
 
 
@@ -13,6 +18,8 @@ def _title(factor: str, is_seed: bool, eta2: float | None) -> str:
 
 def render_by_level(analysis: PublishedAnalysis) -> list[RenderedFigure]:
     levels = analysis.table("levelSummary")
+    if levels.num_rows == 0:
+        raise FigureNotApplicable("no factor levels published")
     shares = {
         (r["indicator"], r["factor"]): r["eta2"]
         for r in analysis.table("varianceShare").to_pylist()
