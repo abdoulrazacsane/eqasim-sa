@@ -240,29 +240,43 @@ def _evidence(**changes: object) -> ExecutionEvidence:
         invocation=("/usr/bin/test",),
         model_source_sha256="4" * 64,
         model_config_sha256="5" * 64,
+        processes=1,
         eqasim_sa_sha256="6" * 64,
     )
     values.update(changes)
     return ExecutionEvidence(**values)  # type: ignore[arg-type]
 
 
-def test_evidence_v4_round_trip_and_older_rejected() -> None:
+def test_evidence_v5_round_trip_and_older_rejected() -> None:
     evidence = _evidence()
     payload = evidence.canonical_bytes()
     document = json.loads(payload)
 
-    assert evidence.schema_version == 4
-    assert document["schemaVersion"] == 4
+    assert evidence.schema_version == 5
+    assert document["schemaVersion"] == 5
+    assert document["processes"] == 1
     assert "environmentVariables" not in document
     assert document["modelSourceSha256"] == "4" * 64
     assert "modelCommit" not in document
     assert ExecutionEvidence.from_bytes(payload) == evidence
-    assert EXECUTION_EVIDENCE_DOMAIN == b"eqasim-sa:execution-evidence:v4\0"
+    assert EXECUTION_EVIDENCE_DOMAIN == b"eqasim-sa:execution-evidence:v5\0"
 
     with pytest.raises(ValueError):
         _evidence(schema_version=2)
     with pytest.raises(ValueError):
         _evidence(schema_version=3)
+    with pytest.raises(ValueError):
+        _evidence(schema_version=4)
+    v4 = dict(document)
+    v4.pop("processes")
+    v4["schemaVersion"] = 4
+    with pytest.raises(ValueError, match="invalid or noncanonical"):
+        ExecutionEvidence.from_bytes(
+            json.dumps(v4, sort_keys=True, separators=(",", ":")).encode()
+        )
+    for processes in (0, -1, True, 1.0):
+        with pytest.raises(ValueError, match="processes must be a positive integer"):
+            _evidence(processes=processes)
     v3 = dict(document)
     v3["environmentVariables"] = ["PATH"]
     v3["schemaVersion"] = 3

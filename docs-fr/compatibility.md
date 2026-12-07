@@ -2,7 +2,7 @@
 
 [English](../docs/compatibility.md) | **Français**
 
-Cette page décrit `eqasim-sa` 0.5.0 ; le [journal des modifications](../CHANGELOG.md)
+Cette page décrit `eqasim-sa` 0.5.1 ; le [journal des modifications](../CHANGELOG.md)
 liste ses changements depuis la 0.3.0, parmi lesquels
 les facteurs structurés, le modèle eqasim identifié sans Git, les scripts
 d'analyse, `show-config`, `plot` et, en 0.5.0, l'usage à la manière de synpp :
@@ -32,6 +32,12 @@ jour eqasim-sa avec `uv add` modifie le `pyproject.toml` et le `uv.lock` du
 dossier eqasim, qui font partie de l'empreinte du code eqasim, et la version
 d'eqasim-sa fait partie du contexte : une campagne planifiée avec la 0.4 n'est
 pas reprise par la 0.5.0 ; planifiez une nouvelle campagne.
+
+La 0.5.1 enregistre le nombre de processus d'eqasim dans la preuve d'exécution
+(schéma 5), car la population d'eqasim en dépend, et refuse de reprendre une
+campagne avec une autre valeur de `processes`. Elle garde la ligne de commande
+et les autres formats ; une campagne planifiée avec la 0.5.0 n'est pas reprise
+par la 0.5.1 : planifiez une nouvelle campagne.
 
 ## Matrice des plans et méthodes
 
@@ -132,7 +138,7 @@ ci-dessous :
 | --- | --- |
 | Contexte d'exécution (`eqasimSourceSha256`) | `eqasim-sa:context:v3` |
 | Empreinte du code d'eqasim | `eqasim-sa:model-source:v1` |
-| Preuves d'exécution (`schemaVersion: 4`, `modelSourceSha256`) | `eqasim-sa:execution-evidence:v4` |
+| Preuves d'exécution (`schemaVersion: 5`, `modelSourceSha256`, `processes`) | `eqasim-sa:execution-evidence:v5` |
 | Identité logicielle d'`eqasim-sa` | `eqasim-sa:software-identity:v2` |
 | Définition d'indicateur (`tv_distance`, `share`, `value` ; une sortie d'analyse est décrite par `{name, analysis, inputs, separator}`) | `eqasim-sa:indicator-definition:v4` |
 | Résultat d'analyse (analyse, script, entrées, paramètres du run, environnement) | `eqasim-sa:analysis-result:v1` |
@@ -193,6 +199,7 @@ protocole Nantes réel a été planifié ou exécuté.
 
 | Version | Python | Schémas de plan lus/écrits | Manifeste d'analyse | Migration |
 | --- | --- | --- | --- | --- |
+| 0.5.1 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.4.4 | `>=3.13,<3.14` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.4.3 | `>=3.13,<3.14` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |

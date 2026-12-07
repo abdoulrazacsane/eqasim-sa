@@ -13,7 +13,7 @@ qu'un objet JSON complet ait été écrit. `show-config` et `plot` font exceptio
 succès mais écrit ses erreurs en texte brut sur la sortie d'erreur.
 
 `eqasim-sa --version` affiche la version installée en texte brut (par exemple
-`eqasim-sa 0.5.0`) et renvoie 0.
+`eqasim-sa 0.5.1`) et renvoie 0.
 
 eqasim-sa s'installe dans l'environnement du dossier eqasim et s'y lance avec
 `uv run eqasim-sa <commande>` (voir le [démarrage](getting-started.md#installer-avec-uv)).
@@ -301,7 +301,7 @@ Sans `--smoke`, les contrôles sont, dans cet ordre :
 | `eqasimEnvironment` | quand `execution.invocation` se termine par `-m synpp`, l'invocation où ces deux éléments sont remplacés par `-c "import synpp"` doit sortir avec le code 0 ; sinon la sonde est sautée, avec `note: synpp probe skipped: invocation does not end with -m synpp` | `passed`, `skipped`, `failed` |
 | `backend` | le backend `slurm` ne tourne que sous Linux | `passed`, `failed` |
 | `path_length` | chemin le plus long estimé sous `execution.scratch` : arborescence des workers d'eqasim-sa, arborescence de `check --smoke` et 240 caractères pour le cache propre d'eqasim. La limite est de 260 sous Windows (au-delà, le contrôle passe si les chemins longs Windows sont activés, sinon il échoue et indique la longueur maximale de `execution.scratch`), 1024 sous macOS et 4096 sous Linux (au-delà, `warning`). L'estimation figure dans `note` quand le contrôle passe, dans `error` sinon | `passed`, `warning`, `failed` |
-| `same_machine` | les runs terminés de la campagne ont été exécutés sur cette machine avec le même exécutable, les mêmes variables d'environnement, la même configuration du modèle et la même installation d'eqasim-sa (voir [Dépannage](troubleshooting.md#campaign-runs-were-executed-on-another-machine)). `skipped` avant tout run terminé, pour un plan vide et pour le backend `slurm` (comparé sur le nœud de calcul) ; `note` dit lequel | `passed`, `skipped`, `failed` |
+| `same_machine` | les runs terminés de la campagne ont été exécutés sur cette machine avec le même exécutable, les mêmes variables d'environnement, la même configuration du modèle, le même nombre de processus et la même installation d'eqasim-sa (voir [Dépannage](troubleshooting.md#campaign-runs-were-executed-on-another-machine)). `skipped` avant tout run terminé, pour un plan vide et pour le backend `slurm` (comparé sur le nœud de calcul) ; `note` dit lequel | `passed`, `skipped`, `failed` |
 | `diskSpace` | espace durable et scratch d'après les observations disponibles | `passed`, `failed` |
 
 `backend`, `path_length` et `same_machine` n'apparaissent que si la

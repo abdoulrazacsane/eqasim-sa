@@ -24,7 +24,7 @@ uv run --locked --extra test pytest
 
 This development environment is separate from a user installation, where
 eqasim-sa is a dependency of the eqasim folder
-(`uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"`,
+(`uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.1"`,
 see the [README](README.md#install)).
 
 To try your working copy on a real model, add it to the eqasim folder as an
@@ -73,7 +73,7 @@ uv run --locked --extra test pytest
 uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
 git diff --check
 uv build
-uv run --locked python .github/scripts/verify_release_wheel.py dist/eqasim_sa-0.5.0-py3-none-any.whl
+uv run --locked python .github/scripts/verify_release_wheel.py dist/eqasim_sa-0.5.1-py3-none-any.whl
 ```
 
 Inspect the newly built archives. Existing files in `build/` or `dist/` are not

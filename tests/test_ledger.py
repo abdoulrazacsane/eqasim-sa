@@ -301,7 +301,8 @@ def execution_evidence(context_hash: str = "c" * 64) -> ExecutionEvidence:
         ("/usr/bin/python3", "-m", "synpp"),
         "4" * 64,
         "5" * 64,
-        schema_version=4,
+        1,
+        schema_version=5,
         eqasim_sa_sha256="6" * 64,
     )
 

@@ -347,6 +347,7 @@ MACHINE_FIELDS = (
     "environment_sha256",
     "invocation",
     "model_config_sha256",
+    "processes",
     "eqasim_sa_sha256",
 )
 # Plain-language cause of a refusal, per differing evidence field.
@@ -355,6 +356,7 @@ MACHINE_FIELD_CAUSES = {
     "invocation": "executable differs",
     "environment_sha256": "environment differs",
     "model_config_sha256": "model configuration changed",
+    "processes": "process count changed",
     "eqasim_sa_sha256": "eqasim-sa installation changed",
 }
 

@@ -304,7 +304,7 @@ def test_infrastructure_key_change_keeps_plan_and_resume(
     shutil.copytree(tmp_path / "data", tmp_path / "data-copy")
 
     def infrastructure(document: dict) -> None:
-        document["config"].update(processes=2, data_path="../data-copy")
+        document["config"].update(data_path="../data-copy")
         document["working_directory"] = "other-cache"
 
     _edit_config(config, infrastructure)
@@ -314,8 +314,14 @@ def test_infrastructure_key_change_keeps_plan_and_resume(
     resumed = run_from_meta_config(meta)
     assert (resumed["total"], resumed["failed"]) == (1, 1)
     loaded = load_meta_config(meta)
-    assert loaded.execution.processes == 2
     assert loaded.execution.data_path == (tmp_path / "data-copy").resolve()
+
+    # The process count keeps the plan but changes eqasim's population.
+    _edit_config(config, lambda document: document["config"].update(processes=2))
+    assert plan_from_meta_config(meta).status == "unchanged"
+    assert load_meta_config(meta).execution.processes == 2
+    with pytest.raises(ValueError, match=r"process count changed \(differing: processes\)"):
+        run_from_meta_config(meta)
 
 
 @pytest.mark.parametrize(

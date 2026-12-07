@@ -164,7 +164,8 @@ def execution_evidence(context_hash: str) -> ExecutionEvidence:
         invocation=("/usr/bin/test",),
         model_source_sha256="a" * 64,
         model_config_sha256="5" * 64,
-        schema_version=4,
+        processes=1,
+        schema_version=5,
         eqasim_sa_sha256=TEST_EQASIM_SA_SHA256,
     )
 

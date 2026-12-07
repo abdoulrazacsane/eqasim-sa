@@ -185,7 +185,7 @@ the eqasim folder.
 The files under `protocols/nantes-scientific/` are declarations with machine
 placeholders. They cannot be passed directly to `eqasim-sa`, and they are not
 part of the installed package: take them from a copy of the eqasim-sa source
-at the installed version (a clone at tag `v0.5.0`, or the "Source code" archive
+at the installed version (a clone at tag `v0.5.1`, or the "Source code" archive
 of the release), here `$ROOT/eqasim-sa`, where `$ROOT` is the folder that
 contains `eqasim-france/`, `eqasim-data/`, and `mon-analyse-sa/`. The renderer
 requires absolute paths. Render the pilot into the `configs/` folder of the

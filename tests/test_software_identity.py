@@ -105,7 +105,8 @@ def test_execution_evidence_binds_runner_digest() -> None:
         invocation=("/usr/bin/test",),
         model_source_sha256="4" * 64,
         model_config_sha256="5" * 64,
-        schema_version=4,
+        processes=1,
+        schema_version=5,
         eqasim_sa_sha256="6" * 64,
     )
     payload = evidence.canonical_bytes()
@@ -131,6 +132,7 @@ def _evidence_with_executable(executable: str) -> ExecutionEvidence:
         invocation=(executable, "-m", "synpp"),
         model_source_sha256="4" * 64,
         model_config_sha256="5" * 64,
+        processes=1,
         eqasim_sa_sha256="6" * 64,
     )
 

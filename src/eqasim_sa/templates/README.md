@@ -44,8 +44,10 @@ as is `campaign`. A rerun of `init` compares these values, as written, with what
 machine changes: to move the project to another machine, edit these values by
 hand in every starter and update `eqasim-sa.yml` to match; a rerun with an
 `eqasim-sa.yml` that still holds the old values is refused. You never need to
-rerun `init` to keep working. `workers` and `machine_options.processes` are
-yours to change.
+rerun `init` to keep working. `workers` is yours to change.
+`machine_options.processes` is too, but only before the first run: eqasim's
+statistical matching draws one random stream per process, so the population
+depends on it, and `run` refuses to resume a campaign with another value.
 
 Run every command below from the eqasim folder: the folder that contains
 `eqasim-sa.yml`, in whose environment eqasim-sa is installed (for example as a

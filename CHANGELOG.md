@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.1 - 2026-12-07
+
+### Fixed (breaking)
+
+- A campaign could be resumed with another `processes` value, and two runs
+  with the same `runId` could then hold different populations. eqasim's
+  statistical matching splits the population into one chunk per process, each
+  with its own random stream: with the same seed, `processes: 1` and
+  `processes: 4` match 1397 of 1488 persons to another survey person (Nantes,
+  `sampling_rate: 0.001`). Execution evidence (schema 5, domain
+  `eqasim-sa:execution-evidence:v5`) now records `processes`; `run` and the
+  `same_machine` item of `check` refuse a campaign whose runs used another
+  value (`process count changed`), and a scientific analysis requires the same
+  value in every selected run. `processes` still does not enter the `runId`.
+  Choose it before the first run. Campaigns whose runs carry schema 4 evidence
+  are refused: prepare a new campaign.
+
 ## 0.5.0 - 2026-11-30
 
 eqasim-sa is now used like synpp: it is installed as a dependency of the eqasim

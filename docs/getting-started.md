@@ -37,11 +37,11 @@ the eqasim environment, and run from that folder. In the eqasim folder (here
 `eqasim-france/`):
 
 ```
-uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.1"
 uv run eqasim-sa --version
 ```
 
-The second command prints the installed version, `eqasim-sa 0.5.0`. `uv add`
+The second command prints the installed version, `eqasim-sa 0.5.1`. `uv add`
 records eqasim-sa among the development dependencies of the `pyproject.toml`
 of the eqasim folder and installs the environment of that folder; its
 `uv.lock` now records the exact eqasim-sa version, next to eqasim's own
@@ -51,7 +51,7 @@ Git. Without Git, add the wheel attached to the release on the
 its URL (the same on every machine):
 
 ```
-uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.0/eqasim_sa-0.5.0-py3-none-any.whl"
+uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.1/eqasim_sa-0.5.1-py3-none-any.whl"
 ```
 
 Adding or updating eqasim-sa changes the `pyproject.toml` and `uv.lock` of the

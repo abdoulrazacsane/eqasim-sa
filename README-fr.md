@@ -69,7 +69,7 @@ cmd.
 Dans votre dossier eqasim (par exemple `eqasim-france/`) :
 
 ```
-uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.1"
 uv run eqasim-sa init
 ```
 
@@ -93,7 +93,7 @@ exemple `eqasim-france/`), installée dans l'environnement de ce dossier, et
 on le lance depuis ce dossier. Dans le dossier eqasim :
 
 ```
-uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.0"
+uv add --dev "eqasim-sa @ git+https://github.com/abdoulrazacsane/eqasim-sa@v0.5.1"
 uv run eqasim-sa --version
 ```
 
@@ -103,7 +103,7 @@ alors la version exacte d'eqasim-sa et de ses dépendances. Cette commande
 utilise Git ; sans Git, ajoutez par son URL (la même sur toutes les machines)
 la roue (wheel) jointe à la version sur la
 [page des versions GitHub](https://github.com/abdoulrazacsane/eqasim-sa/releases) :
-`uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.0/eqasim_sa-0.5.0-py3-none-any.whl"`.
+`uv add --dev "eqasim-sa @ https://github.com/abdoulrazacsane/eqasim-sa/releases/download/v0.5.1/eqasim_sa-0.5.1-py3-none-any.whl"`.
 
 `pyproject.toml` et `uv.lock` font partie de l'empreinte du code d'eqasim et du
 contexte scellé de chaque plan. Ajouter ou mettre à jour eqasim-sa les modifie :

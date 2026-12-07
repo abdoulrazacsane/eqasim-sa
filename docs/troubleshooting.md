@@ -660,7 +660,7 @@ study. The PC never submits jobs.
 Full message: `campaign runs were executed on another machine or with other
 inputs: <causes> (differing: ...); prepare a new campaign on this machine`.
 Cause: completed runs of the campaign carry execution evidence (executable path and
-hash, child environment, invocation, model config, `eqasim-sa` identity) that
+hash, child environment, invocation, model config, process count, `eqasim-sa` identity) that
 differs from this machine. A campaign runs entirely on one machine, so `run`
 refuses to resume it and `check` reports the `same_machine` item as failed. The
 message names each cause in plain words, followed by the `differing` fields:
@@ -669,7 +669,8 @@ message names each cause in plain words, followed by the `differing` fields:
 | --- | --- | --- |
 | `executable differs` | `executable_sha256`, `invocation` | another machine, or the eqasim environment was reinstalled or moved |
 | `environment differs` | `environment_sha256` | another machine, or a different shell environment (virtual environment, `PATH`, other variables) |
-| `model configuration changed` | `model_config_sha256` | the eqasim `model.config` file was edited since the first runs (machine-only keys such as `data_path` or `processes` excepted) |
+| `model configuration changed` | `model_config_sha256` | the eqasim `model.config` file was edited since the first runs (machine-only keys such as `data_path` excepted) |
+| `process count changed` | `processes` | `machine_options.processes` (or `processes` in the eqasim config) differs from the first runs; eqasim's population depends on it |
 | `eqasim-sa installation changed` | `eqasim_sa_sha256` | `eqasim-sa` was updated or reinstalled |
 
 `environment differs` does not say which variable changed. The runs record

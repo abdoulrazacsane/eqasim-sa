@@ -218,6 +218,7 @@ class ExecutionSeal:
         invocation: Sequence[str],
         environment: Mapping[str, str],
         software_identity: SoftwareIdentity,
+        processes: int,
     ) -> None:
         child_environment = normalized_child_environment(environment)
         if not all(
@@ -263,6 +264,7 @@ class ExecutionSeal:
             invocation=self.invocation,
             model_source_sha256=model_source_sha256,
             model_config_sha256=model_config_sha256(self.model_config_bytes),
+            processes=processes,
             eqasim_sa_sha256=software_identity.sha256,
         ).canonical_bytes()
 
@@ -324,7 +326,10 @@ def model_config_sha256(config_bytes: bytes) -> str:
 
     It hashes the experiment-defining document sealed by the plan
     (``modelDocument``), so a machine-only edit of the config (``data_path``,
-    ``processes``...) does not block resuming a campaign.
+    ``java_memory``...) does not block resuming a campaign. ``processes`` is
+    excluded here too but recorded on its own in the evidence: eqasim's
+    statistical matching draws one random stream per process, so the process
+    count changes the population.
     """
 
     document = load_yaml_source(config_bytes.decode("utf-8"))
@@ -363,6 +368,7 @@ def current_machine_identity(
         environment_sha256=child_environment_sha256(child_environment),
         invocation=invocation,
         model_config_sha256=model_config_sha256(meta.model_bytes),
+        processes=meta.execution.processes,
         eqasim_sa_sha256=meta.software_identity.sha256,
     )
 
@@ -390,5 +396,6 @@ def create_execution_seal(
         invocation=meta.execution.invocation,
         environment=os.environ if environment is None else environment,
         software_identity=meta.software_identity,
+        processes=meta.execution.processes,
     )
 

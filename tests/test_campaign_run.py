@@ -354,7 +354,8 @@ def test_execution_seal_freezes_child_environment_and_absolute_invocation(
     assert frozen_record.is_file() and not changed_record.exists()
     assert secret.encode() not in (manifest.execution_evidence or b"")
     assert b"EQASIM_TEST_SECRET" not in (manifest.execution_evidence or b"")
-    assert evidence.schema_version == 4
+    assert evidence.schema_version == 5
+    assert evidence.processes == loaded.execution.processes
     assert evidence.eqasim_sa_sha256 == loaded.eqasim_sa_sha256
 
 
@@ -1609,6 +1610,7 @@ def _evidence() -> ExecutionEvidence:
         invocation=(os.path.abspath("python"),),
         model_source_sha256="5" * 64,
         model_config_sha256="6" * 64,
+        processes=1,
         eqasim_sa_sha256="7" * 64,
     )
 
@@ -1638,6 +1640,7 @@ def test_resume_with_other_executable_is_refused() -> None:
         ("invocation", (os.path.abspath("other"),), "executable differs"),
         ("environment_sha256", "0" * 64, "environment differs"),
         ("model_config_sha256", "0" * 64, "model configuration changed"),
+        ("processes", 4, "process count changed"),
         ("eqasim_sa_sha256", "0" * 64, "eqasim-sa installation changed"),
     ],
 )
@@ -1681,6 +1684,29 @@ def test_resume_refusal_lists_each_cause_once() -> None:
         "campaign runs were executed on another machine or with other inputs: "
         "executable differs, model configuration changed (differing: "
         "executable_sha256, invocation, model_config_sha256);"
+    )
+
+
+def test_resume_with_another_process_count_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """eqasim's matching draws one random stream per process: 1 and 4 differ."""
+    from eqasim_sa.adapters.execution_seal import current_machine_identity
+    from eqasim_sa.core.run import require_same_machine
+
+    meta, evidence = _completed_spy_campaign(tmp_path, monkeypatch)
+    assert evidence.processes == 1
+    require_same_machine({"r": evidence}, current_machine_identity(load_meta_config(meta)))
+
+    meta.write_text(meta.read_text() + "  machine_options:\n    processes: 4\n")
+    with pytest.raises(ValueError) as error:
+        require_same_machine(
+            {"r": evidence}, current_machine_identity(load_meta_config(meta))
+        )
+    assert str(error.value) == (
+        "campaign runs were executed on another machine or with other inputs: "
+        "process count changed (differing: processes); "
+        "prepare a new campaign on this machine"
     )
 
 

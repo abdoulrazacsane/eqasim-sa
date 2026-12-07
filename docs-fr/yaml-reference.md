@@ -136,7 +136,8 @@ calibration:
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
 # the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
 # them when it is rerun: edit them only when the machine changes. workers
-# and machine_options.processes are yours: change them freely.
+# is yours: change it freely. Choose machine_options.processes before the
+# first run: eqasim's population depends on it, so run refuses a change.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -186,8 +187,11 @@ Lisez-le de haut en bas :
   chemins du dossier eqasim, de son fichier de configuration, des données et
   du répertoire de travail temporaire sur cette machine. `init` les remplit
   (avec `campaign`) à partir d'`eqasim-sa.yml` et une relance d'`init` les compare : ne les modifiez que
-  si la machine change ; `workers` et `machine_options.processes` sont à vous
-  et se modifient librement. `config: "config.yml"` est lu depuis le dossier
+  si la machine change ; `workers` est à vous et se modifie librement.
+  `machine_options.processes` aussi, mais seulement avant le premier run :
+  l'appariement statistique d'eqasim tire un flux aléatoire par processus, la
+  population en dépend donc, et `run` refuse de reprendre une campagne avec une
+  autre valeur. `config: "config.yml"` est lu depuis le dossier
   eqasim (`model.root`). `init` écrit ces chemins entre guillemets ; avec ou
   sans guillemets, YAML lit le même texte.
 
@@ -1261,7 +1265,12 @@ en un répertoire existant sans traverser de lien symbolique. Pour SLURM,
 
 Les options machine ne contribuent pas au `runId` : elles décrivent
 l'infrastructure, pas un facteur scientifique. Elles ne sont appliquées qu'au
-moment de l'exécution. Un paramètre scientifique comme `sampling_rate` est
+moment de l'exécution. `processes` est l'exception qui compte : l'appariement
+statistique d'eqasim découpe la population en un bloc par processus, chacun
+avec son propre flux aléatoire, donc la même graine donne une autre population
+avec un autre nombre de processus. La preuve d'exécution de chaque run
+enregistre donc `processes`, et une campagne n'est reprise qu'avec la valeur de
+ses premiers runs. Un paramètre scientifique comme `sampling_rate` est
 refusé ici ; faites-le varier sous `parameters`.
 
 ### `slurm`
@@ -1630,7 +1639,8 @@ calibration:
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
 # the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
 # them when it is rerun: edit them only when the machine changes. workers
-# and machine_options.processes are yours: change them freely.
+# is yours: change it freely. Choose machine_options.processes before the
+# first run: eqasim's population depends on it, so run refuses a change.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -1691,7 +1701,8 @@ calibration:
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
 # the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
 # them when it is rerun: edit them only when the machine changes. workers
-# and machine_options.processes are yours: change them freely.
+# is yours: change it freely. Choose machine_options.processes before the
+# first run: eqasim's population depends on it, so run refuses a change.
 model:
   root: "../../eqasim-france"
   config: "config.yml"
@@ -1783,7 +1794,8 @@ calibration:
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
 # the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
 # them when it is rerun: edit them only when the machine changes. workers
-# and machine_options.processes are yours: change them freely.
+# is yours: change it freely. Choose machine_options.processes before the
+# first run: eqasim's population depends on it, so run refuses a change.
 model:
   root: ../../eqasim-france
   config: config.yml

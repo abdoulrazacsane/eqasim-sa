@@ -12,8 +12,8 @@ JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
 ResolvedConfig: TypeAlias = dict[str, JsonValue]
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 CHILD_ENVIRONMENT_DOMAIN = b"eqasim-sa:child-environment:v1\0"
-EXECUTION_EVIDENCE_DOMAIN = b"eqasim-sa:execution-evidence:v4\0"
-EXECUTION_EVIDENCE_SCHEMA_VERSION = 4
+EXECUTION_EVIDENCE_DOMAIN = b"eqasim-sa:execution-evidence:v5\0"
+EXECUTION_EVIDENCE_SCHEMA_VERSION = 5
 
 
 def _recorded_absolute(path: str) -> bool:
@@ -38,6 +38,7 @@ class MachineIdentity:
     environment_sha256: str
     invocation: tuple[str, ...]
     model_config_sha256: str
+    processes: int
     eqasim_sa_sha256: str | None
 
 
@@ -52,6 +53,7 @@ class ExecutionEvidence:
     invocation: tuple[str, ...]
     model_source_sha256: str
     model_config_sha256: str
+    processes: int
     schema_version: int = EXECUTION_EVIDENCE_SCHEMA_VERSION
     eqasim_sa_sha256: str | None = None
 
@@ -89,6 +91,8 @@ class ExecutionEvidence:
             or not _recorded_absolute(self.invocation[0])
         ):
             raise ValueError("execution evidence invocation must use an absolute executable")
+        if type(self.processes) is not int or self.processes <= 0:
+            raise ValueError("execution evidence processes must be a positive integer")
 
     def _descriptor(self) -> dict[str, object]:
         descriptor = {
@@ -99,6 +103,7 @@ class ExecutionEvidence:
             "invocation": list(self.invocation),
             "modelSourceSha256": self.model_source_sha256,
             "modelConfigSha256": self.model_config_sha256,
+            "processes": self.processes,
             "schemaVersion": self.schema_version,
             "eqasimSaSha256": self.eqasim_sa_sha256,
         }
@@ -139,6 +144,7 @@ class ExecutionEvidence:
                 "invocation",
                 "modelSourceSha256",
                 "modelConfigSha256",
+                "processes",
                 "schemaVersion",
                 "eqasimSaSha256",
             }
@@ -157,6 +163,7 @@ class ExecutionEvidence:
                 invocation=tuple(document["invocation"]),
                 model_source_sha256=document["modelSourceSha256"],
                 model_config_sha256=document["modelConfigSha256"],
+                processes=document["processes"],
                 schema_version=schema_version,
                 eqasim_sa_sha256=document.get("eqasimSaSha256"),
             )

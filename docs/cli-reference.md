@@ -13,7 +13,7 @@ prints YAML, never JSON; `plot` prints JSON on success but writes its errors as
 plain text on standard error.
 
 `eqasim-sa --version` prints the installed version as plain text (for example
-`eqasim-sa 0.5.0`) and returns 0.
+`eqasim-sa 0.5.1`) and returns 0.
 
 eqasim-sa is installed in the environment of the eqasim folder and run from
 it, so every example below is written as `uv run eqasim-sa <command> <NAME>`,
@@ -300,7 +300,7 @@ Without `--smoke`, the checks are, in this order:
 | `eqasimEnvironment` | when `execution.invocation` ends with `-m synpp`, the invocation with those two elements replaced by `-c "import synpp"` must exit 0; otherwise the probe is skipped, with `note: synpp probe skipped: invocation does not end with -m synpp` | `passed`, `skipped`, `failed` |
 | `backend` | the `slurm` backend runs only on Linux | `passed`, `failed` |
 | `path_length` | estimated longest path below `execution.scratch`: eqasim-sa's worker layout, the `check --smoke` layout, and 240 characters for eqasim's own cache. The limit is 260 on Windows (passes above it when Windows long paths are enabled, otherwise fails and says how short `execution.scratch` must be), 1024 on macOS and 4096 on Linux (a `warning` above it). The estimate is in `note` when the item passes, in `error` otherwise | `passed`, `warning`, `failed` |
-| `same_machine` | the completed runs of the campaign were executed on this machine with the same executable, environment variables, model configuration, and eqasim-sa installation (see [Troubleshooting](troubleshooting.md#campaign-runs-were-executed-on-another-machine)). `skipped` before any completed run, for an empty plan, and for the `slurm` backend (compared on the compute node); `note` says which | `passed`, `skipped`, `failed` |
+| `same_machine` | the completed runs of the campaign were executed on this machine with the same executable, environment variables, model configuration, process count, and eqasim-sa installation (see [Troubleshooting](troubleshooting.md#campaign-runs-were-executed-on-another-machine)). `skipped` before any completed run, for an empty plan, and for the `slurm` backend (compared on the compute node); `note` says which | `passed`, `skipped`, `failed` |
 | `diskSpace` | durable and scratch space based on available observations | `passed`, `failed` |
 
 `backend`, `path_length`, and `same_machine` appear only when the

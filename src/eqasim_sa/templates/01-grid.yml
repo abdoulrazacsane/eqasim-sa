@@ -32,7 +32,8 @@ calibration:
 # eqasim-sa init fills in campaign (above), the paths below and, when given,
 # the eqasim command, from eqasim-sa.yml in the eqasim folder, and compares
 # them when it is rerun: edit them only when the machine changes. workers
-# and machine_options.processes are yours: change them freely.
+# is yours: change it freely. Choose machine_options.processes before the
+# first run: eqasim's population depends on it, so run refuses a change.
 model:
   root: @MODEL_ROOT@
   config: @MODEL_CONFIG@

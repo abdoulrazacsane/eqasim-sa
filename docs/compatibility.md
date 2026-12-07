@@ -2,7 +2,7 @@
 
 **English** | [Français](../docs-fr/compatibility.md)
 
-This page describes `eqasim-sa` 0.5.0; the [changelog](../CHANGELOG.md) lists
+This page describes `eqasim-sa` 0.5.1; the [changelog](../CHANGELOG.md) lists
 its changes since 0.3.0, among them structured factors,
 an eqasim model identified without Git, analysis scripts, `show-config`,
 `plot`, and, in 0.5.0, the synpp-style use: eqasim-sa is installed in the
@@ -27,6 +27,11 @@ the machine-specific values, so a rerun of `init` on a 0.4 study lists them in
 `pyproject.toml` and `uv.lock` of the eqasim folder, which are part of the
 eqasim code fingerprint, and the eqasim-sa version is part of the context: a
 campaign planned with 0.4 is not resumed by 0.5.0; plan a new campaign.
+
+0.5.1 records the eqasim process count in the execution evidence (schema 5),
+because eqasim's population depends on it, and refuses to resume a campaign
+with another `processes`. It keeps the command line and the other formats; a
+campaign planned with 0.5.0 is not resumed by 0.5.1; plan a new campaign.
 
 ## Plan and method matrix
 
@@ -125,7 +130,7 @@ Plans and their evidence use exactly the domains below:
 | --- | --- |
 | Execution context (`eqasimSourceSha256`) | `eqasim-sa:context:v3` |
 | eqasim code fingerprint | `eqasim-sa:model-source:v1` |
-| Execution evidence (`schemaVersion: 4`, `modelSourceSha256`) | `eqasim-sa:execution-evidence:v4` |
+| Execution evidence (`schemaVersion: 5`, `modelSourceSha256`, `processes`) | `eqasim-sa:execution-evidence:v5` |
 | `eqasim-sa` software identity | `eqasim-sa:software-identity:v2` |
 | Indicator definition (`tv_distance`, `share`, `value`; an analysis output is described by `{name, analysis, inputs, separator}`) | `eqasim-sa:indicator-definition:v4` |
 | Analysis result (analysis, script, inputs, run parameters, environment) | `eqasim-sa:analysis-result:v1` |
@@ -181,6 +186,7 @@ Nantes protocol has been planned or executed.
 
 | Release | Python | Plan schemas read/written | Analysis manifest | Migration |
 | --- | --- | --- | --- | --- |
+| 0.5.1 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.4.4 | `>=3.13,<3.14` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.4.3 | `>=3.13,<3.14` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
