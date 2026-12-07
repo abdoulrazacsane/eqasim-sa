@@ -153,3 +153,16 @@ def test_eta2_bootstrap_is_deterministic() -> None:
     second = level_tables(plan, rows, "grid", **kw)[1].to_pylist()[0]
     assert first == second
     assert 0 <= first["eta2_ci_low"] <= first["eta2"] <= first["eta2_ci_high"] <= 1
+
+
+def test_grid_level_index_is_stable_across_indicators_missing_a_level() -> None:
+    points = [{"a": a, "seed": s} for a in (0, 1, 2) for s in (1, 2)]
+    plan, ids = _grid_plan(points)
+    rows = [(i, "full", float(p["a"])) for i, p in zip(ids, points)]
+    rows += [(i, "partial", float(p["a"])) for i, p in zip(ids, points) if p["a"] != 0]
+    summary, _ = level_tables(plan, rows, "grid")
+    index = _dicts(summary, "indicator", "level")
+    assert index[("full", "1")]["level_index"] == 1
+    assert index[("partial", "1")]["level_index"] == 1
+    assert index[("partial", "2")]["level_index"] == 2
+    assert ("partial", "0") not in index

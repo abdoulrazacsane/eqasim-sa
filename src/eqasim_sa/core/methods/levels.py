@@ -109,7 +109,9 @@ def level_tables(
     ]
     if method == "grid":
         factors = {
-            name: None for name in plan.column_names if name not in _GRID_EXCLUDED
+            name: sorted({columns[name][i] for i in keep})
+            for name in plan.column_names
+            if name not in _GRID_EXCLUDED
         }
     else:
         factors = _sealed_domains(plan, method)
@@ -128,7 +130,7 @@ def level_tables(
         values = np.array([lookup[columns["runId"][i]] for i in selected])
         for factor, domain in factors.items():
             raw = [columns[factor][i] for i in selected]
-            order = sorted(set(raw)) if domain is None else domain
+            order = domain
             index = {value: position for position, value in enumerate(order)}
             codes = np.array([index[value] for value in raw], dtype=np.int64)
             present = []
@@ -142,7 +144,7 @@ def level_tables(
                     {
                         "indicator": indicator,
                         "factor": factor,
-                        "is_seed": factor == "seed" and domain is not None,
+                        "is_seed": factor == "seed" and method != "grid",
                         "level": _label(level),
                         "level_index": position,
                         "n": len(group),
@@ -171,7 +173,7 @@ def level_tables(
                 {
                     "indicator": indicator,
                     "factor": factor,
-                    "is_seed": factor == "seed" and domain is not None,
+                    "is_seed": factor == "seed" and method != "grid",
                     "levels": len(present),
                     "eta2": eta2,
                     "eta2_ci_low": low,
