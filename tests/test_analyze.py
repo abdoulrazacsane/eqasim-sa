@@ -3172,10 +3172,29 @@ def test_analysis_publishes_level_tables(tmp_path: Path, method: str) -> None:
 
 
 @pytest.mark.usefixtures("synthetic_indicator")
-def test_morris_and_oat_publish_no_level_tables(tmp_path: Path) -> None:
-    root = _discrete_oat_campaign(tmp_path)
-    _analyze(
-        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
-    )
+@pytest.mark.parametrize("method", ["canonical_morris", "discrete_oat"])
+def test_morris_and_oat_publish_no_level_tables(tmp_path: Path, method: str) -> None:
+    if method == "canonical_morris":
+        # Imported here: that module imports this one.
+        from tests.test_canonical_morris_analyze import _completed_campaign
+
+        design, indicator = _completed_campaign(tmp_path)
+        root = design.campaign_root
+        _analyze(
+            root,
+            (indicator,),
+            completeness_threshold=1.0,
+            method="canonical_morris",
+            bootstrap_resamples=design.bootstrap_resamples,
+            confidence_level=design.confidence_level,
+            convergence_checkpoints=design.convergence_checkpoints,
+            screening_top_k=design.screening_top_k,
+        )
+    else:
+        root = _discrete_oat_campaign(tmp_path)
+        _analyze(
+            root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+        )
     outputs = json.loads((root / "analysis-generation.json").read_text())["outputs"]
+    assert "sensitivity" in outputs
     assert "levelSummary" not in outputs and "varianceShare" not in outputs

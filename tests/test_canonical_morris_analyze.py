@@ -1019,3 +1019,18 @@ def test_application_refuses_canonical_meta_or_run_id_substitution_before_analyz
     with pytest.raises(ValueError, match="mismatch"):
         analyze_from_meta_config(meta_path)
     assert called == []
+
+
+def test_ranking_ratio_is_null_when_mu_star_is_zero(tmp_path: Path) -> None:
+    design, table, _ = _tables(tmp_path)
+    rows = [
+        (row["runId"], VALUE, 2.0 * row["a"])
+        for row in {r["runId"]: r for r in table.to_pylist()}.values()
+    ]
+    ranking, _, _ = _analyze_tables(design, table, rows)
+    by_factor = {row["factor"]: row for row in ranking.to_pylist()}
+    assert by_factor["b"]["mu_star"] == 0.0
+    assert by_factor["b"]["sigma_over_mu_star"] is None
+    assert by_factor["a"]["sigma_over_mu_star"] == (
+        by_factor["a"]["sigma"] / by_factor["a"]["mu_star"]
+    )
