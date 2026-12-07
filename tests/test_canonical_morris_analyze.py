@@ -120,6 +120,7 @@ def test_canonical_point_statistics_use_salib_with_replication_mean_outputs(
             pa.field("seed_std", pa.float64()),
             pa.field("bootstrap_resamples", pa.int64(), False),
             pa.field("confidence_level", pa.float64(), False),
+            pa.field("sigma_over_mu_star", pa.float64()),
         ]
     )
     result = {row["factor"]: row for row in ranking.to_pylist()}
@@ -426,6 +427,34 @@ def _completed_campaign(tmp_path: Path, **changes):  # type: ignore[no-untyped-d
         )
     indicator = scientific_indicator("value")
     return design, indicator
+
+
+def test_ranking_publishes_sigma_over_mu_star_last_and_convergence_unchanged(
+    tmp_path: Path,
+) -> None:
+    design, indicator = _completed_campaign(tmp_path)
+    result = analyze(
+        design.campaign_root,
+        (indicator,),
+        campaign="test",
+        completeness_threshold=1.0,
+        method="canonical_morris",
+        bootstrap_resamples=design.bootstrap_resamples,
+        confidence_level=design.confidence_level,
+        convergence_checkpoints=design.convergence_checkpoints,
+        screening_top_k=design.screening_top_k,
+    )
+    ranking = pq.read_table(result.sensitivity_path)
+    assert ranking.column_names[-1] == "sigma_over_mu_star"
+    assert ranking.num_rows > 0
+    for row in ranking.to_pylist():
+        if row["sigma"] is None or row["mu_star"] == 0:
+            assert row["sigma_over_mu_star"] is None
+        else:
+            assert row["sigma_over_mu_star"] == row["sigma"] / row["mu_star"]
+    convergence = pq.read_table(result.convergence_path)
+    assert "sigma_over_mu_star" not in convergence.column_names
+    assert convergence.column_names[-1] == "confidence_level"
 
 
 @pytest.mark.parametrize("completed_count", [0, 1])

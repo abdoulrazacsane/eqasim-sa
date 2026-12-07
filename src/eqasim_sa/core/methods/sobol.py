@@ -12,7 +12,10 @@ from scipy.stats import qmc
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.run import validate_model_document
-from eqasim_sa.core.methods.common import validate_bootstrap_resamples
+from eqasim_sa.core.methods.common import (
+    MAX_BOOTSTRAP_WORK_CELLS,
+    validate_bootstrap_resamples,
+)
 from eqasim_sa.core.methods.sobol_plan import (
     validate_sobol_bootstrap_work,
     validate_sobol_effective_hybrid_contrasts,
@@ -27,7 +30,7 @@ BOOTSTRAP_DOMAIN = b"eqasim-sa:bootstrap:sobol:v1\0"
 SOBOL_DOMAIN = b"eqasim-sa:design:sobol:v1\0"
 
 
-def _sobol_estimates(f_a, f_b, f_ab, f_ba, indicator: str):  # type: ignore[no-untyped-def]
+def _sobol_centered(f_a, f_b, f_ab, f_ba, indicator: str):  # type: ignore[no-untyped-def]
     arrays = tuple(
         np.asarray(value, dtype=np.float64) for value in (f_a, f_b, f_ab, f_ba)
     )
@@ -41,6 +44,11 @@ def _sobol_estimates(f_a, f_b, f_ab, f_ba, indicator: str):  # type: ignore[no-u
         raise ValueError(
             f"Sobol indicator {indicator!r} has constant or invalid variance"
         )
+    return a, b, ab, ba, variance
+
+
+def _sobol_estimates(f_a, f_b, f_ab, f_ba, indicator: str):  # type: ignore[no-untyped-def]
+    a, b, ab, ba, variance = _sobol_centered(f_a, f_b, f_ab, f_ba, indicator)
     first = (np.mean(b * (ab - a), axis=1) + np.mean(a * (ba - b), axis=1)) / (
         2 * variance
     )
@@ -52,42 +60,118 @@ def _sobol_estimates(f_a, f_b, f_ab, f_ba, indicator: str):  # type: ignore[no-u
     return first, total
 
 
-def _sobol_bootstrap(
-    f_a, f_b, f_ab, f_ba, count: int, confidence: float, design: bytes, indicator: str
+def _sobol_second_order(  # type: ignore[no-untyped-def]
+    f_a, f_b, f_ab, f_ba, first: np.ndarray, indicator: str
+) -> np.ndarray:
+    """Symmetric Saltelli (2002) second-order indices from the published S1.
+
+    Only the strict upper triangle of the returned D x D matrix is defined;
+    every other cell is NaN and is never published.
+    """
+
+    a, b, ab, ba, variance = _sobol_centered(f_a, f_b, f_ab, f_ba, indicator)
+    dimensions = len(ab)
+    second = np.full((dimensions, dimensions), np.nan)
+    base = a * b
+    for row in range(dimensions - 1):
+        forward = np.mean(ba[row] * ab[row + 1 :] - base, axis=1)
+        reverse = np.mean(ab[row] * ba[row + 1 :] - base, axis=1)
+        second[row, row + 1 :] = (
+            (forward + reverse) / (2 * variance) - first[row] - first[row + 1 :]
+        )
+    if not np.all(np.isfinite(second[np.triu_indices(dimensions, k=1)])):
+        raise ValueError(
+            f"Sobol indicator {indicator!r} produced non-finite second-order indices"
+        )
+    return second
+
+
+def _sobol_pairs(names: tuple[str, ...]) -> list[tuple[str, str]]:
+    rows, columns = np.triu_indices(len(names), k=1)
+    return [(names[row], names[column]) for row, column in zip(rows, columns)]
+
+
+def _sobol_resamples(
+    f_a,
+    f_b,
+    f_ab,
+    f_ba,
+    count: int,
+    design: bytes,
+    indicator: str,
+    second_order: bool = False,
 ):  # type: ignore[no-untyped-def]
+    """Draw the accepted bootstrap resamples and their per-resample estimates.
+
+    Returns ``(first, total, second, attempts)``: arrays of shape (count, D)
+    for S1 and ST, (count, D(D-1)/2) for S2 (upper triangle in row order) or
+    ``None`` when ``second_order`` is false. Resamples with constant or
+    invalid variance are skipped for every statistic at once.
+    """
+
     seed = int.from_bytes(
         hashlib.sha256(
             BOOTSTRAP_DOMAIN + design + b"\0" + indicator.encode("utf-8")
         ).digest()[:16],
         "big",
     )
-    rng, first, total, attempts = np.random.default_rng(seed), [], [], 0
+    rng, first, total, second, attempts = np.random.default_rng(seed), [], [], [], 0
+    upper = np.triu_indices(len(f_ab), k=1)
     while len(first) < count and attempts < 10 * count:
         attempts += 1
         indices = rng.integers(0, len(f_a), size=len(f_a))
+        arrays = (f_a[indices], f_b[indices], f_ab[:, indices], f_ba[:, indices])
         try:
-            values = _sobol_estimates(
-                f_a[indices],
-                f_b[indices],
-                f_ab[:, indices],
-                f_ba[:, indices],
-                indicator,
-            )
+            values = _sobol_estimates(*arrays, indicator)
         except ValueError as error:
             if "variance" in str(error):
                 continue
             raise
         first.append(values[0])
         total.append(values[1])
+        if second_order:
+            second.append(
+                _sobol_second_order(*arrays, values[0], indicator)[upper]
+            )
     if len(first) != count:
         raise ValueError(
             f"Sobol indicator {indicator!r} has degenerate bootstrap resamples"
         )
-    alpha = 1 - confidence
     return (
-        np.quantile(first, (alpha / 2, 1 - alpha / 2), axis=0),
-        np.quantile(total, (alpha / 2, 1 - alpha / 2), axis=0),
+        np.array(first),
+        np.array(total),
+        np.array(second).reshape(count, len(upper[0])) if second_order else None,
         attempts,
+    )
+
+
+def _sobol_interval(values: np.ndarray, confidence: float) -> np.ndarray:
+    alpha = 1 - confidence
+    return np.quantile(values, (alpha / 2, 1 - alpha / 2), axis=0)
+
+
+def _sobol_bootstrap(
+    f_a, f_b, f_ab, f_ba, count: int, confidence: float, design: bytes, indicator: str
+):  # type: ignore[no-untyped-def]
+    first, total, _, attempts = _sobol_resamples(
+        f_a, f_b, f_ab, f_ba, count, design, indicator
+    )
+    return (
+        _sobol_interval(first, confidence),
+        _sobol_interval(total, confidence),
+        attempts,
+    )
+
+
+def _sobol_second_order_admitted(
+    dimensions: int, base_sample_size: int, bootstrap_resamples: int
+) -> bool:
+    """Whether the second-order work D(D-1)/2 * N * (B+1) fits the safe cap."""
+
+    pairs = dimensions * (dimensions - 1) // 2
+    return (
+        pairs * base_sample_size * (bootstrap_resamples + 1)
+        <= MAX_BOOTSTRAP_WORK_CELLS
     )
 
 
@@ -98,6 +182,21 @@ def _sobol_ranking(
     confidence_level: float,
     structured: dict[str, dict[str, list[str]]] | None = None,
 ) -> pa.Table:
+    return _sobol_tables(
+        plan, rows, bootstrap_resamples, confidence_level, structured
+    )[0]
+
+
+def _sobol_tables(
+    plan: pa.Table,
+    rows: list[tuple[str, str, float]],
+    bootstrap_resamples: int,
+    confidence_level: float,
+    structured: dict[str, dict[str, list[str]]] | None = None,
+) -> tuple[pa.Table, pa.Table | None, pa.Table]:
+    """Sobol indices, second-order indices (``None`` above the work cap) and
+    the sum of first-order indices, all from the same bootstrap resamples."""
+
     metadata = plan.schema.metadata or {}
     required = {
         b"planSchemaVersion",
@@ -332,7 +431,12 @@ def _sobol_ranking(
         locations[role] = location
     if set(locations) != set(expected):
         raise ValueError("Sobol roles are incomplete")
-    result = []
+    with_second_order = _sobol_second_order_admitted(
+        len(names), n, bootstrap_resamples
+    )
+    pairs = _sobol_pairs(names)
+    upper = np.triu_indices(len(names), k=1)
+    result, second_rows, summary_rows = [], [], []
     for indicator in indicators:
 
         def values(prefix: str, factor: str | None = None):
@@ -360,16 +464,36 @@ def _sobol_ranking(
         f_ab = np.array([values("AB", factor) for factor in names])
         f_ba = np.array([values("BA", factor) for factor in names])
         first, total = _sobol_estimates(f_a, f_b, f_ab, f_ba, indicator)
-        first_ci, total_ci, attempts = _sobol_bootstrap(
+        draws_first, draws_total, draws_second, attempts = _sobol_resamples(
             f_a,
             f_b,
             f_ab,
             f_ba,
             bootstrap_resamples,
-            confidence_level,
             canonical,
             indicator,
+            second_order=with_second_order,
         )
+        first_ci = _sobol_interval(draws_first, confidence_level)
+        total_ci = _sobol_interval(draws_total, confidence_level)
+        if draws_second is not None:
+            second = _sobol_second_order(f_a, f_b, f_ab, f_ba, first, indicator)[
+                upper
+            ]
+            second_ci = _sobol_interval(draws_second, confidence_level)
+            for position, (factor_a, factor_b) in enumerate(pairs):
+                second_rows.append(
+                    (
+                        indicator,
+                        factor_a,
+                        factor_b,
+                        second[position],
+                        second_ci[0, position],
+                        second_ci[1, position],
+                    )
+                )
+        sum_ci = _sobol_interval(draws_first.sum(axis=1), confidence_level)
+        summary_rows.append((indicator, first.sum(), sum_ci[0], sum_ci[1]))
         ranked = sorted(
             range(len(names)), key=lambda index: (-total[index], names[index])
         )
@@ -406,4 +530,26 @@ def _sobol_ranking(
             pa.field("total_order_ci_high", pa.float64(), False),
         ]
     )
-    return rows_to_table(result, schema)
+    second_schema = pa.schema(
+        [
+            pa.field("indicator", pa.string(), False),
+            pa.field("factor_a", pa.string(), False),
+            pa.field("factor_b", pa.string(), False),
+            pa.field("second_order", pa.float64(), False),
+            pa.field("second_order_ci_low", pa.float64(), False),
+            pa.field("second_order_ci_high", pa.float64(), False),
+        ]
+    )
+    summary_schema = pa.schema(
+        [
+            pa.field("indicator", pa.string(), False),
+            pa.field("sum_first_order", pa.float64(), False),
+            pa.field("sum_first_order_ci_low", pa.float64(), False),
+            pa.field("sum_first_order_ci_high", pa.float64(), False),
+        ]
+    )
+    return (
+        rows_to_table(result, schema),
+        rows_to_table(second_rows, second_schema) if with_second_order else None,
+        rows_to_table(summary_rows, summary_schema),
+    )

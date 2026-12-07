@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `morris-plane` draws the reference lines sigma/mu* = 0.1 and 0.5 and the
+  cone sigma = mu*·sqrt(r)/2 (r = published `trajectories`; omitted with a
+  note when r differs between factors of an indicator), next to sigma = mu*.
+- `canonical-morris-ranking.parquet` gains a last column,
+  `sigma_over_mu_star` (`sigma / mu_star`, nullable: null when `sigma` is
+  absent or `mu_star` is 0). `canonical-morris-convergence.parquet` is
+  unchanged.
+- `method: sobol` publishes two new tables from the same bootstrap resamples
+  as `sobol-indices.parquet`, which is unchanged:
+  `sobol-second-order.parquet` (role `secondOrder`: second-order index of
+  every pair of factors per indicator, symmetric Saltelli (2002) estimator
+  using the published first-order indices, with its bootstrap interval) and
+  `sobol-summary.parquet` (role `sobolSummary`: sum of first-order indices per
+  indicator, with its bootstrap interval). The second-order table is not
+  published when D(D−1)/2 · N · (B+1) exceeds the 50,000,000-cell bootstrap
+  work cap; the analysis still succeeds. Negative indices are published as
+  they are.
+
 ## 0.5.1 - 2026-12-07
 
 ### Fixed (breaking)

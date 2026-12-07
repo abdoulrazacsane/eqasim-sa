@@ -36,7 +36,7 @@ from eqasim_sa.core.methods.discrete_oat import _discrete_oat_effects
 from eqasim_sa.core.methods.multiscramble_sobol import (
     _multiscramble_sobol_tables,
 )
-from eqasim_sa.core.methods.sobol import _sobol_ranking
+from eqasim_sa.core.methods.sobol import _sobol_ranking, _sobol_tables
 from eqasim_sa.core.methods.structured import (
     validate_structured_plan_metadata,
     validate_structured_plan_rows,
@@ -423,15 +423,26 @@ def _analyze_campaign(
                             "replication-allocation.json", encoded_recommendation
                         )
                 elif method == "sobol":
+                    (
+                        indices_table,
+                        second_order_table,
+                        summary_table,
+                    ) = _sobol_tables(
+                        plan_table,
+                        rows,
+                        bootstrap_resamples,
+                        confidence_level,
+                        structured_factors,
+                    )
                     outputs["sensitivity"] = AnalysisArtifact(
-                        "sobol-indices.parquet",
-                        _sobol_ranking(
-                            plan_table,
-                            rows,
-                            bootstrap_resamples,
-                            confidence_level,
-                            structured_factors,
-                        ),
+                        "sobol-indices.parquet", indices_table
+                    )
+                    if second_order_table is not None:
+                        outputs["secondOrder"] = AnalysisArtifact(
+                            "sobol-second-order.parquet", second_order_table
+                        )
+                    outputs["sobolSummary"] = AnalysisArtifact(
+                        "sobol-summary.parquet", summary_table
                     )
                 elif method == "multiscramble_sobol":
                     (

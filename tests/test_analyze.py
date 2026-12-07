@@ -34,6 +34,8 @@ from eqasim_sa.core.methods.sobol import (
     _sobol_bootstrap,
     _sobol_estimates,
     _sobol_ranking,
+    _sobol_resamples,
+    _sobol_second_order,
 )
 from eqasim_sa.core.indicators import ArtifactSet, TotalVariationIndicator
 from eqasim_sa.utils.filesystem import PublicationOutcomeUnknown, write_parquet_atomic
@@ -365,6 +367,218 @@ def test_sobol_bootstrap_matches_paired_seeded_percentile_reference(
             [value[1] for value in reference_values], (alpha / 2, 1 - alpha / 2), axis=0
         )
     )
+
+
+def test_sobol_second_order_matches_known_interaction() -> None:
+    # f = x1 + x2 + x1*x2 with x1, x2, x3 uniform on {-1, 1} and x3 inert:
+    # V = 3, S1 = (1/3, 1/3, 0), S2[0, 1] = 1/3, S2[0, 2] = S2[1, 2] = 0.
+    def function(values):  # type: ignore[no-untyped-def]
+        return values[:, 0] + values[:, 1] + values[:, 0] * values[:, 1]
+
+    rng = np.random.default_rng(7)
+    a = rng.choice((-1.0, 1.0), size=(4096, 3))
+    b = rng.choice((-1.0, 1.0), size=(4096, 3))
+    ab, ba = [], []
+    for index in range(3):
+        forward, reverse = a.copy(), b.copy()
+        forward[:, index], reverse[:, index] = b[:, index], a[:, index]
+        ab.append(function(forward))
+        ba.append(function(reverse))
+    f_a, f_b, f_ab, f_ba = function(a), function(b), np.array(ab), np.array(ba)
+    first, _ = _sobol_estimates(f_a, f_b, f_ab, f_ba, "x")
+    second = _sobol_second_order(f_a, f_b, f_ab, f_ba, first, "x")
+    assert first == pytest.approx((1 / 3, 1 / 3, 0), abs=0.05)
+    assert second.shape == (3, 3)
+    assert abs(second[0, 1] - 1 / 3) < 0.05
+    assert abs(second[0, 2]) < 0.05 and abs(second[1, 2]) < 0.05
+
+
+def test_sobol_second_order_and_sum_skip_the_same_degenerate_resamples(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A and B are constant unless row 3 is drawn: about a third of the
+    # resamples have zero variance and must be skipped by every statistic.
+    f_a = np.array([0.0, 0.0, 0.0, 1.0])
+    f_b = np.array([0.0, 0.0, 0.0, 2.0])
+    f_ab = np.array([[0.0, 0.0, 0.0, 1.5], [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 1.0]])
+    f_ba = np.array([[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 2.5], [0.0, 0.0, 0.0, 2.0]])
+    design, indicator, count, confidence = b'{"sealed":true}', "indicator", 20, 0.8
+    real_default_rng, draws = np.random.default_rng, []
+
+    class TrackingRng:
+        def __init__(self, seed: int) -> None:
+            self.rng = real_default_rng(seed)
+
+        def integers(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            value = self.rng.integers(*args, **kwargs)
+            draws.append(value.copy())
+            return value
+
+    monkeypatch.setattr(
+        "eqasim_sa.core.methods.sobol.np.random.default_rng", TrackingRng
+    )
+    first, total, second, attempts = _sobol_resamples(
+        f_a, f_b, f_ab, f_ba, count, design, indicator, second_order=True
+    )
+    tracked = list(draws)
+    draws.clear()
+    first_ci, total_ci, reference_attempts = _sobol_bootstrap(
+        f_a, f_b, f_ab, f_ba, count, confidence, design, indicator
+    )
+    assert [list(draw) for draw in draws] == [list(draw) for draw in tracked]
+    assert attempts == reference_attempts == len(tracked) > count
+    accepted = [
+        indices
+        for indices in tracked
+        if np.var(np.concatenate((f_a[indices], f_b[indices]))) > 0
+    ]
+    assert len(accepted) == count
+    alpha = 1 - confidence
+    assert first_ci == pytest.approx(
+        np.quantile(first, (alpha / 2, 1 - alpha / 2), axis=0)
+    )
+    assert total_ci == pytest.approx(
+        np.quantile(total, (alpha / 2, 1 - alpha / 2), axis=0)
+    )
+    assert second is not None and second.shape == (count, 3)
+    for position, indices in enumerate(accepted):
+        arrays = (f_a[indices], f_b[indices], f_ab[:, indices], f_ba[:, indices])
+        expected_first, expected_total = _sobol_estimates(*arrays, indicator)
+        expected_second = _sobol_second_order(*arrays, expected_first, indicator)
+        assert first[position] == pytest.approx(expected_first)
+        assert total[position] == pytest.approx(expected_total)
+        assert second[position] == pytest.approx(
+            expected_second[np.triu_indices(3, k=1)]
+        )
+
+
+def _generation_output(root: Path, role: str) -> Path:
+    manifest = json.loads((root / "analysis-generation.json").read_text())
+    return root / manifest["outputs"][role]["path"]
+
+
+@pytest.mark.usefixtures("synthetic_indicator")
+def test_sobol_tables_publish_second_order_and_sum_without_changing_indices(
+    tmp_path: Path,
+) -> None:
+    root = _sobol_campaign(tmp_path, n=8)
+    options = dict(
+        completeness_threshold=1.0,
+        seed_role="factor",
+        method="sobol",
+        bootstrap_resamples=7,
+        confidence_level=0.9,
+    )
+    result = _analyze(root, (_age_indicator(),), **options)
+    indices = pq.read_table(result.sensitivity_path)
+    rows = [
+        (row["runId"], row["indicator"], row["value"])
+        for row in pq.read_table(result.path).to_pylist()
+    ]
+    plan = pq.read_table(root / "plan.parquet")
+    assert indices.equals(_sobol_ranking(plan, rows, 7, 0.9))
+    second_path = _generation_output(root, "secondOrder")
+    summary_path = _generation_output(root, "sobolSummary")
+    assert second_path.name == "sobol-second-order.parquet"
+    assert summary_path.name == "sobol-summary.parquet"
+    assert second_path.parent == summary_path.parent == result.sensitivity_path.parent
+    assert pq.ParquetFile(second_path).schema_arrow == pa.schema(
+        [
+            pa.field("indicator", pa.string(), False),
+            pa.field("factor_a", pa.string(), False),
+            pa.field("factor_b", pa.string(), False),
+            pa.field("second_order", pa.float64(), False),
+            pa.field("second_order_ci_low", pa.float64(), False),
+            pa.field("second_order_ci_high", pa.float64(), False),
+        ]
+    )
+    assert pq.ParquetFile(summary_path).schema_arrow == pa.schema(
+        [
+            pa.field("indicator", pa.string(), False),
+            pa.field("sum_first_order", pa.float64(), False),
+            pa.field("sum_first_order_ci_low", pa.float64(), False),
+            pa.field("sum_first_order_ci_high", pa.float64(), False),
+        ]
+    )
+    indicators = sorted({row["indicator"] for row in indices.to_pylist()})
+    second = pq.read_table(second_path).to_pylist()
+    assert [(row["indicator"], row["factor_a"], row["factor_b"]) for row in second] == [
+        (indicator, "a", "seed") for indicator in indicators
+    ]
+    assert all(
+        row["second_order_ci_low"] <= row["second_order_ci_high"] for row in second
+    )
+    summary = pq.read_table(summary_path).to_pylist()
+    assert [row["indicator"] for row in summary] == indicators
+    for row in summary:
+        published = [
+            entry["first_order"]
+            for entry in indices.to_pylist()
+            if entry["indicator"] == row["indicator"]
+        ]
+        assert abs(row["sum_first_order"] - sum(published)) < 1e-12
+        assert row["sum_first_order_ci_low"] <= row["sum_first_order_ci_high"]
+    expected = {
+        path.name: path.read_bytes()
+        for path in (result.sensitivity_path, second_path, summary_path)
+    }
+    replay = _analyze(root, (_age_indicator(),), **options)
+    assert {
+        path.name: path.read_bytes()
+        for path in (
+            replay.sensitivity_path,
+            _generation_output(root, "secondOrder"),
+            _generation_output(root, "sobolSummary"),
+        )
+    } == expected
+
+
+def test_sobol_second_order_rows_follow_the_sealed_factor_order() -> None:
+    # Four factors: D(D-1)/2 = 6 pairs per indicator, factor_a before factor_b.
+    from eqasim_sa.core.methods.sobol import _sobol_pairs
+
+    assert _sobol_pairs(("a", "b", "c", "seed")) == [
+        ("a", "b"),
+        ("a", "c"),
+        ("a", "seed"),
+        ("b", "c"),
+        ("b", "seed"),
+        ("c", "seed"),
+    ]
+
+
+@pytest.mark.usefixtures("synthetic_indicator")
+def test_sobol_second_order_skipped_above_work_cap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # D = 2, N = 8, B = 7: the second order needs 1 * 8 * 8 = 64 work cells.
+    monkeypatch.setattr("eqasim_sa.core.methods.sobol.MAX_BOOTSTRAP_WORK_CELLS", 63)
+    root = _sobol_campaign(tmp_path, n=8)
+    result = _analyze(
+        root,
+        (_age_indicator(),),
+        completeness_threshold=1.0,
+        seed_role="factor",
+        method="sobol",
+        bootstrap_resamples=7,
+        confidence_level=0.9,
+    )
+    manifest = json.loads((root / "analysis-generation.json").read_text())
+    assert "secondOrder" not in manifest["outputs"]
+    assert {"sensitivity", "sobolSummary"} <= set(manifest["outputs"])
+    assert not (result.sensitivity_path.parent / "sobol-second-order.parquet").exists()
+    monkeypatch.setattr("eqasim_sa.core.methods.sobol.MAX_BOOTSTRAP_WORK_CELLS", 64)
+    _analyze(
+        root,
+        (_age_indicator(),),
+        completeness_threshold=1.0,
+        seed_role="factor",
+        method="sobol",
+        bootstrap_resamples=7,
+        confidence_level=0.9,
+    )
+    manifest = json.loads((root / "analysis-generation.json").read_text())
+    assert "secondOrder" in manifest["outputs"]
 
 
 @pytest.mark.usefixtures("synthetic_indicator")

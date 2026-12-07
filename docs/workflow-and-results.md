@@ -170,6 +170,9 @@ campaigns/mon-analyse-sa-grid/
 │           ├── replication-dispersion.parquet
 │           ├── output-summary.parquet
 │           ├── convergence-evidence.parquet  # scientific methods only
+│           ├── sobol-indices.parquet  # method: sobol
+│           ├── sobol-second-order.parquet  # method: sobol, below the work cap
+│           ├── sobol-summary.parquet  # method: sobol
 │           └── governed-report.json
 ├── analysis-generation.json
 └── figures/  # written by `plot`, not part of the sealed generation
@@ -251,7 +254,7 @@ campaign whose dispersion table is published.
 | `grid-response` | `grid` | `replication-dispersion.parquet`, at least one numeric parameter | One figure per indicator, one subplot per numeric parameter used as x, one line per combination of the other parameters (never averaged), with the published 95% CI between replications, drawn only when both bounds exist. A point with a single replication has no interval segment; when every point of the indicator has a single replication, the subplot title says "1 replication, no CI" (otherwise "mean ± 95% CI across replications"). Without a numeric parameter the figure is skipped (listed under `skipped` in `figures.json`), or the command fails if you requested it explicitly. |
 | `oat-effects` | `discrete_oat` | sensitivity table | Bars of `mu_star` per factor, `sigma` as a marker, `seed_std` as a reference tick. Titled "local normalized OAT effects, not global". Factors without `mu_star` are omitted and listed. |
 | `sobol-indices` | `sobol` | sensitivity table | Grouped `first_order` and `total_order` bars with the bootstrap CI. Carries the banner "demonstration: single scramble, non-inferential CIs". |
-| `morris-plane` | `canonical_morris` | sensitivity table | The mu*-sigma plane, the CI of `mu_star` as horizontal bars, and the diagonal sigma = mu*. A factor without a finite `sigma` or `mu_star` is omitted and listed. |
+| `morris-plane` | `canonical_morris` | sensitivity table | The mu*-sigma plane, the CI of `mu_star` as horizontal bars, the diagonal sigma = mu*, the lines sigma/mu* = 0.1 and 0.5, and the cone sigma = mu*·sqrt(r)/2 (r = published `trajectories`; a point above it has a mu not distinguishable from 0 at ±2 standard errors; not drawn, with a note, if r differs between factors). A factor without a finite `sigma` or `mu_star` is omitted and listed. |
 | `morris-convergence` | `canonical_morris` | convergence table | `mu_star` and its CI along `checkpoint_trajectories`, one line per factor. |
 | `morris-rank-reversals` | `canonical_morris` | rank-reversal table | A `factor_a` by `factor_b` map of the probability that the published order of the pair is reversed, at the last checkpoint. Shown as n/a when no probability is published for the pair (for example a tie). |
 | `morris-noise-floor` | `canonical_morris` | `noise-floor.parquet` | Two separate series per trajectory and rank: the intrinsic standard deviation and the Monte Carlo standard error of the mean (not sd +/- mcse). `replication-allocation.json` is published in the pilot phase only; when it is, and its `targetMcse` is finite, the `targetMcse` reference line is drawn on the figure of its `primaryIndicator` only. |
@@ -359,7 +362,9 @@ Produced for the final checkpoint of `method: canonical_morris`. Columns are:
 `indicator`, `factor`, float `rank`, `rank_ci_low`, `rank_ci_high`,
 `top_k_probability`, `trajectories`, `replications`, `elementary_effects`,
 `delta`, `mu`, `mu_star`, `mu_star_ci_low`, `mu_star_ci_high`, nullable `sigma`,
-nullable `seed_std`, `bootstrap_resamples`, and `confidence_level`.
+nullable `seed_std`, `bootstrap_resamples`, `confidence_level`, and, as the last
+column, nullable `sigma_over_mu_star` (`sigma / mu_star`; null when `sigma` is
+absent or `mu_star` is 0).
 
 Effects are averaged over the `R` replications within each trajectory before
 the estimates are computed across `T` trajectory means. Consequently,
@@ -378,8 +383,9 @@ is respected.
 
 ### `canonical-morris-convergence.parquet`
 
-Contains the same columns and calculations as the ranking table, replacing
-`trajectories` with `checkpoint_trajectories`, for every declared checkpoint.
+Contains the same columns and calculations as the ranking table, except
+`sigma_over_mu_star`, replacing `trajectories` with `checkpoint_trajectories`,
+for every declared checkpoint.
 Checkpoint rows feed the separately published governed convergence evidence.
 
 ### `canonical-morris-rank-reversals.parquet`
@@ -424,6 +430,47 @@ order; ties are broken by ascending factor name.
 This file belongs to demonstration `method: sobol`, whose row bootstrap remains a
 demonstration-only uncertainty calculation. Its analysis manifest contains
 `inferenceStatus: demonstration_noninferential`.
+
+### `sobol-second-order.parquet`
+
+Columns: `indicator`, `factor_a`, `factor_b`, `second_order`,
+`second_order_ci_low`, `second_order_ci_high`. One row per pair of factors and
+per indicator, D(D−1)/2 rows per indicator, `seed` included; `factor_a` comes
+before `factor_b` in the sealed factor order (sorted by name), and rows follow
+that order. Published under the manifest role `secondOrder`.
+
+The estimator is the Saltelli (2002) extension of the one behind
+`sobol-indices.parquet`, in the same symmetric form (mean of the A→B and B→A
+forms). With A, B, ABᵢ, BAᵢ centred on the mean of A and B, and V their
+variance:
+
+```text
+Vc[j,k] = ( mean(BA_j·AB_k − A·B) + mean(AB_j·BA_k − A·B) ) / (2V)
+S2[j,k] = Vc[j,k] − S1[j] − S1[k]
+```
+
+where S1 are the published `first_order` values. The interval is a percentile
+interval over the same bootstrap resamples as `sobol-indices.parquet` (same
+draws, same skipped degenerate resamples, same `confidence_level`), so adding
+this table does not change `sobol-indices.parquet`. Negative estimates are
+published as they are, never set to 0.
+
+The second order costs D(D−1)/2 · N · (B+1) work cells (D factors, N base
+sample size, B bootstrap resamples). Above the safe cap of 50,000,000 cells,
+the table is not published, there is no `secondOrder` role, and the rest of
+the analysis is published normally. This cap does not change which analyses
+are accepted.
+
+### `sobol-summary.parquet`
+
+Columns: `indicator`, `sum_first_order`, `sum_first_order_ci_low`,
+`sum_first_order_ci_high`. One row per indicator, published under the manifest
+role `sobolSummary`. `sum_first_order` is the sum of the published
+`first_order` values of the indicator, `seed` included; its interval is a
+percentile interval of the per-resample sum over the same bootstrap resamples
+as `sobol-indices.parquet`. A sum well below 1 points to interactions between
+factors. Like `sobol-indices.parquet`, both tables belong to demonstration
+`method: sobol` and are non-inferential.
 
 ### Multi-scramble Sobol outputs
 
