@@ -63,15 +63,25 @@ def _sealed_domains(plan: pa.Table, method: str) -> dict[str, list]:
 
 
 def _eta2(codes: np.ndarray, values: np.ndarray, size: int) -> float | None:
-    total = float(values.sum())
-    count = len(values)
-    sst = float(((values - total / count) ** 2).sum())
-    if sst <= 0.0:
+    """Main-effect share SSB/SST, or None when it is undefined.
+
+    It is undefined when the observations are all equal (checked exactly,
+    before any sum of squares polluted by rounding) or when fewer than two
+    levels are observed (no main effect can be identified).
+    """
+    if values.max() == values.min():
         return None
     counts = np.bincount(codes, minlength=size)
-    sums = np.bincount(codes, weights=values, minlength=size)
     used = counts > 0
+    if int(used.sum()) < 2:
+        return None
+    total = float(values.sum())
+    count = len(values)
     mean = total / count
+    sst = float(((values - mean) ** 2).sum())
+    if sst <= 0.0:
+        return None
+    sums = np.bincount(codes, weights=values, minlength=size)
     ssb = float((counts[used] * (sums[used] / counts[used] - mean) ** 2).sum())
     return ssb / sst
 

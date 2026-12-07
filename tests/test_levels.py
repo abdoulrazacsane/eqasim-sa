@@ -166,3 +166,40 @@ def test_grid_level_index_is_stable_across_indicators_missing_a_level() -> None:
     assert index[("partial", "1")]["level_index"] == 1
     assert index[("partial", "2")]["level_index"] == 2
     assert ("partial", "0") not in index
+
+
+@pytest.mark.parametrize("constant", [0.1, 2.7])
+def test_constant_non_integer_indicator_gives_null_eta2(constant: float) -> None:
+    points = [{"a": a, "seed": s} for a in (0, 1, 2) for s in (1, 2, 3)][:7]
+    plan, ids = _grid_plan(points)
+    kw = {"bootstrap_resamples": 50, "confidence_level": 0.9}
+    _, shares = level_tables(plan, [(i, "v", constant) for i in ids], "grid", **kw)
+    (row,) = shares.to_pylist()
+    assert row["eta2"] is None
+    assert row["eta2_ci_low"] is None and row["eta2_ci_high"] is None
+
+
+def test_eta2_bootstrap_skips_constant_resamples() -> None:
+    # Three observations, two of them equal to 0.1: many resamples are constant.
+    plan, ids = _grid_plan([{"a": a, "seed": 1} for a in (0, 1, 2)])
+    rows = [(ids[0], "v", 0.1), (ids[1], "v", 0.1), (ids[2], "v", 0.7)]
+    kw = {"bootstrap_resamples": 200, "confidence_level": 0.9}
+    first = level_tables(plan, rows, "grid", **kw)[1].to_pylist()[0]
+    second = level_tables(plan, rows, "grid", **kw)[1].to_pylist()[0]
+    assert first == second
+    assert first["eta2"] == pytest.approx(1.0)
+    # Every non-constant resample of three distinct levels is fully explained.
+    assert first["eta2_ci_low"] == pytest.approx(1.0)
+    assert first["eta2_ci_high"] == pytest.approx(1.0)
+
+
+def test_single_observed_level_gives_null_eta2() -> None:
+    points = [{"a": a, "seed": s} for a in (0, 1) for s in (1, 2, 3)]
+    plan, ids = _grid_plan(points)
+    rows = [(i, "v", 0.1 * p["seed"]) for i, p in zip(ids, points) if p["a"] == 0]
+    kw = {"bootstrap_resamples": 50, "confidence_level": 0.9}
+    _, shares = level_tables(plan, rows, "grid", **kw)
+    (row,) = shares.to_pylist()
+    assert row["levels"] == 1
+    assert row["eta2"] is None
+    assert row["eta2_ci_low"] is None and row["eta2_ci_high"] is None
