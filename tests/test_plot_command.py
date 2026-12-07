@@ -158,7 +158,7 @@ def test_rerun_with_narrower_selection_leaves_no_stale_png(tmp_path: Path) -> No
     result = plot_campaign(root, ("output-summary",))
 
     directory = Path(result["directory"])
-    assert _names(directory) == {"output-summary.png", "by-level-tv_distance_age__ref_reference_.png", "figures.json"}
+    assert _names(directory) == {"output-summary.png", "figures.json"}
     assert _names(directory.parent) == {directory.name}
 
 
