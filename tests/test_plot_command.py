@@ -86,6 +86,7 @@ def test_plot_grid_writes_only_valid_figures(tmp_path: Path) -> None:
     assert {entry["file"] for entry in index["figures"]} == {
         "output-summary.png",
         "grid-response-tv_distance_age__ref_reference_.png",
+        "by-level-tv_distance_age__ref_reference_.png",
     }
     for entry in index["figures"]:
         for source in entry["sources"]:
