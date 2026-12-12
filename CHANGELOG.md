@@ -4,8 +4,10 @@
 
 ### Fixed
 
-- An interrupted `plan`, `run`, or `analyze` (killed process, closed terminal,
-  SLURM time limit) no longer blocks the campaign: run the same command again.
+- What an interrupted `plan`, `run`, or `analyze` leaves in the campaign folder
+  is repaired when the same command is run again, except after a `run`
+  interrupted while it submits to SLURM (see Limits). After a closed terminal
+  or a `kill`, first stop the eqasim processes that a local `run` left running.
   `plan` completes a plan that was already visible, under the new lease
   `.eqasim-sa/locks/plan.lock`; `run` deletes the unfinished archive folders of
   its runs and puts a set-aside archive back when it is the only copy;
@@ -33,8 +35,11 @@
   (`archives/.s<8 hex>/` and `archives/.b<8 hex>/`) are not repaired, and a
   rerun of `init` refuses them.
 - The recovery does not cover a power loss, nor a network filesystem whose
-  locks are not shared between the nodes that use the campaign. A SLURM
-  submission intent without a job journal still needs a person.
+  locks are not shared between the nodes that use the campaign.
+- A `run` interrupted while it submits to SLURM, from the start of the
+  submission intent to the end of the job journal, can need a person: every
+  later `run` then refuses to submit until the scheduler has been checked. The
+  troubleshooting guide gives the steps.
 
 ## 0.6.0 - 2026-12-07
 

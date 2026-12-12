@@ -187,28 +187,25 @@ campaigns/mon-analyse-sa-grid/
 ```
 
 Logs exist only for published failures. The archive holds one file per output
-declared in the meta-configuration, here the eight outputs of the starters. Each
-file is a byte-for-byte copy of what eqasim wrote, named
-`<output name><extension>`; files that are not declared are not kept. eqasim
-runs the `run:` list of your eqasim configuration unchanged, so that list must
-contain the stages that write the declared files.
-Final analysis outputs live in one immutable
-`analysis/generations/<generationId>/` directory. `analysis/staging/` contains
-only transactional work and is empty after a normal command completes; the next
-`analyze` removes what an interrupted one left there.
+declared in the meta-configuration, here the eight outputs of the starters.
+Each file is a byte-for-byte copy of what eqasim wrote, named `<output
+name><extension>`; files that are not declared are not kept. eqasim runs the
+`run:` list of your eqasim configuration unchanged, so that list must contain
+the stages that write the declared files. Final analysis outputs live in one
+immutable `analysis/generations/<generationId>/` directory. `analysis/staging/`
+contains only transactional work and is empty after a normal command completes;
+the next `analyze` removes what an interrupted one left there.
 `analyses-cache/` holds the results of [analysis scripts](#analysis-scripts)
 and their error logs; it can be deleted when no command is running (see
-[Cleaning up](#cleaning-up)).
-`.eqasim-sa/` contains durable technical coordination local to this campaign:
-module-private leases, same-filesystem plan and run transactions, and Submitit
-state.
-It is not scratch, but it disappears with the campaign and is never created in
-the campaign parent. A rerun of `init` refuses a campaign containing anything
-it does not recognize, for example `.submitit`, `.eqasim-sa-tmp`, or
-`.eqasim-sa-run-locks`, with
+[Cleaning up](#cleaning-up)). `.eqasim-sa/` contains durable technical
+coordination local to this campaign: module-private leases, same-filesystem
+plan and run transactions, and Submitit state. It is not scratch, but it
+disappears with the campaign and is never created in the campaign parent. A
+rerun of `init` refuses a campaign containing anything it does not recognize,
+for example `.submitit`, `.eqasim-sa-tmp`, or `.eqasim-sa-run-locks`, with
 `foreign content in init campaign <campaign>: <entry>`. It recognizes and
-accepts what an interrupted command leaves (see
-[Idempotence and Recovery](#idempotence-and-recovery)).
+accepts what an interrupted command leaves (see [Idempotence and
+Recovery](#idempotence-and-recovery)).
 
 ```text
 scratch/                      # execution.scratch
@@ -219,7 +216,7 @@ scratch/                      # execution.scratch
 │           ├── c<hash>.json  # campaign and full contextHash of the cache
 │           ├── s<hash>.json  # cache state: active or clean
 │           ├── c<hash>/      # synpp working directory (eqasim's cache)
-│           └── a<12 hex>/    # one attempt: a run in progress, or a failed run
+│           └── a<12 hex>/    # one attempt: a run in progress, failed or killed
 │               ├── config.yml
 │               ├── run.log
 │               ├── output/
@@ -229,13 +226,14 @@ scratch/                      # execution.scratch
 
 `<hash>` is the first 12 hexadecimal characters of the campaign's
 `contextHash`; names are kept short so that eqasim's own deep paths fit the
-Windows 260-character limit (see the `path_length` check in the
-[CLI reference](cli-reference.md#check)). An attempt directory holds the eqasim
+Windows 260-character limit (see the `path_length` check in the [CLI
+reference](cli-reference.md#check)). An attempt directory holds the eqasim
 configuration written for the run, its log, eqasim's output folder, and the
 copies of the declared outputs before archiving. eqasim-sa deletes the attempt
 directory once the run is archived; the attempt of a failed run stays, and its
-log is copied to `<campaign_root>/logs/<runId>.log`. The scratch space is
-disposable: see [Cleaning up](#cleaning-up).
+log is copied to `<campaign_root>/logs/<runId>.log`. The attempt of a killed
+run stays too. The scratch space is disposable: see [Cleaning
+up](#cleaning-up).
 
 ## Figures
 
@@ -644,24 +642,46 @@ creation or restorable replacement. `analyze` captures a stable campaign cut,
 serializes into its private generation transaction, and moves the pointer only
 after revalidating every selected source.
 
-When a command was killed (closed terminal, `kill`, SLURM time limit), run the
+An interrupted command is run again, as it was. After Ctrl+C, wait for the
+command to end: a local `run` stops its eqasim processes first, and a `run`
+with the SLURM backend cancels the jobs it has submitted and waits for them.
+Then run it again.
+
+After anything else (closed terminal, `kill`), first check that no eqasim
+process of the campaign is still running. On Linux and macOS, the processes
+that a killed local `run` started go on without it, while its leases are
+released: a new `run` could use the same cache at the same time. On the machine
+of the killed `run`:
+
+```bash
+ps -eo pid,pgid,args | grep -- '--working-directory .*[e]sa/<campaign>/'
+kill -- -<PGID>
+```
+
+The first command lists the eqasim processes of the campaign; nothing to do
+when it prints nothing. Otherwise, check that no other `run` of this campaign
+owns them, give their second column as `<PGID>` to the second command, which
+stops the whole process group (`kill -9 -- -<PGID>` if it stays), and list
+again. On Windows, these processes end with the eqasim-sa process. Then run the
 same command again:
 
 | Command | What running it again repairs | What stays, and is harmless |
 | --- | --- | --- |
 | `init` | a first `init` publishes the study folder only once it is complete: the rerun creates it. In an existing study, the rerun recreates the missing starters and README; give `--regenerate-data-manifest` again if it was given | a hidden `.<study>-<8 characters>/` folder next to the study folder (first `init` only); `.t<8 hex>` files in the study folder and in `configs/` |
 | `plan` | a plan that was already visible is completed, otherwise it is written again. `check`, `estimate`, `run`, `analyze`, and `plot` also complete a visible plan | `.t<8 hex>` files in `.eqasim-sa/transactions/` |
-| `run` | runs that have a completion marker are kept, the others are executed again. In `archives/`, the run's `.s<runId>-<8 hex>/` folder (an archive being written) is deleted; its `.b<runId>-<8 hex>/` folder (the previous archive) takes its name back when `archives/<runId>/` is missing, and is deleted once the run is complete | `.t<8 hex>` files in `.eqasim-sa/transactions/`, because nothing tells which command left them; `.t<8 hex>` and `.b<8 hex>` copies of failure logs in `logs/` |
-| `analyze` | the work of interrupted analyses (a `<32 hex>/` folder, `.t<8 hex>` and `.b<8 hex>` files) is removed from `analysis/staging/`, then the analysis is computed and published. Until then, `analysis-generation.json` still names the previous one, if any | `.<name>.<token>.tmp` files in `analyses-cache/`; a complete generation that `analysis-generation.json` does not name |
+| `run` | runs that have a completion marker are kept, the others are executed again. In `archives/`, the run's `.s<runId>-<8 hex>/` folder (an archive being written) is deleted; its `.b<runId>-<8 hex>/` folder (the previous archive) takes its name back when `archives/<runId>/` is missing, and is deleted once the run is complete. With the SLURM backend, the jobs of a killed `run` go on: the rerun cancels those that are not finished, waits for them, then submits the missing runs. Some interruptions of a submission need you, see below | the attempt folders `a<12 hex>/` of the scratch; `.t<8 hex>` files in `.eqasim-sa/transactions/`, because nothing tells which command left them; `.t<8 hex>` and `.b<8 hex>` copies of failure logs in `logs/` |
+| `analyze` | the work of interrupted analyses (a `<32 hex>/` folder, `.t<8 hex>` and `.b<8 hex>` files) is removed from `analysis/staging/`, then the analysis is computed and published. Until then, `analysis-generation.json` still names the previous one, if any | `.<name>.<token>.tmp` files in `analyses-cache/`; a complete generation that `analysis-generation.json` does not name; in the temporary folder of the system, `eqasim-sa-scripts-*`, and with analysis scripts `eqasim-sa-probe-*` and `eqasim-sa-analysis-*` folders |
 | `plot` | all requested figures are drawn again and their folder is replaced as a whole | `.staging-<32 hex>/` and `.retired-<32 hex>/` folders in `figures/` |
 
-A rerun of `init` accepts all these leftovers and keeps them. A leftover that
-`run` or `analyze` cannot delete, for example because a program has it open on
-Windows, does not make the command fail: the next one tries again. `analyze`
-deletes only what an analysis wrote: with anything else in `analysis/staging/`
-(a file of yours, a symbolic link, a file with a hard link elsewhere), it
-deletes nothing there and stops with `analysis staging must be empty before
-publication: analysis/staging/<entry> was not written by analyze`.
+A rerun of `init` accepts all these leftovers and keeps them. The attempt
+folders and the folders of the system's temporary folder can be deleted when no
+command is running. A leftover that `run` or `analyze` cannot delete, for
+example because a program has it open on Windows, does not make the command
+fail: the next one tries again. `analyze` deletes only what an analysis wrote:
+with anything else in `analysis/staging/` (a file of yours, a symbolic link, a
+file with a hard link elsewhere), it deletes nothing there and stops with
+`analysis staging must be empty before publication: analysis/staging/<entry>
+was not written by analyze`.
 
 Three limits:
 
@@ -674,12 +694,15 @@ Three limits:
   can take the work of a live command on another node for a leftover and delete
   it. Running a campaign from several nodes, with the SLURM backend or by hand,
   needs shared locks.
-- A SLURM submission interrupted before its job journal was written needs a
-  person. `run` stops with `a SLURM submission started without a recoverable
-  job journal; inspect the scheduler before removing the submission intent`:
-  check in the scheduler that no job of this campaign is pending or running,
-  then delete `.eqasim-sa/slurm/submission-intent.json`. This is deliberate:
-  an automatic retry could submit the same runs twice.
+- A `run` interrupted, even by Ctrl+C, while it submits to SLURM can need a
+  person, between the moment it starts to write its submission intent and the
+  moment its job journal is complete. Every later `run` then stops with `a
+  SLURM submission started without a recoverable job journal; inspect the
+  scheduler before removing the submission intent` or `SLURM state has
+  ambiguous interrupted publications`. This is deliberate: jobs may have been
+  submitted, and an automatic retry could submit the same runs twice. The steps
+  are in
+  [Troubleshooting](troubleshooting.md#a-command-was-killed-or-interrupted).
 
 Never repair state by creating a marker or modifying a plan. Fix the cause,
 delete only disposable scratch space if no process is active, then rerun the same
@@ -696,23 +719,24 @@ A lease per `runId` supplements this protection across invocations. Plan
 publication (`plan.lock`), analysis publication, and SLURM journal ownership
 each have a separate module-private lease. A second `plan` waits for the first
 one. The operating system releases a lease when its process ends, even killed:
-a lock file that stays in `.eqasim-sa/locks/` blocks nothing. There is no campaign-wide orchestration lock. Caches are never shared
-between slots or contexts.
+a lock file that stays in `.eqasim-sa/locks/` blocks nothing. There is no
+campaign-wide orchestration lock. Caches are never shared between slots or
+contexts.
 
 ## Cleaning up
 
 eqasim-sa never deletes a campaign's scratch tree, the analysis cache, or an
-analysis generation on its own. It removes only these: the attempt directory
-of a run once it is archived, with its earlier failure log and the archive it
-replaces; the archive folders of interrupted runs (see
-[Idempotence and Recovery](#idempotence-and-recovery)); the `.smoke-<8 hex>/` directory of
-`check --smoke`; a slot's synpp cache `c<hash>/`, before reusing the slot,
-when its state file is missing, invalid, or not `clean`, or when the cache
-directory is invalid; the transaction work under `analysis/staging/`,
-including that of interrupted analyses; the figures of a generation that `plot`
-draws again; its own temporary files; the SLURM journal of finished jobs; and
-an altered analysis cache entry before recomputing it. Everything else accumulates until you
-delete it. Delete only when no `run`, `check --smoke`, `analyze`, or `plot`
+analysis generation on its own. It removes only these: the attempt directory of
+a run once it is archived, with its earlier failure log and the archive it
+replaces; the archive folders of interrupted runs (see [Idempotence and
+Recovery](#idempotence-and-recovery)); the `.smoke-<8 hex>/` directory of
+`check --smoke`; a slot's synpp cache `c<hash>/`, before reusing the slot, when
+its state file is missing, invalid, or not `clean`, or when the cache directory
+is invalid; the transaction work under `analysis/staging/`, including that of
+interrupted analyses; the figures of a generation that `plot` draws again; its
+own temporary files; the SLURM journal of finished jobs; and an altered
+analysis cache entry before recomputing it. Everything else accumulates until
+you delete it. Delete only when no `run`, `check --smoke`, `analyze`, or `plot`
 command is running on the campaign.
 
 | What | When it can be deleted | Consequence |

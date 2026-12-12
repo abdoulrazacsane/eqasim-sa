@@ -36,8 +36,8 @@ from eqasim_sa.utils.filesystem import (
 from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES
 from eqasim_sa.core.campaign_folder import (
     is_staging_entry,
+    is_staging_leftover,
     is_temporary,
-    staging_intruder,
 )
 from eqasim_sa.core.indicators import ArtifactSet
 from eqasim_sa.utils.names import is_os_metadata_file
@@ -223,14 +223,20 @@ def _remove_analysis_leftovers(staging: Path) -> None:
     """Remove what interrupted analyses left in ``staging``.
 
     Call it under ``analysis.lock``: no live analysis owns an entry then. Nothing
-    is removed when one entry is foreign. A leftover that cannot be removed
-    waits for the next analysis.
+    is removed when one entry is foreign. Each entry is checked again just before
+    its removal, and one that appears meanwhile is left alone. A leftover that
+    cannot be removed waits for the next analysis.
     """
 
-    intruder = staging_intruder(staging)
-    if intruder is not None:
-        raise _foreign_staging(intruder)
-    for entry in _entries(staging):
+    def require_leftover(entry: Path) -> None:
+        if not is_staging_leftover(entry) and os.path.lexists(entry):
+            raise _foreign_staging(entry)
+
+    entries = sorted(_entries(staging))
+    for entry in entries:
+        require_leftover(entry)
+    for entry in entries:
+        require_leftover(entry)
         try:
             if is_temporary(entry.name):
                 platform.remove_file(entry)

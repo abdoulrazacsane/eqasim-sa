@@ -315,10 +315,10 @@ déplacez jamais ce dossier : voir la section suivante.
 
 Cause : le dossier caché `.eqasim-sa/` d'une campagne contient son état
 technique (les `locks/` de `plan`, de `run` et d'`analyze`, les `transactions/`
-de `plan` et de `run` et le dossier `slurm/`), et il n'accepte rien d'autre, pas même les fichiers du
-Finder et de l'Explorateur. Quand les fichiers cachés sont affichés
-(Cmd+Maj+. dans le Finder de macOS), ouvrir `.eqasim-sa/` ou l'un de ses
-dossiers y écrit un `.DS_Store` (`Thumbs.db` ou `desktop.ini` avec
+de `plan` et de `run` et le dossier `slurm/`), et il n'accepte rien d'autre,
+pas même les fichiers du Finder et de l'Explorateur. Quand les fichiers cachés
+sont affichés (Cmd+Maj+. dans le Finder de macOS), ouvrir `.eqasim-sa/` ou l'un
+de ses dossiers y écrit un `.DS_Store` (`Thumbs.db` ou `desktop.ini` avec
 l'Explorateur de Windows, `._<nom>` sur un volume qui n'est ni APFS ni HFS+).
 `plan` s'arrête alors avec `campaign technical directory contains foreign
 state: .eqasim-sa/.DS_Store` (pour un fichier directement dans `.eqasim-sa/`)
@@ -331,27 +331,41 @@ campaigns/<campagne>/.eqasim-sa/.DS_Store` (sous PowerShell, `Remove-Item
 Ne déplacez, ne renommez et ne supprimez jamais le dossier `.eqasim-sa/`
 lui-même ni ses dossiers `locks/` et `transactions/` : ils contiennent l'état
 qui permet à un `run`, un `plan` ou un `analyze` interrompu de reprendre. Les
-fichiers `.t<8 hex>` de `transactions/` sont des restes sans danger de commandes
-interrompues : laissez-les. Tout autre fichier qui n'est pas l'un de ces
-fichiers de métadonnées y a été placé par quelqu'un d'autre : identifiez-le
+fichiers `.t<8 hex>` de `transactions/` sont des restes sans danger de
+commandes interrompues : laissez-les. Tout autre fichier qui n'est pas l'un de
+ces fichiers de métadonnées y a été placé par quelqu'un d'autre : identifiez-le
 avant de le supprimer.
 
 ## Une commande a été tuée ou interrompue
 
-Cause : le terminal a été fermé, le processus a été tué, ou un job SLURM a
+Cause : un Ctrl+C, un terminal fermé, un processus tué, ou un job SLURM qui a
 atteint sa limite de temps. Remède : relancez la même commande ; `plan`, `run`,
-`analyze`, `plot` et `init` réparent ou ignorent ce qu'ils ont laissé (voir
-[Idempotence et récupération](workflow-and-results.md#idempotence-et-récupération)).
-Trois messages demandent votre intervention :
+`analyze`, `plot` et `init` réparent ou ignorent ce qu'ils ont laissé. Après un
+terminal fermé ou un `kill` sous Linux ou macOS, arrêtez d'abord les processus
+eqasim qu'un `run` local a laissés actifs : les commandes sont dans
+[Idempotence et
+récupération](workflow-and-results.md#idempotence-et-récupération). Quatre
+messages demandent votre intervention :
 
 - `analysis staging must be empty before publication: analysis/staging/<entrée>
   was not written by analyze` : le fichier ou dossier nommé n'est pas un reste
   d'`analyze`, qui n'y a pas touché. Sortez-le de la campagne, puis relancez
   `analyze`.
 - `a SLURM submission started without a recoverable job journal; inspect the
-  scheduler before removing the submission intent` : vérifiez dans
-  l'ordonnanceur qu'aucun job de cette campagne n'est en attente ou en cours,
-  puis supprimez `.eqasim-sa/slurm/submission-intent.json` et relancez `run`.
+  scheduler before removing the submission intent`, ou `SLURM state has
+  ambiguous interrupted publications` : `run` a été interrompu pendant qu'il
+  soumettait ses jobs, et le suivant ne sait pas si SLURM les a reçus. Suivez
+  ces étapes dans l'ordre :
+  1. Listez vos jobs avec `squeue --me`. Un job appartient à cette campagne
+     quand le chemin `StdOut` qu'affiche `scontrol show job <jobId>` est sous
+     le `.eqasim-sa/slurm/submitit/` de la campagne. Annulez ces jobs (`scancel
+     <jobId>`) ou attendez leur fin, et vérifiez qu'il n'en reste aucun dans la
+     liste. Avec le second message et sans `submission-intent.json` dans
+     `.eqasim-sa/slurm/`, le `run` interrompu n'avait encore rien soumis.
+  2. Dans le `.eqasim-sa/slurm/` de la campagne, supprimez le fichier caché
+     `.t<8 hex>` s'il y en a un, et `submission-intent.json` s'il y en a un.
+     N'y supprimez rien d'autre, en particulier pas `active-jobs.json`.
+  3. Relancez `run` : il garde les runs complets et soumet les autres.
 - `foreign content in init campaign <campagne>: archives/.b<8 hex>` (ou
   `.s<8 hex>`) : eqasim-sa 0.6.0 ou une version antérieure a été interrompu
   pendant l'archivage d'un run. Ces dossiers ne nomment pas leur run et ne sont

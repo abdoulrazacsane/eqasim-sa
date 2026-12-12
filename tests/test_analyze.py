@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 from scipy.stats import sobol_indices, t as student_t
 
-from eqasim_sa.core import analysis_publication
+from eqasim_sa.core import analysis_publication, campaign_folder
 from eqasim_sa.core.analysis_publication import AnalysisPublication
 from eqasim_sa.core.methods.common import MAX_BOOTSTRAP_RESAMPLES
 from eqasim_sa.adapters.application import analyze_from_meta_config
@@ -1662,6 +1662,52 @@ def test_analyze_refuses_and_keeps_foreign_staging_content(
 
     assert _tree_snapshot(root) == before
     assert (mine / "notes.txt").read_text() == "do not adopt\n"
+
+
+def test_staging_content_added_after_the_check_is_never_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _ = _campaign(tmp_path)
+    _analyze(root, (_age_indicator(),))
+    staging, _ = _interrupted_staging(root)
+    mine = [staging / "my-results", staging / ("e" * 32)]
+    check = campaign_folder._owned_tree
+
+    def check_then_add(path: Path) -> bool:
+        result = check(path)
+        for folder in mine:
+            folder.mkdir(exist_ok=True)
+            (folder / "x").write_text("do not delete\n")
+        return result
+
+    monkeypatch.setattr(campaign_folder, "_owned_tree", check_then_add)
+    _analyze(root, (_age_indicator(),))
+
+    assert set(staging.iterdir()) == set(mine)
+    assert {(folder / "x").read_text() for folder in mine} == {"do not delete\n"}
+
+
+def test_staging_leftover_that_changes_after_the_check_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _ = _campaign(tmp_path)
+    _analyze(root, (_age_indicator(),))
+    staging, _ = _interrupted_staging(root)
+    mine = tmp_path / "notes.txt"
+    mine.write_text("do not adopt\n")
+    remove = platform.remove_file
+
+    def remove_then_link(path: Path) -> None:
+        remove(path)
+        if path.name == ".b01234567":
+            os.link(mine, staging / WORK_FOLDER / "notes.txt")
+
+    monkeypatch.setattr(platform, "remove_file", remove_then_link)
+    with pytest.raises(ValueError, match=f"staging must be empty .*/{WORK_FOLDER} "):
+        _analyze(root, (_age_indicator(),))
+
+    assert (staging / WORK_FOLDER / "notes.txt").samefile(mine)
+    assert (staging / WORK_FOLDER / "capture" / "x").exists()
 
 
 def test_analysis_staging_is_only_checked_before_the_lease(tmp_path: Path) -> None:

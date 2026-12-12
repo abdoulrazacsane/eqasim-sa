@@ -11,9 +11,10 @@ A value of ``then`` is ``"ok"`` or ``"<Type>: <message>"``. ``same_result`` tell
 whether the command, run again, ends with the result of a run nobody stopped.
 
 The points are shared between worker processes, each with its own copy of the
-study. Each step is a forked child: an audit hook counts its filesystem changes and
-sends it SIGKILL just before the chosen one. POSIX only. What PyArrow writes by
-itself is not audited, but it only fills a file that the command created before.
+study; they end with the scan, even killed. Each step is a forked child: an audit
+hook counts its filesystem changes and sends it SIGKILL just before the chosen
+one. POSIX only. What PyArrow writes by itself is not audited, but it only fills a
+file that the command created before.
 
 To add a command, write its functions and one entry of ``COMMANDS``.
 """
@@ -356,17 +357,41 @@ def count_changes(work: Path, kill_at: int | None, operations: list[str]) -> Non
     sys.addaudithook(hook)
 
 
+# The forked step in progress, in a worker.
+step_pid: int | None = None
+
+
+def end_with_parent(parent: int) -> None:
+    """Make this worker, and its step, end within a second of ``parent``.
+
+    A timer, not a thread: the worker forks. A forked step does not inherit it.
+    """
+
+    def check(*_: object) -> None:
+        if os.getppid() != parent:
+            try:
+                if step_pid is not None:
+                    os.kill(step_pid, signal.SIGKILL)
+            finally:
+                os._exit(1)
+
+    signal.signal(signal.SIGALRM, check)
+    signal.setitimer(signal.ITIMER_REAL, 1, 1)
+
+
 def child(
     function: Callable[[Path], object], work: Path, kill_at: int | None = None
 ) -> tuple[str, list[str]]:
     """Run one step in its own process: its outcome and its filesystem changes."""
 
+    global step_pid
     sys.stdout.flush()
     reader, writer = os.pipe()
-    pid = os.fork()
+    step_pid = pid = os.fork()
     if pid == 0:
         try:
             os.close(reader)
+            signal.signal(signal.SIGALRM, signal.SIG_DFL)
             signal.alarm(CHILD_SECONDS)
             operations: list[str] = []
             with os.fdopen(writer, "w", encoding="utf-8") as stream:
@@ -383,15 +408,16 @@ def child(
     with os.fdopen(reader, encoding="utf-8") as stream:
         answer = stream.read()
     _, status = os.waitpid(pid, 0)
+    step_pid = None
     if os.WIFSIGNALED(status):
         return f"Killed: {signal.Signals(os.WTERMSIG(status)).name}", []
     outcome, operations = json.loads(answer)
     return outcome, operations
 
 
-def scan_share(name: str, folder: Path, share: int) -> list[dict]:
+def scan_share(name: str, folder: Path, share: int) -> tuple[int, list[dict]]:
     """Interrupt a command before one in ``WORKERS`` of its changes, always at
-    the same path."""
+    the same path. Return how many changes it makes, and these points."""
 
     command = COMMANDS[name]
     start, work = folder / str(share) / "start", folder / str(share) / "work"
@@ -429,20 +455,25 @@ def scan_share(name: str, folder: Path, share: int) -> list[dict]:
             }
         )
     shutil.rmtree(folder / str(share))
-    return points
+    return len(operations), points
 
 
 def scan(name: str, folder: Path) -> list[dict]:
     """Interrupt a command before each of its changes."""
 
     context = multiprocessing.get_context("fork")
-    with ProcessPoolExecutor(WORKERS, context) as pool:
+    with ProcessPoolExecutor(
+        WORKERS, context, initializer=end_with_parent, initargs=(os.getpid(),)
+    ) as pool:
         shares = [pool.submit(scan_share, name, folder, k) for k in range(WORKERS)]
-        points = [point for share in shares for point in share.result()]
-    points.sort(key=lambda point: point["point"])
-    if [point["point"] for point in points] != list(range(1, len(points) + 1)):
-        raise RuntimeError("the command does not always make the same changes")
-    return points
+        results = [share.result() for share in shares]
+    counts = sorted({count for count, _ in results})
+    if len(counts) != 1:
+        raise RuntimeError(f"the number of changes of the command varies: {counts}")
+    return sorted(
+        (point for _, points in results for point in points),
+        key=lambda point: point["point"],
+    )
 
 
 def main() -> None:

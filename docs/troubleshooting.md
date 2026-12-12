@@ -302,41 +302,55 @@ accepted: they never need to move. When the named entry starts with
 ## `campaign technical directory contains foreign state: .eqasim-sa/...` or `foreign content in init campaign ...: .eqasim-sa/...`
 
 Cause: the hidden `.eqasim-sa/` folder of a campaign holds its technical state
-(the `locks/` of `plan`, `run`, and `analyze`, the `transactions/` of `plan` and
-`run`, and the `slurm/` folder), and it accepts nothing else, not even the files of Finder and
-Explorer. With hidden files shown (Cmd+Shift+. in the macOS Finder), opening
-`.eqasim-sa/` or one of its folders writes a `.DS_Store` there (`Thumbs.db` or
-`desktop.ini` with the Windows Explorer, `._<name>` on a volume that is neither
-APFS nor HFS+). `plan` then stops with `campaign technical directory contains
-foreign state: .eqasim-sa/.DS_Store` (for a file directly in `.eqasim-sa/`)
-and a rerun of `init` with `foreign content in init campaign <campaign>:
-.eqasim-sa/.DS_Store` (or `.eqasim-sa/locks/.DS_Store`). `run`, `check`,
-`estimate`, `analyze`, and `plot` are not affected. Remedy: delete only the
-named file, for example `rm campaigns/<campaign>/.eqasim-sa/.DS_Store` (in
-PowerShell, `Remove-Item -Force campaigns\<campaign>\.eqasim-sa\Thumbs.db`),
-then run the command again. Never move, rename, or delete the `.eqasim-sa/`
-folder itself or its `locks/` and `transactions/` folders: they hold the state
-that lets an interrupted `run`, `plan`, or `analyze` recover. The `.t<8 hex>`
-files of `transactions/` are harmless leftovers of interrupted commands: leave
-them there. Any other file that is not one of these metadata files was put
-there by someone else: identify it before deleting it.
+(the `locks/` of `plan`, `run`, and `analyze`, the `transactions/` of `plan`
+and `run`, and the `slurm/` folder), and it accepts nothing else, not even the
+files of Finder and Explorer. With hidden files shown (Cmd+Shift+. in the macOS
+Finder), opening `.eqasim-sa/` or one of its folders writes a `.DS_Store` there
+(`Thumbs.db` or `desktop.ini` with the Windows Explorer, `._<name>` on a volume
+that is neither APFS nor HFS+). `plan` then stops with `campaign technical
+directory contains foreign state: .eqasim-sa/.DS_Store` (for a file directly in
+`.eqasim-sa/`) and a rerun of `init` with `foreign content in init campaign
+<campaign>: .eqasim-sa/.DS_Store` (or `.eqasim-sa/locks/.DS_Store`). `run`,
+`check`, `estimate`, `analyze`, and `plot` are not affected. Remedy: delete
+only the named file, for example `rm campaigns/<campaign>/.eqasim-sa/.DS_Store`
+(in PowerShell, `Remove-Item -Force
+campaigns\<campaign>\.eqasim-sa\Thumbs.db`), then run the command again. Never
+move, rename, or delete the `.eqasim-sa/` folder itself or its `locks/` and
+`transactions/` folders: they hold the state that lets an interrupted `run`,
+`plan`, or `analyze` recover. The `.t<8 hex>` files of `transactions/` are
+harmless leftovers of interrupted commands: leave them there. Any other file
+that is not one of these metadata files was put there by someone else: identify
+it before deleting it.
 
 ## A command was killed or interrupted
 
-Cause: the terminal was closed, the process was killed, or a SLURM job reached
+Cause: Ctrl+C, a closed terminal, a killed process, or a SLURM job that reached
 its time limit. Remedy: run the same command again; `plan`, `run`, `analyze`,
-`plot`, and `init` repair or ignore what they left (see
-[Idempotence and Recovery](workflow-and-results.md#idempotence-and-recovery)).
-Three messages need you:
+`plot`, and `init` repair or ignore what they left. After a closed terminal or
+a `kill` on Linux or macOS, first stop the eqasim processes that a local `run`
+left running: the commands are in [Idempotence and
+Recovery](workflow-and-results.md#idempotence-and-recovery). Four messages need
+you:
 
 - `analysis staging must be empty before publication: analysis/staging/<entry>
   was not written by analyze`: the named file or folder is not a leftover of
   `analyze`, which has not touched it. Move it out of the campaign, then run
   `analyze` again.
 - `a SLURM submission started without a recoverable job journal; inspect the
-  scheduler before removing the submission intent`: check in the scheduler that
-  no job of this campaign is pending or running, then delete
-  `.eqasim-sa/slurm/submission-intent.json` and run `run` again.
+  scheduler before removing the submission intent`, or `SLURM state has
+  ambiguous interrupted publications`: `run` was interrupted while it submitted
+  its jobs, and the next one does not know whether SLURM received them. Follow
+  these steps in order:
+  1. List your jobs with `squeue --me`. A job belongs to this campaign when the
+     `StdOut` path shown by `scontrol show job <jobId>` is under the campaign's
+     `.eqasim-sa/slurm/submitit/`. Cancel these jobs (`scancel <jobId>`) or
+     wait until they end, and check that none is left in the list. With the
+     second message and no `submission-intent.json` in `.eqasim-sa/slurm/`, the
+     interrupted `run` had not submitted anything yet.
+  2. In the campaign's `.eqasim-sa/slurm/`, delete the hidden `.t<8 hex>` file
+     if there is one, and `submission-intent.json` if there is one. Delete
+     nothing else there, in particular not `active-jobs.json`.
+  3. Run `run` again: it keeps the completed runs and submits the others.
 - `foreign content in init campaign <campaign>: archives/.b<8 hex>` (or
   `.s<8 hex>`): eqasim-sa 0.6.0 or earlier was interrupted while archiving a
   run. These folders do not name their run and are not repaired. The other
