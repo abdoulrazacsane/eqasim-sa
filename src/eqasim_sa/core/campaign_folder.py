@@ -146,12 +146,30 @@ def _published(path: Path, staging: Path, inodes: set, private: bool = False) ->
 
 
 def _leftover(path: Path, inodes: set) -> bool:
-    """A temporary file, alone or linked to a valid published file."""
+    """A temporary file whose every link is accounted for: it is alone, or
+    linked to a validated published file, or all its links are temporaries
+    of its own folder (the published file is gone)."""
 
     if not is_temporary(path.name) or not owned_regular(path):
         return False
     info = path.lstat()
-    return info.st_nlink == 1 or _identity(info) in inodes
+    if info.st_nlink == 1 or _identity(info) in inodes:
+        return True
+    try:
+        siblings = list(path.parent.iterdir())
+    except OSError:
+        return False
+    same = 0
+    for entry in siblings:
+        other = _lstat(entry)
+        if (
+            is_temporary(entry.name)
+            and other is not None
+            and not platform.is_link(entry)
+            and _identity(other) == _identity(info)
+        ):
+            same += 1
+    return same == info.st_nlink
 
 
 def _owned_tree(path: Path) -> bool:

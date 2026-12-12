@@ -141,3 +141,20 @@ def test_symbolic_link_named_like_a_leftover_is_foreign(tmp_path: Path) -> None:
     target.write_bytes(b"x")
     make_symlink(staging / ".t01234567", target)
     assert foreign(root) == "analysis/staging/.t01234567"
+
+
+@pytest.mark.parametrize(
+    "scope", ["logs", ".eqasim-sa/transactions", "analysis/staging"]
+)
+def test_linked_leftovers_outlive_their_published_file(
+    tmp_path: Path, scope: str
+) -> None:
+    root = campaign(tmp_path)
+    directory = root / scope
+    directory.mkdir(parents=True, exist_ok=True)
+    first = directory / ".b00000001"
+    first.write_bytes(b"x")
+    os.link(first, directory / ".b00000002")
+    assert foreign(root) is None
+    os.link(first, tmp_path / "outside")
+    assert foreign(root) == f"{scope}/.b00000001"
