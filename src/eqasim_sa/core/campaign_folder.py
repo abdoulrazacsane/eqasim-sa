@@ -98,27 +98,48 @@ def _identity(info: os.stat_result) -> tuple[int, int]:
     return (info.st_dev, info.st_ino)
 
 
+def _links_in(folder: Path, info: os.stat_result, accepted, skip: Path | None) -> int:
+    """How many entries of ``folder`` (not ``skip``, no symbolic link) are
+    another name of the file ``info`` and have an accepted name."""
+
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return -1
+    count = 0
+    for entry in entries:
+        if entry == skip or not accepted(entry.name) or platform.is_link(entry):
+            continue
+        other = _lstat(entry)
+        if other is not None and _identity(other) == _identity(info):
+            count += 1
+    return count
+
+
 def links_are_ours(path: Path, staging: Path) -> bool:
     """Whether ``path`` has one link, or each extra link is an
-    ``is_temporary`` entry of ``staging`` at the same inode."""
+    ``is_temporary`` entry of ``staging`` at the same inode. A temporary
+    ``path`` inside ``staging`` is not an extra link of itself."""
 
     info = _lstat(path)
     if info is None:
         return False
     if info.st_nlink == 1:
         return True
-    try:
-        entries = list(staging.iterdir())
-    except OSError:
+    return info.st_nlink - 1 == _links_in(staging, info, is_temporary, path)
+
+
+def temporary_links_are_ours(path: Path, published: set[str]) -> bool:
+    """Whether every link of the temporary ``path`` is in its own folder: itself,
+    other temporaries, and the files named in ``published`` (the file it was
+    published as)."""
+
+    info = _lstat(path)
+    if info is None:
         return False
-    ours = 0
-    for entry in entries:
-        if not is_temporary(entry.name) or platform.is_link(entry):
-            continue
-        other = _lstat(entry)
-        if other is not None and _identity(other) == _identity(info):
-            ours += 1
-    return info.st_nlink - 1 == ours
+    return info.st_nlink == _links_in(
+        path.parent, info, lambda name: is_temporary(name) or name in published, None
+    )
 
 
 def _entries(path: Path) -> list[Path]:
@@ -155,45 +176,45 @@ def _leftover(path: Path, inodes: set) -> bool:
     info = path.lstat()
     if info.st_nlink == 1 or _identity(info) in inodes:
         return True
-    try:
-        siblings = list(path.parent.iterdir())
-    except OSError:
-        return False
-    same = 0
-    for entry in siblings:
-        other = _lstat(entry)
-        if (
-            is_temporary(entry.name)
-            and other is not None
-            and not platform.is_link(entry)
-            and _identity(other) == _identity(info)
-        ):
-            same += 1
-    return same == info.st_nlink
+    return temporary_links_are_ours(path, set())
 
 
-def _tree_files(path: Path, files: list[Path]) -> bool:
-    """Collect the files of a tree of owned regular files and directories."""
+def _tree_files(path: Path, files: list[Path]) -> Path | None:
+    """Collect the files of a tree of owned regular files and directories;
+    the first entry that is neither, or None."""
 
     if owned_directory(path):
-        return all(_tree_files(child, files) for child in path.iterdir())
+        for child in sorted(path.iterdir(), key=lambda item: item.name):
+            bad = _tree_files(child, files)
+            if bad is not None:
+                return bad
+        return None
     files.append(path)
-    return owned_regular(path)
+    return None if owned_regular(path) else path
+
+
+def tree_intruder(path: Path) -> Path | None:
+    """The first entry of an owned tree that is foreign, or None: a file or
+    folder that is not owned, or a file with a link outside the tree."""
+
+    files: list[Path] = []
+    bad = _tree_files(path, files)
+    if bad is not None:
+        return bad
+    inside: dict[tuple[int, int], int] = {}
+    for file in files:
+        identity = _identity(file.lstat())
+        inside[identity] = inside.get(identity, 0) + 1
+    for file in files:
+        if inside[_identity(file.lstat())] != file.lstat().st_nlink:
+            return file
+    return None
 
 
 def owned_tree(path: Path) -> bool:
     """An owned tree in which every link of every file is inside the tree."""
 
-    files: list[Path] = []
-    if not _tree_files(path, files):
-        return False
-    inside: dict[tuple[int, int], int] = {}
-    for file in files:
-        identity = _identity(file.lstat())
-        inside[identity] = inside.get(identity, 0) + 1
-    return all(
-        inside[_identity(file.lstat())] == file.lstat().st_nlink for file in files
-    )
+    return tree_intruder(path) is None
 
 
 def _archive_directory(path: Path, archive_files: set[str] | None) -> bool:

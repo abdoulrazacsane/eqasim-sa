@@ -42,7 +42,8 @@ from eqasim_sa.core.campaign_folder import (
     is_temporary,
     links_are_ours,
     owned_regular,
-    owned_tree,
+    temporary_links_are_ours,
+    tree_intruder,
 )
 from eqasim_sa.core.ledger import archive_file_name
 from eqasim_sa.utils import platform
@@ -116,7 +117,14 @@ def _regular(path: Path, description: str) -> None:
     """A regular file of the current user whose every extra link is a
     temporary of its own folder (what an interrupted publication leaves)."""
 
-    if not (owned_regular(path) and links_are_ours(path, path.parent)):
+    if is_temporary(path.name):
+        # The names of its folder are the files it may have been published as.
+        ours = owned_regular(path) and temporary_links_are_ours(
+            path, {entry.name for entry in path.parent.iterdir()}
+        )
+    else:
+        ours = owned_regular(path) and links_are_ours(path, path.parent)
+    if not ours:
         raise FileExistsError(f"foreign content in init project: {description}")
 
 
@@ -328,7 +336,6 @@ def _preflight_campaigns(directory: Path) -> None:
 def _init_campaign_allowed(
     root: Path,
     expected_ids: set[str],
-    method: str,
     expected_artifacts: set[str] | None = None,
 ) -> None:
     """Refuse what no writer of the campaign could have created.
@@ -346,10 +353,10 @@ def _init_campaign_allowed(
     if os.path.lexists(root / ANALYSES_CACHE_DIRECTORY):
         _analyses_cache_allowed(root / ANALYSES_CACHE_DIRECTORY, campaign)
     slurm = root / TECHNICAL_DIRECTORY / "slurm"
-    if os.path.lexists(slurm) and not owned_tree(slurm):
-        raise FileExistsError(
-            f"foreign content in init campaign {campaign}: {TECHNICAL_DIRECTORY}/slurm"
-        )
+    intruder = tree_intruder(slurm) if os.path.lexists(slurm) else None
+    if intruder is not None:
+        relative = intruder.relative_to(root).as_posix()
+        raise FileExistsError(f"foreign content in init campaign {campaign}: {relative}")
 
 
 def _figures_allowed(path: Path, campaign: str) -> None:
@@ -497,7 +504,7 @@ def _declared_archive_files(
 def _durable_preflight(
     directory: Path, expected_artifacts: set[str], campaigns: dict[str, str]
 ) -> None:
-    for method, name in campaigns.items():
+    for name in campaigns.values():
         root = directory / "campaigns" / name
         if not root.exists():
             continue
@@ -506,7 +513,7 @@ def _durable_preflight(
             names = [entry.name for entry in _entries(root)]
             if names == [TECHNICAL_DIRECTORY]:
                 # A first plan that was interrupted leaves only its technical state.
-                _init_campaign_allowed(root, set(), method)
+                _init_campaign_allowed(root, set())
             elif names:
                 raise FileExistsError(f"init campaign {name} has state without a plan")
             continue
@@ -523,7 +530,7 @@ def _durable_preflight(
             for run_id in run_ids
         ):
             raise FileExistsError(f"invalid init campaign plan: {name}")
-        _init_campaign_allowed(root, run_ids, method, expected_artifacts)
+        _init_campaign_allowed(root, run_ids, expected_artifacts)
 
 
 def init_from_inputs(

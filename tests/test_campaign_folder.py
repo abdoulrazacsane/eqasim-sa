@@ -14,6 +14,8 @@ from eqasim_sa.core.campaign_folder import (
     is_temporary,
     links_are_ours,
     owned_tree,
+    temporary_links_are_ours,
+    tree_intruder,
 )
 from eqasim_sa.utils import platform
 from tests.conftest import make_symlink
@@ -300,3 +302,40 @@ def test_owned_tree_accepts_links_inside_itself_only(tmp_path: Path) -> None:
     assert owned_tree(tree)
     os.link(document, tmp_path / "outside")
     assert not owned_tree(tree)
+
+
+def test_links_are_ours_does_not_count_a_temporary_as_its_own_extra_link(
+    tmp_path: Path,
+) -> None:
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    leftover = staging / ".t01234567"
+    leftover.write_bytes(b"x")
+    assert links_are_ours(leftover, staging)
+    os.link(leftover, tmp_path / "outside")
+    assert not links_are_ours(leftover, staging)
+
+
+def test_a_temporary_is_ours_when_every_link_is_in_its_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    leftover = folder / ".t01234567"
+    leftover.write_bytes(b"x")
+    assert temporary_links_are_ours(leftover, set())
+    published = folder / "plan.yml"
+    os.link(leftover, published)
+    assert not temporary_links_are_ours(leftover, set())
+    assert temporary_links_are_ours(leftover, {"plan.yml"})
+    os.link(leftover, tmp_path / "outside")
+    assert not temporary_links_are_ours(leftover, {"plan.yml"})
+
+
+def test_tree_intruder_names_the_first_offending_entry(tmp_path: Path) -> None:
+    tree = tmp_path / "slurm"
+    (tree / "a").mkdir(parents=True)
+    (tree / "a" / "ok.txt").write_bytes(b"x")
+    assert tree_intruder(tree) is None
+    shared = tree / "a" / "shared.txt"
+    shared.write_bytes(b"x")
+    os.link(shared, tmp_path / "outside")
+    assert tree_intruder(tree) == shared

@@ -422,6 +422,29 @@ def test_init_accepts_its_own_interrupted_files(tmp_path: Path) -> None:
     assert (root / "configs" / ".b89abcdef").read_bytes() == b"a replaced file"
 
 
+def test_init_accepts_a_starter_temporary_linked_to_its_starter(tmp_path: Path) -> None:
+    _, root, model, data = initialize(tmp_path, "project")
+    os.link(root / "configs" / "01-grid.yml", root / "configs" / ".t01234567")
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert (result["status"], result["kept"]) == ("unchanged", [])
+    assert (root / "configs" / ".t01234567").stat().st_nlink == 2
+
+
+def test_init_refuses_a_temporary_linked_outside_its_folder(tmp_path: Path) -> None:
+    _, root, model, data = initialize(tmp_path, "project")
+    leftover = root / "configs" / ".t01234567"
+    leftover.write_bytes(b"shared")
+    os.link(leftover, tmp_path / "outside")
+
+    with pytest.raises(FileExistsError, match=r"configs/\.t01234567$"):
+        init_from_inputs("project", root, model, data, None, invocation())
+
+    assert leftover.read_bytes() == b"shared"
+    assert leftover.stat().st_nlink == 2
+
+
 def test_init_accepts_a_failure_log_linked_three_times(tmp_path: Path) -> None:
     root, model, data, campaign = _campaign_after_first_plan(tmp_path)
     (campaign / "logs").mkdir()
@@ -450,7 +473,7 @@ def test_init_accepts_an_interrupted_slurm_document(tmp_path: Path) -> None:
     assert result["status"] == "unchanged"
     assert document.stat().st_nlink == 2
     os.link(document, tmp_path / "outside")
-    with pytest.raises(FileExistsError, match="project-grid: .eqasim-sa/slurm"):
+    with pytest.raises(FileExistsError, match=r"project-grid: \.eqasim-sa/slurm/(job\.json|\.t01234567)$"):
         init_from_inputs("project", root, model, data, None, invocation())
 
 
