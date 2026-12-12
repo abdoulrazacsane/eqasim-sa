@@ -575,9 +575,12 @@ only place that names the published files: it maps each role (`indicators`,
 transactional.
 
 `plot` refuses a version 8 manifest. For Grid, discrete OAT, and `sobol`, rerun
-`analyze` on the same campaign. `canonical_morris` and `multiscramble_sobol`
-plans seal the `eqasim-sa` software identity, so another `eqasim-sa` cannot
-analyze them: make a new plan in a new campaign, then run and analyze it.
+`analyze` on the same campaign; if its runs were made by eqasim-sa 0.5.0 or
+earlier, `analyze` refuses them
+(`execution evidence is invalid or noncanonical`): make a new plan in a new
+campaign. `canonical_morris` and `multiscramble_sobol` plans seal the
+`eqasim-sa` software identity, so another `eqasim-sa` cannot analyze them: make
+a new plan in a new campaign, then run and analyze it.
 
 For scientific methods, the application adapter recomputes the design from the
 meta-configuration and the eqasim configuration sealed in the plan

@@ -581,10 +581,13 @@ taille `size` et son `sha256` ; un rôle non publié en est absent. La
 publication reste transactionnelle.
 
 `plot` refuse un manifeste version 8. Pour Grid, OAT discret et `sobol`,
-relancez `analyze` sur la même campagne. Les plans `canonical_morris` et
-`multiscramble_sobol` scellent l'identité logicielle d'`eqasim-sa` : un autre
-`eqasim-sa` ne peut pas les analyser. Faites un nouveau plan dans une nouvelle
-campagne, puis exécutez-la et analysez-la.
+relancez `analyze` sur la même campagne ; si ses runs ont été faits par
+eqasim-sa 0.5.0 ou une version antérieure, `analyze` les refuse
+(`execution evidence is invalid or noncanonical`) : faites un nouveau plan dans
+une nouvelle campagne. Les plans `canonical_morris` et `multiscramble_sobol`
+scellent l'identité logicielle d'`eqasim-sa` : un autre `eqasim-sa` ne peut pas
+les analyser. Faites un nouveau plan dans une nouvelle campagne, puis
+exécutez-la et analysez-la.
 
 Pour les méthodes scientifiques, l'adaptateur applicatif reconstruit le design
 depuis la méta-configuration et la configuration eqasim scellée dans le plan

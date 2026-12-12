@@ -81,10 +81,12 @@ def test_version_8_manifest_is_refused_with_advice(tmp_path: Path) -> None:
     manifest = root / "analysis-generation.json"
     data = json.loads(manifest.read_text())
     data["version"] = 8
+    # The run markers of eqasim-sa 0.5.0 and earlier are refused by analyze.
+    rerun = r"rerun analyze.*runs were made by eqasim-sa 0\.5\.0 or earlier.*new plan"
     for method, advice in (
-        ("grid", "rerun analyze"),
-        ("discrete_oat", "rerun analyze"),
-        ("sobol", "rerun analyze"),
+        ("grid", rerun),
+        ("discrete_oat", rerun),
+        ("sobol", rerun),
         ("canonical_morris", "new plan"),
         ("multiscramble_sobol", "new plan"),
     ):
@@ -92,6 +94,24 @@ def test_version_8_manifest_is_refused_with_advice(tmp_path: Path) -> None:
         manifest.write_text(json.dumps(data))
         with pytest.raises(ValueError, match=f"unsupported.*version 8.*{advice}"):
             load_published_analysis(root)
+
+
+@pytest.mark.usefixtures("synthetic_indicator")
+@pytest.mark.parametrize(
+    "provenance",
+    [None, {}, {"analysisOptions": {}}, {"analysisOptions": {"method": ["grid"]}}],
+)
+def test_version_8_manifest_without_a_method_is_refused(
+    tmp_path: Path, provenance: object
+) -> None:
+    root = _published(tmp_path)
+    manifest = root / "analysis-generation.json"
+    data = json.loads(manifest.read_text())
+    data.update(version=8, provenance=provenance)
+    manifest.write_text(json.dumps(data))
+
+    with pytest.raises(ValueError, match="unsupported analysis manifest.*got version 8"):
+        load_published_analysis(root)
 
 
 @pytest.mark.usefixtures("synthetic_indicator")

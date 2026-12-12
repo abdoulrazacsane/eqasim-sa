@@ -206,7 +206,7 @@ protocole Nantes réel a été planifié ou exécuté.
 
 | Version | Python | Schémas de plan lus/écrits | Manifeste d'analyse | Migration |
 | --- | --- | --- | --- | --- |
-| Non publiée | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v9 | relancer `analyze` ; nouveau plan pour `canonical_morris` et `multiscramble_sobol` |
+| Non publiée | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v9 | relancer `analyze` ; nouveau plan si les runs ont été faits par 0.5.0 ou une version antérieure, et toujours pour `canonical_morris` et `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.1 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |

@@ -46,10 +46,12 @@
   removed, as are `rankingPath` and `rankingSha256`, which repeated
   `sensitivity`. The published tables and the JSON result of `analyze` do not
   change.
-- `plot` and the Nantes protocol renderer refuse a version 8 manifest. Rerun
-  `analyze` for `grid`, `discrete_oat` and `sobol`; a `canonical_morris` or
-  `multiscramble_sobol` campaign needs a new plan, because its plan can only be
-  analyzed by the `eqasim-sa` that made it.
+- `plot` and the Nantes protocol renderer refuse a version 8 manifest. For
+  `grid`, `discrete_oat` and `sobol`, rerun `analyze`; if the runs were made by
+  eqasim-sa 0.5.0 or earlier, `analyze` refuses them: make a new plan in a new
+  `campaign_root`. A `canonical_morris` or `multiscramble_sobol` campaign always
+  needs a new plan, because its plan can only be analyzed by the `eqasim-sa` that
+  made it.
 - In Python, `AnalyzeResult.outputs` maps each published role to its absolute
   path. It replaces `path` and the `*_path` fields, and a role that was not
   published is absent instead of `None`.

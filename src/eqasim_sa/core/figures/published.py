@@ -11,6 +11,7 @@ import pyarrow as pa
 
 from eqasim_sa.core.analysis_publication import MANIFEST_VERSION
 from eqasim_sa.core.campaign_folder import ANALYSIS_DIRECTORY
+from eqasim_sa.core.figures.catalogue import METHODS
 from eqasim_sa.utils.arrow import read_parquet
 
 GENERATION_ID = re.compile(r"[0-9a-f]{64}")
@@ -60,6 +61,14 @@ def _verified_bytes(role: str, path: Path, expected: str) -> bytes:
     return data
 
 
+def _recorded_method(manifest: dict) -> str | None:
+    try:
+        method = manifest["provenance"]["analysisOptions"]["method"]
+    except (KeyError, TypeError):
+        return None
+    return method if method in METHODS else None
+
+
 def _version_8_advice(method: str) -> str:
     # These plans seal the sha256 of eqasim-sa itself, and analyze refuses them
     # with any other eqasim-sa.
@@ -68,7 +77,11 @@ def _version_8_advice(method: str) -> str:
             f"a {method} plan can only be analyzed by the eqasim-sa that made it: "
             "make a new plan in a new campaign_root, then run and analyze it"
         )
-    return "rerun analyze"
+    # analyze refuses the execution evidence that 0.5.0 and earlier recorded.
+    return (
+        "rerun analyze; if the runs were made by eqasim-sa 0.5.0 or earlier, "
+        "make a new plan in a new campaign_root, then run and analyze it"
+    )
 
 
 def load_published_analysis(campaign_root: Path) -> PublishedAnalysis:
@@ -79,8 +92,8 @@ def load_published_analysis(campaign_root: Path) -> PublishedAnalysis:
             f"no {MANIFEST_NAME} in {campaign_root}: run `eqasim-sa analyze` first"
         )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("version") == 8:
-        method = manifest["provenance"]["analysisOptions"]["method"]
+    method = _recorded_method(manifest)
+    if manifest.get("version") == 8 and method is not None:
         raise ValueError(
             "unsupported analysis manifest: version 8 was written by an earlier "
             f"eqasim-sa; {_version_8_advice(method)}"

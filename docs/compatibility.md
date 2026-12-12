@@ -192,7 +192,7 @@ Nantes protocol has been planned or executed.
 
 | Release | Python | Plan schemas read/written | Analysis manifest | Migration |
 | --- | --- | --- | --- | --- |
-| Unreleased | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v9 | rerun `analyze`; new plan for `canonical_morris` and `multiscramble_sobol` |
+| Unreleased | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v9 | rerun `analyze`; new plan if the runs were made by 0.5.0 or earlier, and always for `canonical_morris` and `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.1 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |

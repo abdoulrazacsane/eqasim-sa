@@ -420,6 +420,41 @@ def test_renderer_rejects_unrecognized_v7_generation_parent(
     assert not output.exists()
 
 
+@pytest.mark.parametrize(
+    "damage,message",
+    [
+        (
+            lambda outputs: outputs.pop("replicationAllocation"),
+            "manifest.outputs.replicationAllocation must be a JSON object",
+        ),
+        (
+            lambda outputs: outputs["replicationAllocation"].pop("size"),
+            "manifest.outputs.replicationAllocation must contain exactly",
+        ),
+    ],
+    ids=["absent-role", "wrong-keys"],
+)
+def test_renderer_rejects_a_damaged_output_record(
+    tmp_path: Path, damage, message: str
+) -> None:
+    paths = _fixture_paths(tmp_path)
+    manifest_path = paths["pilot"] / "analysis-generation.json"
+    manifest = json.loads(manifest_path.read_text())
+    damage(manifest["outputs"])
+    _write_json(manifest_path, manifest)
+
+    output = tmp_path / "damaged-record.yml"
+    result = subprocess.run(
+        _render_command(TEMPLATES[1], output, paths, tmp_path / "campaign"),
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not output.exists()
+
+
 @pytest.mark.parametrize("unsafe", ["/absolute.json", "../escape.json"])
 def test_renderer_rejects_unsafe_v7_evidence_paths(
     tmp_path: Path, unsafe: str

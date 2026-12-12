@@ -3,7 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES, output_filename
+from eqasim_sa.core.analysis_outputs import (
+    _OUTPUTS,
+    OUTPUT_FILENAMES,
+    output_filename,
+)
 from eqasim_sa.core.analyze import AnalyzeResult, analyze
 from tests.provenance_helpers import scientific_indicator
 from tests.test_analyze import (
@@ -110,10 +114,11 @@ def test_catalogue_matches_the_published_file_names() -> None:
 
 @pytest.mark.parametrize("method", PUBLISHED_ROLES)
 def test_catalogue_declares_distinct_files_for_the_roles_of_a_method(method: str) -> None:
-    roles = PUBLISHED_ROLES[method]
+    roles = [role for role, files in _OUTPUTS.items() if method in files]
 
+    assert set(roles) == PUBLISHED_ROLES[method]
     assert len({output_filename(role, method) for role in roles}) == len(roles)
-    for role in ROLES - roles:
+    for role in set(_OUTPUTS) - set(roles):
         with pytest.raises(ValueError, match=f"{role}.*{method}"):
             output_filename(role, method)
 
