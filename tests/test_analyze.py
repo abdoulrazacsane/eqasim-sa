@@ -28,7 +28,7 @@ from eqasim_sa.core.analyze import (
     _dispersion_table,
     analyze,
 )
-from eqasim_sa.core.methods.discrete_oat import _discrete_oat_effects
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.methods.multiscramble_sobol import (
     _finite_population_variance,
     _multiscramble_sobol_tables,
@@ -2409,15 +2409,11 @@ def test_discrete_oat_ranking_rejects_incoherent_sealed_plan(
             design, sort_keys=True, separators=(",", ":")
         ).encode()
     table = pa.Table.from_pylist(rows, schema=table.schema.with_metadata(metadata))
-    values = {}
-    for row in rows:
-        values.setdefault(row["runId"], float(row["a"]) + float(row["b"]))
-    indicator_rows = [(run_id, "value", value) for run_id, value in values.items()]
 
     with pytest.raises(
         ValueError, match="Discrete OAT|metadata|context|design|factor|traject"
     ):
-        _discrete_oat_effects(table, indicator_rows)
+        METHODS["discrete_oat"].open(table, None)
 
 
 @pytest.mark.usefixtures("synthetic_indicator")

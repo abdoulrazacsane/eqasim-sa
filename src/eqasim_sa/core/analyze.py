@@ -28,7 +28,6 @@ from eqasim_sa.core.methods.canonical_morris import (
     _replication_allocation,
 )
 from eqasim_sa.core.methods.common import validate_bootstrap_resamples
-from eqasim_sa.core.methods.discrete_oat import _discrete_oat_effects
 from eqasim_sa.core.methods.levels import level_tables
 from eqasim_sa.core.methods.method import Method, MethodTables, OpenedPlan
 from eqasim_sa.core.methods.multiscramble_sobol import (
@@ -146,10 +145,9 @@ def _check_unregistered_request(
 ) -> None:
     """``_check_request`` for a method that is not in ``METHODS`` yet."""
 
-    oat_methods = {"discrete_oat", "canonical_morris"}
-    if method in oat_methods and seed_role != "replication":
+    if method == "canonical_morris" and seed_role != "replication":
         raise ValueError(f"{method} requires seed_role replication")
-    if method in oat_methods and not indicators:
+    if method == "canonical_morris" and not indicators:
         raise ValueError(f"{method} requires at least one indicator")
     if method in {"sobol", "multiscramble_sobol"} and seed_role != "factor":
         raise ValueError("Sobol requires seed_role factor")
@@ -533,7 +531,7 @@ def _validate_scientific_indicator_definitions(
 
 # The methods that are not in ``METHODS`` yet, and what ``analyze`` does for them.
 _UNREGISTERED_METHODS = frozenset(
-    {"discrete_oat", "canonical_morris", "sobol", "multiscramble_sobol"}
+    {"canonical_morris", "sobol", "multiscramble_sobol"}
 )
 
 
@@ -547,9 +545,7 @@ def _open_unregistered(
 
     contract = engine = None
     pilot = False
-    if method == "discrete_oat":
-        _discrete_oat_effects(plan, [])
-    elif method == "canonical_morris":
+    if method == "canonical_morris":
         _canonical_morris_tables(
             plan,
             [],
@@ -594,10 +590,6 @@ class _UnregisteredPlan:
 
     def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
         plan, options = self.plan, self.options
-        if self.method == "discrete_oat":
-            return MethodTables(
-                {"sensitivity": _discrete_oat_effects(plan, observations)}
-            )
         if self.method == "canonical_morris":
             ranking, convergence, reversals, noise = _canonical_morris_tables(
                 plan,

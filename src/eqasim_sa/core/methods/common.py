@@ -1,8 +1,11 @@
 """Canonical serialization and operational limits shared by scientific methods."""
 
+import hashlib
 import json
 
 import numpy as np
+
+from eqasim_sa.core.methods.method import Cost
 
 MAX_BOOTSTRAP_RESAMPLES = 100_000
 MAX_BOOTSTRAP_WORK_CELLS = 50_000_000
@@ -53,6 +56,20 @@ def trajectory_role(trajectory: int, rank: int, factor: str | None = None) -> st
     return f"trajectory:{trajectory}:rank:{rank}:factor:{factor}"
 
 
+def check_trajectory_cost(cost: Cost) -> None:
+    """Check the size of a design of T trajectories over D factors and R seeds."""
+
+    inputs = cost.inputs
+    if (
+        not isinstance(inputs, dict)
+        or set(inputs) != {"D", "T", "R"}
+        or any(type(value) is not int or value <= 0 for value in inputs.values())
+    ):
+        raise ValueError("trajectory formula inputs D, T and R must be positive integers")
+    if cost.positions != inputs["T"] * (inputs["D"] + 1) * inputs["R"]:
+        raise ValueError("trajectory designPositions must equal T*(D+1)*R")
+
+
 def validate_bootstrap_resamples(
     value: object, *, method: str, minimum: int
 ) -> int:
@@ -78,3 +95,9 @@ def _json(value: object) -> bytes:
         ensure_ascii=False,
         allow_nan=False,
     ).encode("utf-8")
+
+
+def design_id(domain: bytes, preimage: dict) -> str:
+    """The identifier of a design position."""
+
+    return hashlib.sha256(domain + _json(preimage)).hexdigest()[:32]

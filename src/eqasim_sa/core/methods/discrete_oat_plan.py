@@ -1,11 +1,12 @@
 """Plan generation for the discrete adjacent-level one-at-a-time method."""
 
-from __future__ import annotations
-
 import hashlib
 import math
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 from eqasim_sa.core.methods.common import _json, trajectory_role
+from eqasim_sa.core.methods.method import Position
 
 DISCRETE_OAT_DOMAIN = b"eqasim-sa:design:discrete-oat:v1\0"
 
@@ -37,17 +38,43 @@ def validate_discrete_oat_values(name: str, values: list) -> None:
         )
 
 
-def _discrete_oat_positions(
-    design: DiscreteOATDesign, names: tuple[str, ...]
-):  # type: ignore[no-untyped-def]
-    definition = {
-        "designSeed": design.design_seed,
-        "factors": [{"name": name, "values": design.factors[name]} for name in names],
-    }
-    encoded = _json(definition)
-    count = math.factorial(len(names)) * math.prod(
-        2 * (len(design.factors[name]) - 1) for name in names
-    )
+@dataclass(frozen=True)
+class DiscreteOATDefinition:
+    """What draws the positions. A plan seals all of it, except its seeds."""
+
+    design_seed: int
+    trajectories: int
+    names: tuple[str, ...]
+    levels: tuple[list, ...]  # of each factor, in the order of ``names``
+    seeds: tuple[int, ...]  # in their declared order: the replications
+
+    @property
+    def sealed(self) -> dict:
+        return {
+            "designSeed": self.design_seed,
+            "trajectories": self.trajectories,
+            "factors": [
+                {"name": name, "values": values}
+                for name, values in zip(self.names, self.levels)
+            ],
+        }
+
+    @property
+    def candidates(self) -> int:
+        """How many distinct trajectories the levels allow."""
+
+        return math.factorial(len(self.names)) * math.prod(
+            2 * (len(values) - 1) for values in self.levels
+        )
+
+
+def _discrete_oat_positions(definition: DiscreteOATDefinition) -> Iterator[Position]:
+    """Distinct trajectories, each repeated for every seed. Planning and
+    analysis both draw them here."""
+
+    names, levels = definition.names, definition.levels
+    sealed, count = definition.sealed, definition.candidates
+    encoded = _json({key: sealed[key] for key in ("designSeed", "factors")})
     offset = int.from_bytes(
         hashlib.sha256(DISCRETE_OAT_DOMAIN + encoded + b"\0offset").digest(), "big"
     ) % count
@@ -56,11 +83,11 @@ def _discrete_oat_positions(
     ) % count or 1
     while math.gcd(stride, count) != 1:
         stride = (stride + 1) % count or 1
-    for trajectory in range(design.trajectories):
+    for trajectory in range(definition.trajectories):
         code = (offset + trajectory * stride) % count
         choices = []
-        for name in names:
-            code, digit = divmod(code, 2 * (len(design.factors[name]) - 1))
+        for values in levels:
+            code, digit = divmod(code, 2 * (len(values) - 1))
             choices.append((digit // 2, 1 if digit % 2 == 0 else -1))
         available, permutation = list(range(len(names))), []
         for remaining in range(len(names), 0, -1):
@@ -68,16 +95,22 @@ def _discrete_oat_positions(
             index, code = divmod(code, block)
             permutation.append(available.pop(index))
         point = [edge if direction == 1 else edge + 1 for edge, direction in choices]
-        points = [tuple(point)]
+        indices = [tuple(point)]
         for factor in permutation:
-            point = list(point)
             point[factor] += choices[factor][1]
-            points.append(tuple(point))
-        for replication, seed in enumerate(design.seeds):
-            for rank, indices in enumerate(points):
-                role = trajectory_role(
-                    trajectory,
-                    rank,
-                    names[permutation[rank - 1]] if rank else None,
-                )
-                yield indices, replication, seed, role, definition
+            indices.append(tuple(point))
+        points = [
+            (
+                tuple(values[index] for values, index in zip(levels, chosen)),
+                trajectory_role(
+                    trajectory, rank, names[permutation[rank - 1]] if rank else None
+                ),
+            )
+            for rank, chosen in enumerate(indices)
+        ]
+        for replication, seed in enumerate(definition.seeds):
+            for chosen_levels, role in points:
+                preimage = {
+                    "design": sealed, "replicationIndex": replication, "role": role
+                }
+                yield Position(chosen_levels, seed, role, preimage)

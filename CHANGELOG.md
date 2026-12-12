@@ -53,6 +53,12 @@ In detail:
   `convergenceEvidence`, `governedReport`); a role that does not apply is
   absent instead of `null`.
 
+### Changed
+
+- When a `discrete_oat` design has several invalid factors, another one may be
+  reported first: the levels of every factor are now checked before any factor
+  name. The messages do not change, nor does what the command line reports.
+
 ### Fixed
 
 - What an interrupted `plan`, `run`, or `analyze` leaves in the campaign folder

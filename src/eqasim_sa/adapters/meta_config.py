@@ -78,8 +78,8 @@ from eqasim_sa.core.plan import (
     canonical_morris_distance_terms,
     validate_bootstrap_resamples,
     validate_canonical_morris_bootstrap_work,
-    validate_discrete_oat_values,
 )
+from eqasim_sa.core.methods.discrete_oat_plan import validate_discrete_oat_values
 from eqasim_sa.core.methods.multiscramble_sobol_plan import MAX_MULTISCRAMBLE_DESIGN_POSITIONS, MAX_MULTISCRAMBLE_TABLE_CELLS
 from eqasim_sa.core.methods.sobol_plan import validate_sobol_bootstrap_work
 from eqasim_sa.core.run import EXCLUDED_PATHS

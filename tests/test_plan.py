@@ -1069,16 +1069,14 @@ def test_adapter_adds_no_requirements_and_keeps_the_eqasim_run_list(
 def test_design_id_collision_prevents_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import eqasim_sa.core.plan as plan_module
-
-    real = plan_module.hashlib.sha256
+    real = hashlib.sha256
 
     class Collision:
         def hexdigest(self) -> str:
             return "0" * 64
 
     monkeypatch.setattr(
-        plan_module.hashlib,
+        hashlib,
         "sha256",
         lambda data: Collision() if data.startswith(METHODS["grid"].domain) else real(data),
     )

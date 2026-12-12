@@ -76,12 +76,12 @@ class OpenedPlan(Protocol):
 class Method(Protocol):
     """One sensitivity method. ``plan.py`` and ``analyze.py`` hold what is common.
 
-    Planning calls, after the checks common to every method, ``check_settings``,
-    ``cost`` for the caps on positions and cells, ``validate``, ``seal`` and
-    ``positions``. ``cost`` must then only rely on ``check_settings``, and
-    ``validate`` may be expensive. Analysis calls ``validate_options``, then
-    ``open`` once the common code has checked the plan file, its structured
-    factors and its method.
+    Planning calls ``check_factors``, then, after the checks common to every
+    method, ``check_settings``, ``cost`` for the caps on positions and cells,
+    ``validate``, ``seal`` and ``positions``. ``cost`` must then only rely on
+    ``check_settings``, and ``validate`` may be expensive. Analysis calls
+    ``validate_options``, then ``open`` once the common code has checked the plan
+    file, its structured factors and its method.
     """
 
     name: str
@@ -95,6 +95,13 @@ class Method(Protocol):
 
     def validate_options(self, options: object) -> None:
         """Check the analysis settings, before the plan is read."""
+
+    def check_factors(self, design) -> None:  # type: ignore[no-untyped-def]
+        """Refuse factors in the words of the method, before the common checks.
+
+        Nothing is known yet of their names and levels: leave to the common
+        checks what they refuse themselves.
+        """
 
     def check_settings(self, design) -> None:  # type: ignore[no-untyped-def]
         """Check the types and bounds of the experiment settings."""

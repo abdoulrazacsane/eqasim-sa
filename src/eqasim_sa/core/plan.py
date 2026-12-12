@@ -1,7 +1,6 @@
 """Build deterministic campaign plans and validate their sealed metadata."""
 
 import copy
-import hashlib
 import json
 import math
 import os
@@ -42,6 +41,8 @@ from eqasim_sa.core.methods.common import (
     MAX_PLAN_CELLS,
     MAX_PLAN_POSITIONS,
     _json,
+    check_trajectory_cost,
+    design_id,
     validate_bootstrap_resamples,
 )
 from eqasim_sa.core.methods.design import (
@@ -50,11 +51,6 @@ from eqasim_sa.core.methods.design import (
     GridDesign,
     MultiScrambleSobolDesign,
     SobolDesign,
-)
-from eqasim_sa.core.methods.discrete_oat_plan import (
-    DISCRETE_OAT_DOMAIN,
-    _discrete_oat_positions,
-    validate_discrete_oat_values,
 )
 from eqasim_sa.core.methods.method import Cost, Position, Sealed
 from eqasim_sa.core.methods.multiscramble_sobol_plan import (
@@ -202,7 +198,6 @@ def _unregistered_formula(
 
     formulas = {
         "sobol": "N(2D+2)",
-        "discrete_oat": "T(D+1)R",
         "canonical_morris": "T(D+1)R",
         "multiscramble_sobol": "S*N(2D+2)",
     }
@@ -227,17 +222,8 @@ def _unregistered_formula(
             raise ValueError("multi-scramble Sobol formula inputs D, N and S must be positive integers")
         if design_positions != inputs["S"] * inputs["N"] * (2 * inputs["D"] + 2):
             raise ValueError("multi-scramble Sobol designPositions must equal S*N*(2*D+2)")
-    elif method in {"discrete_oat", "canonical_morris"}:
-        if (
-            not isinstance(inputs, dict)
-            or set(inputs) != {"D", "T", "R"}
-            or any(type(value) is not int or value <= 0 for value in inputs.values())
-        ):
-            raise ValueError(
-                "trajectory formula inputs D, T and R must be positive integers"
-            )
-        if design_positions != inputs["T"] * (inputs["D"] + 1) * inputs["R"]:
-            raise ValueError("trajectory designPositions must equal T*(D+1)*R")
+    elif method == "canonical_morris":
+        check_trajectory_cost(Cost(inputs, design_positions))
     else:
         raise ValueError(f"unsupported estimate method: {method}")
     return formula, inputs
@@ -282,7 +268,7 @@ def _plan_positions(design: Design, names: tuple[str, ...]) -> int:
     method = METHODS.get(design.method)
     if method is not None:
         return method.cost(design).positions
-    if design.method in {"discrete_oat", "canonical_morris"}:
+    if design.method == "canonical_morris":
         return design.trajectories * (len(names) + 1) * len(design.seeds)
     if design.method == "sobol":
         return design.base_sample_size * (2 * len(names) + 2)
@@ -325,9 +311,10 @@ def _validate(design: Design) -> tuple[str, ...]:
         raise TypeError("structured_factors must be a mapping")
     if set(design.structured_factors) - set(names):
         raise ValueError("structured_factors must name declared factors")
-    if design.structured_factors and design.method in {
-        "discrete_oat", "canonical_morris"
-    }:
+    method = METHODS.get(design.method)
+    if method is not None:
+        method.check_factors(design)
+    if design.structured_factors and design.method == "canonical_morris":
         raise ValueError(f"{design.method} does not support structured factors")
     if design.method == "sobol" and "seed" in design.factors:
         raise ValueError("SobolDesign factors must not contain the special factor seed")
@@ -345,8 +332,6 @@ def _validate(design: Design) -> tuple[str, ...]:
         values = design.factors[name]
         if not isinstance(values, list) or not values:
             raise ValueError(f"factor {name!r} values must be a non-empty list")
-        if design.method == "discrete_oat":
-            validate_discrete_oat_values(name, values)
         for value in values:
             _scalar(name, value)
         if len({type(value) for value in values}) != 1:
@@ -413,28 +398,11 @@ def _validate(design: Design) -> tuple[str, ...]:
     if context_identity.sha256 != design.context_hash:
         raise ValueError("context_hash does not match context_descriptor")
     _outputs_declaration(design)
-    method = METHODS.get(design.method)
     if method is not None:
         method.check_settings(design)
         # Before ``validate``, whose computations may be expensive.
         _validate_plan_allocation(design, names)
         return method.validate(design)
-    if design.method == "discrete_oat":
-        if type(design.trajectories) is not int or design.trajectories <= 0:
-            raise ValueError("trajectories must be a strictly positive integer")
-        if (
-            type(design.design_seed) is not int
-            or not -(2**63) <= design.design_seed < 2**63
-        ):
-            raise ValueError("design_seed must be a signed int64")
-        _validate_plan_allocation(design, names)
-        candidates = math.factorial(len(names)) * math.prod(
-            2 * (len(design.factors[name]) - 1) for name in names
-        )
-        if design.trajectories > candidates:
-            raise ValueError(
-                f"trajectories exceeds discrete OAT candidate count {candidates}"
-            )
     if design.method == "canonical_morris":
         dimensions = len(names)
         if type(design.levels) is not int or design.levels < 4 or design.levels % 2:
@@ -673,10 +641,10 @@ def _table(design: Design, names: tuple[str, ...]) -> pa.Table:
     )
     rows, identifiers, runs, resolved_runs = [], set(), {}, {}
     for levels, seed, role, preimage in positions:
-        design_id = hashlib.sha256(domain + _json(preimage)).hexdigest()[:32]
-        if design_id in identifiers:
+        identifier = design_id(domain, preimage)
+        if identifier in identifiers:
             raise RuntimeError("designId collision between distinct design positions")
-        identifiers.add(design_id)
+        identifiers.add(identifier)
         projected = (
             tuple(
                 (
@@ -699,7 +667,7 @@ def _table(design: Design, names: tuple[str, ...]) -> pa.Table:
             )
         rows.append(
             [
-                design_id,
+                identifier,
                 design.method,
                 role,
                 run_id,
@@ -727,21 +695,7 @@ def _unregistered_plan(
     """Domain, metadata and rows of a method that is not in ``METHODS`` yet."""
 
     version = b"3" if design.structured_factors else b"1"
-    if design.method == "discrete_oat":
-        discrete_oat = {
-            "designSeed": design.design_seed,
-            "trajectories": design.trajectories,
-            "factors": [
-                {"name": name, "values": design.factors[name]} for name in names
-            ],
-        }
-        metadata = {
-            b"discreteOatDesignVersion": b"1",
-            b"discreteOatDesign": _json(discrete_oat),
-        }
-        domain = DISCRETE_OAT_DOMAIN
-        positions = _discrete_oat_positions(design, names)
-    elif design.method == "canonical_morris":
+    if design.method == "canonical_morris":
         canonical, selected = _canonical_definition(design, names)
         version = b"3" if design.structured_factors else b"2"
         metadata = {
@@ -790,18 +744,9 @@ def _unregistered_positions(
             logical = dict(zip(names, all_values))
             seed = logical.pop("seed")
             values, preimage = tuple(logical.values()), {"design": definition}
-        elif design.method == "canonical_morris":
+        else:
             values, replication, seed, role, definition = position
             preimage = {"design": definition, "replicationIndex": replication}
-        else:
-            indices, replication, seed, role, definition = position
-            values = tuple(
-                design.factors[name][index] for name, index in zip(names, indices)
-            )
-            preimage = {
-                "design": {**definition, "trajectories": design.trajectories},
-                "replicationIndex": replication,
-            }
         yield Position(values, seed, role, {**preimage, "role": role})
 
 

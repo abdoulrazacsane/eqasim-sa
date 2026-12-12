@@ -58,6 +58,9 @@ class Grid:
     def validate_options(self, options: object) -> None:
         """A grid has no analysis setting."""
 
+    def check_factors(self, design: GridDesign) -> None:
+        """The common checks are enough for a grid."""
+
     def check_settings(self, design: GridDesign) -> None:
         """A grid has no setting besides its factors and seeds."""
 

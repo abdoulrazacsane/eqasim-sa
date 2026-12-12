@@ -143,7 +143,7 @@ def _estimate_state(
 def _unregistered_inputs(meta, method: str) -> dict | None:  # type: ignore[no-untyped-def]
     """Formula inputs of a method that is not in ``METHODS`` yet."""
 
-    if method in {"discrete_oat", "canonical_morris"}:
+    if method == "canonical_morris":
         return {"D": len(meta.factors), "T": meta.trajectories, "R": len(meta.seeds)}
     if method == "sobol":
         return {"D": len(meta.factors) + 1, "N": meta.base_sample_size}
