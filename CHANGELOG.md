@@ -66,6 +66,11 @@ In detail:
   A plan whose sealed sample size was changed is refused at once, always with
   "Sobol plan cardinality is inconsistent"; some were refused for a factor
   without effective contrast.
+- `analyze` checks the columns of a `canonical_morris` plan and counts its rows
+  before it selects the trajectories again, which may be long. A plan that has
+  wrong columns or a wrong number of rows as well as wrong trajectories is now
+  always refused for its columns, then for its number of rows; it was refused for
+  its trajectories. The messages do not change.
 
 ### Fixed
 

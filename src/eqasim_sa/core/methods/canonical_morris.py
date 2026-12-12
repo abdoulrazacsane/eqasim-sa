@@ -1,10 +1,12 @@
-"""Validation, inference, and recommendations for canonical Morris designs."""
+"""The ``canonical_morris`` method: scientific screening with Morris trajectories."""
 
 import hashlib
 import json
 import math
 import re
 import statistics
+from collections.abc import Iterator
+from dataclasses import dataclass
 from decimal import Decimal
 
 import numpy as np
@@ -16,41 +18,291 @@ from eqasim_sa.core.charter import (
 )
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
-from eqasim_sa.core.run import validate_model_document
 from eqasim_sa.core.methods.canonical_morris_plan import (
     CANONICAL_MORRIS_DOMAIN,
     MAX_CANONICAL_MORRIS_CANDIDATES,
     MAX_CANONICAL_MORRIS_DISTANCE_TERMS,
-    _canonical_replication_seed,
-    _discrete_uniform_generalized_inverse_index,
+    CanonicalMorrisDefinition,
+    _canonical_definition,
+    _canonical_morris_positions,
+    _selected_trajectories,
     canonical_morris_distance_terms,
+    changed_factor,
     validate_canonical_morris_bootstrap_work,
 )
 from eqasim_sa.core.methods.common import (
     _json,
+    check_trajectory_cost,
+    design_id,
     trajectory_role,
     validate_bootstrap_resamples,
+    validate_scientific_software_binding,
 )
-from eqasim_sa.core.sensitivity import (
-    engine_descriptor,
-    morris_statistics,
-    morris_unit_trajectories,
-)
+from eqasim_sa.core.methods.design import CanonicalMorrisDesign
+from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
+from eqasim_sa.core.methods.structured import FIXED
 from eqasim_sa.utils.arrow import rows_to_table
 
 CANONICAL_MORRIS_BOOTSTRAP_DOMAIN = b"eqasim-sa:bootstrap:canonical-morris:v1\0"
 
 
-def _canonical_morris_tables(
-    plan: pa.Table,
-    rows: list[tuple[str, str, float]],
-    bootstrap_resamples: int,
-    confidence_level: float,
-    convergence_checkpoints: tuple[int, ...],
-    screening_top_k: int,
-    *,
-    include_noise_floor: bool = False,
-) -> tuple[pa.Table, pa.Table, pa.Table] | tuple[pa.Table, pa.Table, pa.Table, pa.Table]:
+@dataclass(frozen=True)
+class _OpenedCanonicalMorris:
+    plan: pa.Table
+    definition: CanonicalMorrisDefinition
+    places: list[int]  # of each row of the plan, among the positions
+
+    @property
+    def scientific_contract(self) -> dict:
+        return self.definition.design["scientificContract"]
+
+    @property
+    def numerical_engine(self) -> dict:
+        return self.definition.design["numericalEngine"]
+
+    @property
+    def pilot(self) -> bool:
+        stochastic = self.scientific_contract["charter"]["stochastic"]
+        return stochastic["allocation"]["phase"] == "pilot"
+
+    def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
+        ranking, convergence, reversals, noise = _canonical_morris_tables(
+            self, observations
+        )
+        outputs: dict[str, pa.Table | bytes] = {
+            "sensitivity": ranking,
+            "convergence": convergence,
+            "rankReversals": reversals,
+            "noiseFloor": noise,
+        }
+        if self.pilot:
+            outputs["replicationAllocation"] = json.dumps(
+                _replication_allocation(self.definition.design, noise),
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            ).encode()
+        return MethodTables(outputs, ranking, convergence)
+
+
+class CanonicalMorris:
+    """The ``canonical_morris`` method."""
+
+    name = "canonical_morris"
+    label = "canonical Morris"
+    request_subject = "canonical_morris"
+    domain = CANONICAL_MORRIS_DOMAIN
+    seed_role: str | None = "replication"
+    scientific = True
+    requires_complete = True
+    requires_indicator = True
+    distinct_levels = True
+    accepts_reordered_rows = False
+    formula = "T(D+1)R"
+
+    def validate_options(self, options) -> None:  # type: ignore[no-untyped-def]
+        validate_bootstrap_resamples(
+            options.bootstrap_resamples, method="canonical_morris", minimum=100
+        )
+        if (
+            type(options.confidence_level) is not float
+            or not math.isfinite(options.confidence_level)
+            or not 0 < options.confidence_level < 1
+        ):
+            raise ValueError(
+                "canonical_morris confidence_level must be a finite float in (0,1)"
+            )
+        checkpoints = options.convergence_checkpoints
+        if (
+            not isinstance(checkpoints, tuple)
+            or not checkpoints
+            or any(type(value) is not int or value < 2 for value in checkpoints)
+            or tuple(sorted(set(checkpoints))) != checkpoints
+        ):
+            raise ValueError(
+                "canonical_morris convergence_checkpoints must be sorted unique integers at least 2"
+            )
+        if type(options.screening_top_k) is not int or options.screening_top_k <= 0:
+            raise ValueError("canonical_morris screening_top_k must be positive")
+
+    def check_factors(self, design: CanonicalMorrisDesign) -> None:
+        if design.structured_factors:
+            raise ValueError("canonical_morris does not support structured factors")
+
+    def check_settings(self, design: CanonicalMorrisDesign) -> None:
+        if type(design.levels) is not int or design.levels < 4 or design.levels % 2:
+            raise ValueError("levels must be an even integer greater than or equal to 4")
+        if type(design.trajectories) is not int or design.trajectories < 2:
+            raise ValueError("canonical Morris trajectories must be at least 2")
+
+    def validate(self, design: CanonicalMorrisDesign) -> tuple[str, ...]:
+        names = tuple(sorted(design.factors))
+        dimensions = len(names)
+        universe = math.factorial(dimensions) * design.levels**dimensions
+        if (
+            type(design.candidate_trajectories) is not int
+            or design.candidate_trajectories <= design.trajectories
+            or design.candidate_trajectories > MAX_CANONICAL_MORRIS_CANDIDATES
+            or design.candidate_trajectories > universe
+        ):
+            raise ValueError(
+                "candidate_trajectories must be strictly greater than trajectories "
+                "and at most "
+                f"{min(universe, MAX_CANONICAL_MORRIS_CANDIDATES)}"
+            )
+        if canonical_morris_distance_terms(
+            dimensions, design.candidate_trajectories, design.trajectories
+        ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
+            raise ValueError(
+                "canonical Morris candidate selection exceeds the deterministic "
+                "distance-computation budget"
+            )
+        if (
+            type(design.design_seed) is not int
+            or not -(2**63) <= design.design_seed < 2**63
+        ):
+            raise ValueError("design_seed must be a signed int64")
+        if set(design.distributions) != set(names):
+            raise ValueError("distributions must exactly match canonical Morris factors")
+        for name in names:
+            distribution = design.distributions[name]
+            if not isinstance(distribution, dict) or set(distribution) != {
+                "family", "transform", "provenance"
+            }:
+                raise ValueError(f"distribution for factor {name!r} has invalid keys")
+            if (
+                distribution["family"] != "discrete_uniform"
+                or distribution["transform"] != "identity"
+                or not isinstance(distribution["provenance"], str)
+                or not distribution["provenance"]
+            ):
+                raise ValueError(
+                    f"distribution for factor {name!r} must be discrete_uniform/identity with provenance"
+                )
+        if not isinstance(design.scientific_contract, dict):
+            raise TypeError("scientific_contract must be a mapping")
+        _json(design.scientific_contract)
+        validate_scientific_contract(
+            design.scientific_contract, design.factors, design.distributions
+        )
+        validate_scientific_software_binding(
+            design.scientific_contract, design.context_descriptor
+        )
+        stochastic = design.scientific_contract["charter"]["stochastic"]
+        if stochastic["target"] != "conditional_mean":
+            raise ValueError(
+                "canonical Morris scientific_contract requires conditional_mean"
+            )
+        allocation = stochastic["allocation"]
+        if allocation["phase"] == "pilot":
+            if len(design.seeds) < allocation["minimum_replications"]:
+                raise ValueError(
+                    "canonical Morris pilot seed count must be at least minimum_replications"
+                )
+        elif len(design.seeds) != allocation["selected_replications"]:
+            raise ValueError(
+                "canonical Morris production seed count must equal selected_replications"
+            )
+        validate_bootstrap_resamples(
+            design.bootstrap_resamples,
+            method="canonical Morris",
+            minimum=100,
+        )
+        if (
+            type(design.confidence_level) is not float
+            or not math.isfinite(design.confidence_level)
+            or not 0 < design.confidence_level < 1
+        ):
+            raise ValueError("confidence_level must be a finite float in (0,1)")
+        checkpoints = design.convergence_checkpoints
+        if (
+            not isinstance(checkpoints, tuple)
+            or not checkpoints
+            or any(type(value) is not int or value < 2 for value in checkpoints)
+            or tuple(sorted(set(checkpoints))) != checkpoints
+            or checkpoints[-1] != design.trajectories
+        ):
+            raise ValueError(
+                "convergence_checkpoints must be sorted unique integers at least 2 ending at trajectories"
+            )
+        if (
+            type(design.screening_top_k) is not int
+            or not 1 <= design.screening_top_k <= dimensions
+        ):
+            raise ValueError(
+                "screening_top_k must be a positive integer no greater than factor count"
+            )
+        validate_canonical_morris_bootstrap_work(
+            design.bootstrap_resamples,
+            dimensions,
+            design.trajectories,
+            len(design.seeds),
+            checkpoints,
+        )
+        validate_scientific_stopping(
+            "canonical_morris",
+            design.scientific_contract["charter"]["stopping"],
+            len(checkpoints),
+        )
+        return names
+
+    def cost(self, design: CanonicalMorrisDesign) -> Cost:
+        inputs = {
+            "D": len(design.factors),
+            "T": design.trajectories,
+            "R": len(design.seeds),
+        }
+        return Cost(inputs, inputs["T"] * (inputs["D"] + 1) * inputs["R"])
+
+    def check_cost(self, cost: Cost) -> None:
+        check_trajectory_cost(cost)
+
+    def seal(self, design: CanonicalMorrisDesign, names: tuple[str, ...]) -> Sealed:
+        sealed, selected = _canonical_definition(design, names)
+        return Sealed(
+            b"2",
+            {
+                b"canonicalMorrisDesignVersion": b"3",
+                b"canonicalMorrisDesign": _json(sealed),
+            },
+            CanonicalMorrisDefinition(sealed, selected),
+        )
+
+    def positions(self, definition: CanonicalMorrisDefinition) -> Iterator[Position]:
+        return _canonical_morris_positions(definition)
+
+    def open(self, plan: pa.Table, options) -> _OpenedCanonicalMorris:  # type: ignore[no-untyped-def]
+        """Validate the metadata, select the trajectories again, then compare each
+        row with its position.
+
+        The rows may be in any order: their ``designId`` identifies them.
+        """
+
+        design, context_hash = _sealed_design(plan, options)
+        candidates = design["candidateDefinition"]
+        definition = CanonicalMorrisDefinition(
+            design,
+            _selected_trajectories(
+                tuple(factor["name"] for factor in design["factors"]),
+                candidates=candidates["candidateTrajectories"],
+                trajectories=design["trajectories"],
+                levels=design["p"],
+                seed=candidates["designSeed"],
+            ),
+        )
+        _validate_trajectories(definition)
+        return _OpenedCanonicalMorris(
+            plan, definition, _validate_rows(plan, definition, context_hash)
+        )
+
+
+def _sealed_design(plan: pa.Table, options) -> tuple[dict, str]:  # type: ignore[no-untyped-def]
+    """Validate the metadata, the columns and the number of rows; return the
+    sealed design and the context hash."""
+
+    from eqasim_sa.core.run import validate_model_document
+    from eqasim_sa.core.sensitivity import engine_descriptor
+
     metadata = plan.schema.metadata or {}
     required_metadata = {
         b"planSchemaVersion",
@@ -240,10 +492,10 @@ def _canonical_morris_tables(
     ):
         raise ValueError("canonical Morris sealed analysis settings are invalid")
     if (
-        bootstrap_resamples != design["bootstrapResamples"]
-        or confidence_level != design["confidenceLevel"]
-        or list(convergence_checkpoints) != checkpoints
-        or screening_top_k != design["screeningTopK"]
+        options.bootstrap_resamples != design["bootstrapResamples"]
+        or options.confidence_level != design["confidenceLevel"]
+        or list(options.convergence_checkpoints) != checkpoints
+        or options.screening_top_k != design["screeningTopK"]
     ):
         raise ValueError("canonical Morris requested analysis settings do not match the plan")
     validate_canonical_morris_bootstrap_work(
@@ -308,31 +560,6 @@ def _canonical_morris_tables(
         raise ValueError(
             "canonical Morris production replications do not equal selected_replications"
         )
-    matrices = morris_unit_trajectories(
-        names,
-        candidate_trajectories=candidate_count,
-        selected_trajectories=trajectories,
-        levels=p,
-        seed=candidate_definition["designSeed"],
-    )
-    expected_selected = [
-        {
-            "matrix": matrix,
-            "trajectoryId": hashlib.sha256(
-                CANONICAL_MORRIS_DOMAIN
-                + _json({"matrix": matrix, "selectedIndex": index})
-            ).hexdigest(),
-        }
-        for index, matrix in enumerate(matrices)
-    ]
-    if design["selectedTrajectories"] != expected_selected:
-        raise ValueError("canonical Morris SALib-selected trajectories are invalid")
-    selected = [
-        (item["trajectoryId"], item["matrix"])
-        for item in expected_selected
-    ]
-
-    columns = [name for name in names if name != "seed"]
     expected_schema = pa.schema(
         [
             *(
@@ -341,28 +568,33 @@ def _canonical_morris_tables(
             ),
             pa.field("seed", pa.int64(), False),
             pa.field("contextHash", pa.string(), False),
-            *(pa.field(name, support_types[name], False) for name in columns),
+            *(pa.field(name, support_types[name], False) for name in names),
         ]
     )
-    expected_columns = [
-        "designId",
-        "method",
-        "role",
-        "runId",
-        "seed",
-        "contextHash",
-        *columns,
-    ]
-    if plan.column_names != expected_columns or not plan.schema.remove_metadata().equals(
+    if plan.column_names != [*FIXED, *names] or not plan.schema.remove_metadata().equals(
         expected_schema
     ):
         raise ValueError("canonical Morris plan schema does not match sealed supports")
-    context_hash = context_identity.sha256
-    expected_locations, derived_seeds = {}, set()
-    half = p // 2
-    for trajectory, (trajectory_id, matrix) in enumerate(selected):
+    # Before the selection of the trajectories, which may be long.
+    if len(plan) != trajectories * (len(names) + 1) * len(base_seeds):
+        raise ValueError("canonical Morris plan cardinality is inconsistent")
+    return design, context_identity.sha256
+
+
+def _validate_trajectories(definition: CanonicalMorrisDefinition) -> None:
+    """Compare the trajectories with the sealed ones, then check their structure
+    without relying on what selected them."""
+
+    design, dimensions = definition.design, len(definition.names)
+    if design["selectedTrajectories"] != [
+        {"matrix": matrix, "trajectoryId": identity}
+        for identity, matrix in definition.selected
+    ]:
+        raise ValueError("canonical Morris SALib-selected trajectories are invalid")
+    levels, half = design["p"], design["p"] // 2
+    for _, matrix in definition.selected:
         if any(
-            type(value) is not int or not 0 <= value < p
+            type(value) is not int or not 0 <= value < levels
             for point in matrix
             for value in point
         ):
@@ -377,96 +609,82 @@ def _canonical_morris_tables(
             if len(changed) != 1 or after[changed[0]] - before[changed[0]] not in {-half, half}:
                 raise ValueError("canonical Morris unit step must change one coordinate by p/2")
             changed_factors.append(changed[0])
-        if sorted(changed_factors) != list(range(len(names))):
+        if sorted(changed_factors) != list(range(dimensions)):
             raise ValueError("canonical Morris trajectory must change every factor once")
-        mapped = [
-            tuple(
-                supports[name][
-                    _discrete_uniform_generalized_inverse_index(
-                        len(supports[name]), p, grid_index
-                    )
-                ]
-                for name, grid_index in zip(names, point)
-            )
-            for point in matrix
-        ]
-        for rank, (before, after) in enumerate(zip(mapped, mapped[1:]), 1):
-            changed = [
-                index
-                for index, (left, right) in enumerate(zip(before, after))
-                if left != right
-            ]
-            if changed != [changed_factors[rank - 1]]:
-                raise ValueError(
-                    "canonical Morris mapped step must change exactly its named factor"
-                )
-        for replication, base_seed in enumerate(base_seeds):
-            seed = _canonical_replication_seed(
-                candidate_definition["designSeed"], base_seed, trajectory_id, replication
-            )
-            if seed in derived_seeds:
-                raise ValueError("canonical Morris derived seed collision between blocks")
-            derived_seeds.add(seed)
-            for rank, values in enumerate(mapped):
-                role = trajectory_role(
-                    trajectory,
-                    rank,
-                    names[changed_factors[rank - 1]] if rank else None,
-                )
-                preimage = {
-                    "design": design,
-                    "replicationIndex": replication,
-                    "role": role,
-                }
-                design_id = hashlib.sha256(
-                    CANONICAL_MORRIS_DOMAIN + _json(preimage)
-                ).hexdigest()[:32]
-                expected_locations[design_id] = (
-                    trajectory,
-                    replication,
-                    rank,
-                    role,
-                    seed,
-                    values,
-                    matrix,
-                )
-    if len(plan) != trajectories * (len(names) + 1) * len(base_seeds):
-        raise ValueError("canonical Morris plan cardinality is inconsistent")
-    locations, config_runs, run_configs = {}, {}, {}
-    for location in plan.to_pylist():
-        design_id = location["designId"]
-        if design_id in locations or design_id not in expected_locations:
+
+
+def _sealed_positions(definition: CanonicalMorrisDefinition) -> Iterator[Position]:
+    """The positions, with the errors of the generator in the words of the reader:
+    the mistake is in the sealed plan, not in a design."""
+
+    try:
+        yield from _canonical_morris_positions(definition)
+    except RuntimeError as error:
+        raise ValueError("canonical Morris derived seed collision between blocks") from error
+    except ValueError as error:
+        raise ValueError(
+            "canonical Morris mapped step must change exactly its named factor"
+        ) from error
+
+
+def _validate_rows(
+    plan: pa.Table, definition: CanonicalMorrisDefinition, context_hash: str
+) -> list[int]:
+    """Compare each row with its position; return the place of that position."""
+
+    names = definition.names
+    # Place, role, seed and values of each designId that no row has used yet.
+    expected = {
+        design_id(CANONICAL_MORRIS_DOMAIN, position.preimage): (
+            place, position.role, position.seed, position.values
+        )
+        for place, position in enumerate(_sealed_positions(definition))
+    }
+    places = []
+    config_runs: dict[tuple, str] = {}
+    run_configs: dict[str, tuple] = {}
+    rows = (row for batch in plan.to_batches(10_000) for row in batch.to_pylist())
+    for row in rows:
+        position = expected.pop(row["designId"], None)
+        if position is None:
             raise ValueError("canonical Morris designId is missing, duplicate or invalid")
-        trajectory, replication, rank, role, seed, values, matrix = expected_locations[
-            design_id
-        ]
-        actual = tuple(location[name] for name in names)
+        place, role, seed, values = position
+        actual, run_id = tuple(row[name] for name in names), row["runId"]
         if (
-            location["method"] != "canonical_morris"
-            or location["role"] != role
-            or location["seed"] != seed
-            or location["contextHash"] != context_hash
+            row["method"] != "canonical_morris"
+            or row["role"] != role
+            or row["seed"] != seed
+            or row["contextHash"] != context_hash
             or actual != values
-            or re.fullmatch(r"[0-9a-f]{32}", location["runId"] or "") is None
+            or re.fullmatch(r"[0-9a-f]{32}", run_id or "") is None
         ):
             raise ValueError("canonical Morris sealed row identity or mapped value is invalid")
-        config = (*actual, seed)
-        run_id = location["runId"]
+        configuration = (*actual, seed)
         if (
-            config_runs.setdefault(config, run_id) != run_id
-            or run_configs.setdefault(run_id, config) != config
+            config_runs.setdefault(configuration, run_id) != run_id
+            or run_configs.setdefault(run_id, configuration) != configuration
         ):
             raise ValueError("canonical Morris runId relation is inconsistent")
-        locations[design_id] = {
-            **location,
-            "trajectory": trajectory,
-            "replication": replication,
-            "rank": rank,
-            "matrix": matrix,
-        }
-    if set(locations) != set(expected_locations):
+        places.append(place)
+    if expected:
         raise ValueError("canonical Morris plan rows are incomplete")
+    return places
 
+
+def _canonical_morris_tables(
+    opened: _OpenedCanonicalMorris, rows: list[tuple[str, str, float]]
+) -> tuple[pa.Table, pa.Table, pa.Table, pa.Table]:
+    """Ranking, convergence, rank reversals and noise floor."""
+
+    design, names = opened.definition.design, opened.definition.names
+    # As sealed: the bootstrap draws from these bytes.
+    design_bytes = opened.plan.schema.metadata[b"canonicalMorrisDesign"]
+    matrices = [matrix for _, matrix in opened.definition.selected]
+    p, trajectories = design["p"], design["trajectories"]
+    half, replications = p // 2, len(design["replicationBaseSeeds"])
+    checkpoints, screening_top_k = design["convergenceCheckpoints"], design["screeningTopK"]
+    bootstrap_resamples = design["bootstrapResamples"]
+    confidence_level = design["confidenceLevel"]
     observations = {}
     for run_id, indicator, value in rows:
         key = run_id, indicator
@@ -477,27 +695,25 @@ def _canonical_morris_tables(
     primary_indicator = design["scientificContract"]["charter"]["decision"][
         "primary_indicator"
     ]
-    if include_noise_floor and primary_indicator not in indicators:
+    if primary_indicator not in indicators:
         raise ValueError("canonical Morris primary indicator is absent from analysis rows")
+    ranks = len(names) + 1
+    run_ids = opened.plan["runId"].to_pylist()
     noise_groups = {}
-    noise_roles = {}
-    for location in locations.values():
-        point = location["trajectory"], location["rank"]
-        noise_roles.setdefault(point, location["role"])
-        if noise_roles[point] != location["role"]:
-            raise ValueError("canonical Morris point role differs between replications")
+    for run_id, place in zip(run_ids, opened.places):
+        block, rank = divmod(place, ranks)
         for indicator in indicators:
             try:
-                value = observations[location["runId"], indicator]
+                value = observations[run_id, indicator]
             except KeyError as error:
                 raise ValueError(
                     f"canonical Morris indicator {indicator!r} is incomplete"
                 ) from error
-            noise_groups.setdefault((indicator, *point), []).append(value)
+            noise_groups.setdefault(
+                (indicator, block // replications, rank), []
+            ).append(value)
     noise_rows = []
     for (indicator, trajectory, rank), values in sorted(noise_groups.items()):
-        if len(values) != len(base_seeds):
-            raise ValueError("canonical Morris noise-floor replications are incomplete")
         variance = statistics.variance(values) if len(values) > 1 else None
         intrinsic_sd = math.sqrt(variance) if variance is not None else None
         mcse = intrinsic_sd / math.sqrt(len(values)) if intrinsic_sd is not None else None
@@ -506,7 +722,11 @@ def _canonical_morris_tables(
                 indicator,
                 trajectory,
                 rank,
-                noise_roles[trajectory, rank],
+                trajectory_role(
+                    trajectory,
+                    rank,
+                    names[changed_factor(matrices[trajectory], rank)] if rank else None,
+                ),
                 len(values),
                 statistics.fmean(values),
                 variance,
@@ -534,7 +754,7 @@ def _canonical_morris_tables(
         indicator: [
             [
                 statistics.fmean(noise_groups[indicator, trajectory, rank])
-                for rank in range(len(names) + 1)
+                for rank in range(ranks)
             ]
             for trajectory in range(trajectories)
         ]
@@ -542,41 +762,28 @@ def _canonical_morris_tables(
     }
     effects = {
         indicator: {
-            factor: [[None for _ in base_seeds] for _ in range(trajectories)]
+            factor: [[None] * replications for _ in range(trajectories)]
             for factor in names
         }
         for indicator in indicators
     }
-    by_block = {}
-    for location in locations.values():
-        by_block.setdefault(
-            (location["trajectory"], location["replication"]), []
-        ).append(location)
     delta = half / (p - 1)
-    for (trajectory, replication), points in by_block.items():
-        points.sort(key=lambda item: item["rank"])
-        if [point["rank"] for point in points] != list(range(len(names) + 1)):
-            raise ValueError("canonical Morris trajectory ranks are incomplete")
-        matrix = points[0]["matrix"]
-        for before, after in zip(points, points[1:]):
-            factor = after["role"].split(":")[-1]
-            factor_index = names.index(factor)
-            direction = (
-                matrix[after["rank"]][factor_index]
-                - matrix[before["rank"]][factor_index]
-            ) // half
-            for indicator in indicators:
-                try:
-                    left = observations[(before["runId"], indicator)]
-                    right = observations[(after["runId"], indicator)]
-                except KeyError as error:
-                    raise ValueError(
-                        f"canonical Morris indicator {indicator!r} is incomplete"
-                    ) from error
-                effect = (right - left) / (direction * delta)
-                if not math.isfinite(effect):
-                    raise ValueError("canonical Morris elementary effect is not finite")
-                effects[indicator][factor][trajectory][replication] = effect
+    ordered_runs = [run_id for _, run_id in sorted(zip(opened.places, run_ids))]
+    for place, after in enumerate(ordered_runs):
+        block, rank = divmod(place, ranks)
+        if rank == 0:
+            continue
+        before = ordered_runs[place - 1]
+        trajectory, replication = divmod(block, replications)
+        matrix = matrices[trajectory]
+        changed = changed_factor(matrix, rank)
+        direction = (matrix[rank][changed] - matrix[rank - 1][changed]) // half
+        for indicator in indicators:
+            left, right = observations[before, indicator], observations[after, indicator]
+            effect = (right - left) / (direction * delta)
+            if not math.isfinite(effect):
+                raise ValueError("canonical Morris elementary effect is not finite")
+            effects[indicator][names[changed]][trajectory][replication] = effect
 
     ranking_rows, convergence_rows, reversal_rows = [], [], []
     for indicator in indicators:
@@ -622,8 +829,8 @@ def _canonical_morris_tables(
                     rank_high,
                     top_probability,
                     checkpoint,
-                    len(base_seeds),
-                    checkpoint * len(base_seeds),
+                    replications,
+                    checkpoint * replications,
                     delta,
                     mu,
                     mu_star,
@@ -688,12 +895,12 @@ def _canonical_morris_tables(
             pa.field("bootstrap_resamples", pa.int64(), False),
         ]
     )
-    result = (
+    return (
         rows_to_table(ranking_rows, ranking_schema),
         rows_to_table(convergence_rows, convergence_schema),
         rows_to_table(reversal_rows, reversal_schema),
+        noise_table,
     )
-    return (*result, noise_table) if include_noise_floor else result
 
 
 def _replication_allocation(design: dict, noise_floor: pa.Table) -> dict:
@@ -763,6 +970,8 @@ def _canonical_checkpoint_statistics(
     point_outputs: list[list[float]],
     levels: int,
 ) -> tuple[dict, dict, dict, dict]:
+    from eqasim_sa.core.sensitivity import morris_statistics
+
     del confidence_level
     unit_inputs = (
         np.asarray(unit_matrices[:checkpoint], dtype=np.float64).reshape(

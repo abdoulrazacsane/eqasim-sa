@@ -87,6 +87,24 @@ def validate_bootstrap_resamples(
     return value
 
 
+def validate_scientific_software_binding(
+    contract: dict, context_descriptor: dict
+) -> None:
+    """Compare the software version of the contract with the one of the context."""
+
+    try:
+        software = contract["software"]
+        version = context_descriptor["eqasimSaVersion"]
+    except (KeyError, TypeError) as error:
+        raise ValueError(
+            "scientific design context must bind eqasimSaVersion"
+        ) from error
+    if software.get("eqasimSaVersion") != version:
+        raise ValueError(
+            "scientific contract software version does not match the plan context descriptor"
+        )
+
+
 def _json(value: object) -> bytes:
     return json.dumps(
         value,

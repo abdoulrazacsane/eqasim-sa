@@ -1,15 +1,16 @@
 """Plan generation and limits for canonical Morris designs."""
 
-from __future__ import annotations
-
 import hashlib
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 from eqasim_sa.core.methods.common import (
     MAX_BOOTSTRAP_WORK_CELLS,
     _json,
     trajectory_role,
 )
-from eqasim_sa.core.sensitivity import engine_descriptor, morris_unit_trajectories
+from eqasim_sa.core.methods.design import CanonicalMorrisDesign
+from eqasim_sa.core.methods.method import Position
 
 CANONICAL_MORRIS_DOMAIN = b"eqasim-sa:design:canonical-morris:v3\0"
 CANONICAL_MORRIS_SEED_DOMAIN = b"eqasim-sa:canonical-morris-seed:v1\0"
@@ -83,9 +84,58 @@ def _canonical_replication_seed(
     return unsigned if unsigned < 2**63 else unsigned - 2**64
 
 
+@dataclass(frozen=True)
+class CanonicalMorrisDefinition:
+    """What draws the positions, and what their ``designId`` binds.
+
+    ``design`` is the sealed design as it stands. ``selected`` holds the
+    identifier and the unit matrix of each trajectory. They come from SALib and
+    not from ``design``, which repeats them; choosing them may be long, so it is
+    done once, before the positions.
+    """
+
+    design: dict
+    selected: list[tuple[str, list[list[int]]]]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The sorted factors."""
+
+        return tuple(factor["name"] for factor in self.design["factors"])
+
+
+def _selected_trajectories(
+    names: tuple[str, ...], *, candidates: int, trajectories: int, levels: int, seed: int
+) -> list[tuple[str, list[list[int]]]]:
+    """The identifier and the unit matrix of each trajectory that SALib selects."""
+
+    # Not at the top: the registry of the methods must not load SALib.
+    from eqasim_sa.core.sensitivity import morris_unit_trajectories
+
+    matrices = morris_unit_trajectories(
+        names,
+        candidate_trajectories=candidates,
+        selected_trajectories=trajectories,
+        levels=levels,
+        seed=seed,
+    )
+    return [
+        (
+            hashlib.sha256(
+                CANONICAL_MORRIS_DOMAIN
+                + _json({"matrix": matrix, "selectedIndex": index})
+            ).hexdigest(),
+            matrix,
+        )
+        for index, matrix in enumerate(matrices)
+    ]
+
+
 def _canonical_definition(
     design: CanonicalMorrisDesign, names: tuple[str, ...]
 ) -> tuple[dict, list[tuple[str, list[list[int]]]]]:
+    from eqasim_sa.core.sensitivity import engine_descriptor
+
     candidate_definition = {
         "designSeed": design.design_seed,
         "factors": [
@@ -99,23 +149,13 @@ def _canonical_definition(
         "levels": design.levels,
         "candidateTrajectories": design.candidate_trajectories,
     }
-    matrices = morris_unit_trajectories(
+    selected = _selected_trajectories(
         names,
-        candidate_trajectories=design.candidate_trajectories,
-        selected_trajectories=design.trajectories,
+        candidates=design.candidate_trajectories,
+        trajectories=design.trajectories,
         levels=design.levels,
         seed=design.design_seed,
     )
-    selected = [
-        (
-            hashlib.sha256(
-                CANONICAL_MORRIS_DOMAIN
-                + _json({"matrix": matrix, "selectedIndex": index})
-            ).hexdigest(),
-            matrix,
-        )
-        for index, matrix in enumerate(matrices)
-    ]
     definition = {
         "bootstrapResamples": design.bootstrap_resamples,
         "candidateDefinition": candidate_definition,
@@ -162,21 +202,24 @@ def _canonical_definition(
 
 
 def _canonical_morris_positions(
-    design: CanonicalMorrisDesign,
-    names: tuple[str, ...],
-    definition: dict,
-    selected: list[tuple[str, list[list[int]]]],
-):  # type: ignore[no-untyped-def]
+    definition: CanonicalMorrisDefinition,
+) -> Iterator[Position]:
+    """Each trajectory, once per replication seed. Planning and analysis both
+    draw the positions here."""
+
+    design, names = definition.design, definition.names
+    supports = [factor["support"] for factor in design["factors"]]
+    design_seed = design["candidateDefinition"]["designSeed"]
     actual_seeds = set()
-    for trajectory, (trajectory_id, matrix) in enumerate(selected):
+    for trajectory, (trajectory_id, matrix) in enumerate(definition.selected):
         mapped = [
             tuple(
-                design.factors[name][
+                support[
                     _discrete_uniform_generalized_inverse_index(
-                        len(design.factors[name]), design.levels, grid_index
+                        len(support), design["p"], grid_index
                     )
                 ]
-                for name, grid_index in zip(names, point)
+                for support, grid_index in zip(supports, point)
             )
             for point in matrix
         ]
@@ -190,9 +233,9 @@ def _canonical_morris_positions(
                 raise ValueError(
                     "canonical Morris mapped step endpoints must differ in exactly one factor"
                 )
-        for replication, base_seed in enumerate(design.seeds):
+        for replication, base_seed in enumerate(design["replicationBaseSeeds"]):
             seed = _canonical_replication_seed(
-                design.design_seed, base_seed, trajectory_id, replication
+                design_seed, base_seed, trajectory_id, replication
             )
             if seed in actual_seeds:
                 raise RuntimeError("canonical Morris derived seed collision between blocks")
@@ -203,7 +246,12 @@ def _canonical_morris_positions(
                     rank,
                     names[changed_factor(matrix, rank)] if rank else None,
                 )
-                yield values, replication, seed, role, definition
+                yield Position(
+                    values,
+                    seed,
+                    role,
+                    {"design": design, "replicationIndex": replication, "role": role},
+                )
 
 
 def changed_factor(matrix: list[list[int]], rank: int) -> int:

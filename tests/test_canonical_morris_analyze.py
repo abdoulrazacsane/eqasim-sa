@@ -14,11 +14,9 @@ import numpy as np
 
 from eqasim_sa.adapters.application import analyze_from_meta_config, plan_from_meta_config
 from eqasim_sa.adapters.meta_config import load_meta_config
-from eqasim_sa.core.analyze import analyze
-from eqasim_sa.core.methods.canonical_morris import (
-    _canonical_morris_tables,
-    _replication_allocation,
-)
+from eqasim_sa.core.analyze import _AnalysisOptions, analyze
+from eqasim_sa.core.methods.canonical_morris import _replication_allocation
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.ledger import RunRecord
 from eqasim_sa.core.plan import build_plan
 from eqasim_sa.core.sensitivity import morris_statistics
@@ -83,15 +81,19 @@ def _tables(tmp_path: Path, **changes):  # type: ignore[no-untyped-def]
     return design, table, _rows(table)
 
 
-def _analyze_tables(design, table, rows):  # type: ignore[no-untyped-def]
-    return _canonical_morris_tables(
-        table,
-        rows,
+def _open(design, table, **changes):  # type: ignore[no-untyped-def]
+    options = _AnalysisOptions(
         design.bootstrap_resamples,
         design.confidence_level,
         design.convergence_checkpoints,
         design.screening_top_k,
     )
+    return METHODS["canonical_morris"].open(table, replace(options, **changes))
+
+
+def _analyze_tables(design, table, rows):  # type: ignore[no-untyped-def]
+    outputs = _open(design, table).tables(rows).outputs
+    return tuple(outputs[role] for role in ("sensitivity", "convergence", "rankReversals"))
 
 
 def test_canonical_point_statistics_use_salib_with_replication_mean_outputs(
@@ -201,7 +203,7 @@ def test_canonical_exact_ties_use_average_ranks_fractional_top_k_and_tie_probabi
     values = {
         row["runId"]: row["a"] + row["b"] for row in table.to_pylist()
     }
-    rows = [(run_id, "tie", value) for run_id, value in values.items()]
+    rows = [(run_id, VALUE, value) for run_id, value in values.items()]
     ranking, _, reversals = _analyze_tables(design, table, rows)
 
     assert ranking["rank"].to_pylist() == [1.5, 1.5]
@@ -288,7 +290,7 @@ def test_canonical_refuses_discrete_oat_plans(tmp_path: Path) -> None:
     build_plan(discrete)
     table = pq.read_table(discrete.campaign_root / "plan.parquet")
     with pytest.raises(ValueError, match="canonical Morris.*metadata"):
-        _canonical_morris_tables(table, [], 101, 0.95, (2,), 1)
+        METHODS["canonical_morris"].open(table, _AnalysisOptions(101, 0.95, (2,), 1))
 
 
 @pytest.mark.parametrize(
@@ -298,7 +300,7 @@ def test_canonical_refuses_discrete_oat_plans(tmp_path: Path) -> None:
 def test_canonical_analyzer_rejects_sealed_settings_below_scientific_minima(
     tmp_path: Path, setting: str, value: object
 ) -> None:
-    design, table, rows = _tables(tmp_path)
+    design, table, _ = _tables(tmp_path)
     metadata = dict(table.schema.metadata)
     sealed = json.loads(metadata[b"canonicalMorrisDesign"])
     sealed[setting] = value
@@ -307,13 +309,11 @@ def test_canonical_analyzer_rejects_sealed_settings_below_scientific_minima(
     ).encode()
     damaged = table.replace_schema_metadata(metadata)
     with pytest.raises(ValueError, match="sealed analysis settings|bootstrap_resamples"):
-        _canonical_morris_tables(
+        _open(
+            design,
             damaged,
-            rows,
-            sealed["bootstrapResamples"],
-            design.confidence_level,
-            tuple(sealed["convergenceCheckpoints"]),
-            design.screening_top_k,
+            bootstrap_resamples=sealed["bootstrapResamples"],
+            convergence_checkpoints=tuple(sealed["convergenceCheckpoints"]),
         )
 
 
@@ -339,14 +339,7 @@ def test_canonical_analyzer_revalidates_sealed_stopping_contract(
     ).encode()
 
     with pytest.raises(ValueError, match=message):
-        _canonical_morris_tables(
-            table.replace_schema_metadata(metadata),
-            [],
-            design.bootstrap_resamples,
-            design.confidence_level,
-            design.convergence_checkpoints,
-            design.screening_top_k,
-        )
+        _open(design, table.replace_schema_metadata(metadata))
 
 
 def test_discrete_oat_analyzer_preserves_adjacent_effects_under_new_identity(
@@ -764,15 +757,7 @@ def test_canonical_noise_floor_requires_sealed_primary_indicator(tmp_path: Path)
     design, table, rows = _tables(tmp_path)
     wrong_rows = [(run_id, "other", value) for run_id, _, value in rows]
     with pytest.raises(ValueError, match="primary indicator"):
-        _canonical_morris_tables(
-            table,
-            wrong_rows,
-            design.bootstrap_resamples,
-            design.confidence_level,
-            design.convergence_checkpoints,
-            design.screening_top_k,
-            include_noise_floor=True,
-        )
+        _analyze_tables(design, table, wrong_rows)
 
 
 def test_canonical_production_publishes_noise_without_allocation(tmp_path: Path) -> None:

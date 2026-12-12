@@ -23,11 +23,6 @@ from eqasim_sa.core.indicators import (
     analysis_identity,
     indicator_definition_sha256,
 )
-from eqasim_sa.core.methods.canonical_morris import (
-    _canonical_morris_tables,
-    _replication_allocation,
-)
-from eqasim_sa.core.methods.common import validate_bootstrap_resamples
 from eqasim_sa.core.methods.levels import level_tables
 from eqasim_sa.core.methods.method import Method, MethodTables, OpenedPlan
 from eqasim_sa.core.methods.multiscramble_sobol import (
@@ -143,43 +138,10 @@ def _check_unregistered_request(
 ) -> None:
     """``_check_request`` for a method that is not in ``METHODS`` yet."""
 
-    if method == "canonical_morris" and seed_role != "replication":
-        raise ValueError(f"{method} requires seed_role replication")
-    if method == "canonical_morris" and not indicators:
-        raise ValueError(f"{method} requires at least one indicator")
     if method == "multiscramble_sobol" and seed_role != "factor":
         raise ValueError("Sobol requires seed_role factor")
     if method == "multiscramble_sobol" and not indicators:
         raise ValueError("Sobol requires at least one indicator")
-    if method == "canonical_morris":
-        validate_bootstrap_resamples(
-            options.bootstrap_resamples,
-            method="canonical_morris",
-            minimum=100,
-        )
-        if (
-            type(options.confidence_level) is not float
-            or not math.isfinite(options.confidence_level)
-            or not 0 < options.confidence_level < 1
-        ):
-            raise ValueError(
-                "canonical_morris confidence_level must be a finite float in (0,1)"
-            )
-        if (
-            not isinstance(options.convergence_checkpoints, tuple)
-            or not options.convergence_checkpoints
-            or any(
-                type(value) is not int or value < 2
-                for value in options.convergence_checkpoints
-            )
-            or tuple(sorted(set(options.convergence_checkpoints)))
-            != options.convergence_checkpoints
-        ):
-            raise ValueError(
-                "canonical_morris convergence_checkpoints must be sorted unique integers at least 2"
-            )
-        if type(options.screening_top_k) is not int or options.screening_top_k <= 0:
-            raise ValueError("canonical_morris screening_top_k must be positive")
     if method == "multiscramble_sobol" and (
         type(options.confidence_level) is not float
         or not math.isfinite(options.confidence_level)
@@ -516,7 +478,7 @@ def _validate_scientific_indicator_definitions(
 
 
 # The methods that are not in ``METHODS`` yet, and what ``analyze`` does for them.
-_UNREGISTERED_METHODS = frozenset({"canonical_morris", "multiscramble_sobol"})
+_UNREGISTERED_METHODS = frozenset({"multiscramble_sobol"})
 
 
 def _open_unregistered(
@@ -527,29 +489,15 @@ def _open_unregistered(
 ) -> OpenedPlan:
     """Validate every sealed row before run-state or indicator access."""
 
-    contract = engine = None
-    pilot = False
-    if method == "canonical_morris":
-        _canonical_morris_tables(
-            plan,
-            [],
-            options.bootstrap_resamples,
-            options.confidence_level,
-            options.convergence_checkpoints,
-            options.screening_top_k,
-            include_noise_floor=False,
-        )
-        design = json.loads(plan.schema.metadata[b"canonicalMorrisDesign"])
-        contract, engine = design["scientificContract"], design["numericalEngine"]
-        pilot = contract["charter"]["stochastic"]["allocation"]["phase"] == "pilot"
-    else:
-        _multiscramble_sobol_tables(
-            plan, [], options.confidence_level, structured_factors
-        )
-        design = json.loads(plan.schema.metadata[b"multiScrambleSobolDesign"])
-        contract, engine = design["scientificContract"], design["numericalEngine"]
+    _multiscramble_sobol_tables(plan, [], options.confidence_level, structured_factors)
+    design = json.loads(plan.schema.metadata[b"multiScrambleSobolDesign"])
     return _UnregisteredPlan(
-        contract, engine, pilot, plan, method, options, structured_factors
+        design["scientificContract"],
+        design["numericalEngine"],
+        plan,
+        method,
+        options,
+        structured_factors,
     )
 
 
@@ -557,44 +505,19 @@ def _open_unregistered(
 class _UnregisteredPlan:
     scientific_contract: dict | None
     numerical_engine: dict | None
-    pilot: bool
     plan: pa.Table
     method: str
     options: _AnalysisOptions
     structured_factors: dict[str, dict[str, list[str]]]
     definition: None = None
+    pilot: bool = False
 
     def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
-        plan, options = self.plan, self.options
-        if self.method == "canonical_morris":
-            ranking, convergence, reversals, noise = _canonical_morris_tables(
-                plan,
-                observations,
-                options.bootstrap_resamples,
-                options.confidence_level,
-                options.convergence_checkpoints,
-                options.screening_top_k,
-                include_noise_floor=True,
-            )
-            outputs: dict[str, pa.Table | bytes] = {
-                "sensitivity": ranking,
-                "convergence": convergence,
-                "rankReversals": reversals,
-                "noiseFloor": noise,
-            }
-            if self.pilot:
-                sealed = json.loads(plan.schema.metadata[b"canonicalMorrisDesign"])
-                outputs["replicationAllocation"] = json.dumps(
-                    _replication_allocation(sealed, noise),
-                    sort_keys=True,
-                    separators=(",", ":"),
-                    allow_nan=False,
-                ).encode()
-            return MethodTables(outputs, ranking, convergence)
+        plan = self.plan
         indices, by_scramble, convergence, diagnostics = _multiscramble_sobol_tables(
-            plan, observations, options.confidence_level, self.structured_factors
+            plan, observations, self.options.confidence_level, self.structured_factors
         )
-        outputs = {
+        outputs: dict[str, pa.Table | bytes] = {
             "sensitivity": indices,
             "byScramble": by_scramble,
             "convergence": convergence,

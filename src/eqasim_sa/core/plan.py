@@ -22,28 +22,15 @@ from eqasim_sa.core.campaign_folder import (
     links_are_ours,
     owned_regular,
 )
-from eqasim_sa.core.charter import (
-    validate_scientific_contract,
-    validate_scientific_stopping,
-)
+from eqasim_sa.core.charter import validate_scientific_stopping
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import OutputDeclaration, validate_output_name
-from eqasim_sa.core.methods.canonical_morris_plan import (
-    CANONICAL_MORRIS_DOMAIN,
-    MAX_CANONICAL_MORRIS_CANDIDATES,
-    MAX_CANONICAL_MORRIS_DISTANCE_TERMS,
-    _canonical_definition,
-    _canonical_morris_positions,
-    canonical_morris_distance_terms,
-    validate_canonical_morris_bootstrap_work,
-)
 from eqasim_sa.core.methods.common import (
     MAX_PLAN_CELLS,
     MAX_PLAN_POSITIONS,
     _json,
-    check_trajectory_cost,
     design_id,
-    validate_bootstrap_resamples,
+    validate_scientific_software_binding,
 )
 from eqasim_sa.core.methods.design import (
     CanonicalMorrisDesign,
@@ -192,27 +179,18 @@ def _unregistered_formula(
 ) -> tuple[str, dict]:
     """Formula and checked inputs of a method that is not in ``METHODS`` yet."""
 
-    formulas = {
-        "canonical_morris": "T(D+1)R",
-        "multiscramble_sobol": "S*N(2D+2)",
-    }
-    formula, inputs = (
-        (formulas.get(method), formula_inputs) if method in formulas else (None, None)
-    )
-    if method == "multiscramble_sobol":
-        if (
-            not isinstance(inputs, dict)
-            or set(inputs) != {"D", "N", "S"}
-            or any(type(value) is not int or value <= 0 for value in inputs.values())
-        ):
-            raise ValueError("multi-scramble Sobol formula inputs D, N and S must be positive integers")
-        if design_positions != inputs["S"] * inputs["N"] * (2 * inputs["D"] + 2):
-            raise ValueError("multi-scramble Sobol designPositions must equal S*N*(2*D+2)")
-    elif method == "canonical_morris":
-        check_trajectory_cost(Cost(inputs, design_positions))
-    else:
+    inputs = formula_inputs
+    if method != "multiscramble_sobol":
         raise ValueError(f"unsupported estimate method: {method}")
-    return formula, inputs
+    if (
+        not isinstance(inputs, dict)
+        or set(inputs) != {"D", "N", "S"}
+        or any(type(value) is not int or value <= 0 for value in inputs.values())
+    ):
+        raise ValueError("multi-scramble Sobol formula inputs D, N and S must be positive integers")
+    if design_positions != inputs["S"] * inputs["N"] * (2 * inputs["D"] + 2):
+        raise ValueError("multi-scramble Sobol designPositions must equal S*N*(2*D+2)")
+    return "S*N(2D+2)", inputs
 
 
 def _scalar(name: str, value: object) -> None:
@@ -231,22 +209,6 @@ def _scalar(name: str, value: object) -> None:
         )
 
 
-def _validate_scientific_software_binding(
-    contract: dict, context_descriptor: dict
-) -> None:
-    try:
-        software = contract["software"]
-        version = context_descriptor["eqasimSaVersion"]
-    except (KeyError, TypeError) as error:
-        raise ValueError(
-            "scientific design context must bind eqasimSaVersion"
-        ) from error
-    if software.get("eqasimSaVersion") != version:
-        raise ValueError(
-            "scientific contract software version does not match the plan context descriptor"
-        )
-
-
 Design = GridDesign | DiscreteOATDesign | CanonicalMorrisDesign | SobolDesign | MultiScrambleSobolDesign
 
 
@@ -254,8 +216,6 @@ def _plan_positions(design: Design, names: tuple[str, ...]) -> int:
     method = METHODS.get(design.method)
     if method is not None:
         return method.cost(design).positions
-    if design.method == "canonical_morris":
-        return design.trajectories * (len(names) + 1) * len(design.seeds)
     return (
         len(design.scramble_seeds)
         * design.base_sample_sizes[-1]
@@ -298,8 +258,6 @@ def _validate(design: Design) -> tuple[str, ...]:
     method = METHODS.get(design.method)
     if method is not None:
         method.check_factors(design)
-    if design.structured_factors and design.method == "canonical_morris":
-        raise ValueError(f"{design.method} does not support structured factors")
     if design.method == "multiscramble_sobol" and "seed" in design.factors:
         raise ValueError("MultiScrambleSobolDesign factors must not contain the special factor seed")
     if not names:
@@ -381,119 +339,6 @@ def _validate(design: Design) -> tuple[str, ...]:
         # Before ``validate``, whose computations may be expensive.
         _validate_plan_allocation(design, names)
         return method.validate(design)
-    if design.method == "canonical_morris":
-        dimensions = len(names)
-        if type(design.levels) is not int or design.levels < 4 or design.levels % 2:
-            raise ValueError("levels must be an even integer greater than or equal to 4")
-        if type(design.trajectories) is not int or design.trajectories < 2:
-            raise ValueError("canonical Morris trajectories must be at least 2")
-        _validate_plan_allocation(design, names)
-        universe = math.factorial(dimensions) * design.levels**dimensions
-        if (
-            type(design.candidate_trajectories) is not int
-            or design.candidate_trajectories <= design.trajectories
-            or design.candidate_trajectories > MAX_CANONICAL_MORRIS_CANDIDATES
-            or design.candidate_trajectories > universe
-        ):
-            raise ValueError(
-                "candidate_trajectories must be strictly greater than trajectories "
-                "and at most "
-                f"{min(universe, MAX_CANONICAL_MORRIS_CANDIDATES)}"
-            )
-        if canonical_morris_distance_terms(
-            dimensions, design.candidate_trajectories, design.trajectories
-        ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
-            raise ValueError(
-                "canonical Morris candidate selection exceeds the deterministic "
-                "distance-computation budget"
-            )
-        if (
-            type(design.design_seed) is not int
-            or not -(2**63) <= design.design_seed < 2**63
-        ):
-            raise ValueError("design_seed must be a signed int64")
-        if set(design.distributions) != set(names):
-            raise ValueError("distributions must exactly match canonical Morris factors")
-        for name in names:
-            distribution = design.distributions[name]
-            if not isinstance(distribution, dict) or set(distribution) != {
-                "family", "transform", "provenance"
-            }:
-                raise ValueError(f"distribution for factor {name!r} has invalid keys")
-            if (
-                distribution["family"] != "discrete_uniform"
-                or distribution["transform"] != "identity"
-                or not isinstance(distribution["provenance"], str)
-                or not distribution["provenance"]
-            ):
-                raise ValueError(
-                    f"distribution for factor {name!r} must be discrete_uniform/identity with provenance"
-                )
-        if not isinstance(design.scientific_contract, dict):
-            raise TypeError("scientific_contract must be a mapping")
-        _json(design.scientific_contract)
-        validate_scientific_contract(
-            design.scientific_contract, design.factors, design.distributions
-        )
-        _validate_scientific_software_binding(
-            design.scientific_contract, design.context_descriptor
-        )
-        stochastic = design.scientific_contract["charter"]["stochastic"]
-        if stochastic["target"] != "conditional_mean":
-            raise ValueError(
-                "canonical Morris scientific_contract requires conditional_mean"
-            )
-        allocation = stochastic["allocation"]
-        if allocation["phase"] == "pilot":
-            if len(design.seeds) < allocation["minimum_replications"]:
-                raise ValueError(
-                    "canonical Morris pilot seed count must be at least minimum_replications"
-                )
-        elif len(design.seeds) != allocation["selected_replications"]:
-            raise ValueError(
-                "canonical Morris production seed count must equal selected_replications"
-            )
-        validate_bootstrap_resamples(
-            design.bootstrap_resamples,
-            method="canonical Morris",
-            minimum=100,
-        )
-        if (
-            type(design.confidence_level) is not float
-            or not math.isfinite(design.confidence_level)
-            or not 0 < design.confidence_level < 1
-        ):
-            raise ValueError("confidence_level must be a finite float in (0,1)")
-        checkpoints = design.convergence_checkpoints
-        if (
-            not isinstance(checkpoints, tuple)
-            or not checkpoints
-            or any(type(value) is not int or value < 2 for value in checkpoints)
-            or tuple(sorted(set(checkpoints))) != checkpoints
-            or checkpoints[-1] != design.trajectories
-        ):
-            raise ValueError(
-                "convergence_checkpoints must be sorted unique integers at least 2 ending at trajectories"
-            )
-        if (
-            type(design.screening_top_k) is not int
-            or not 1 <= design.screening_top_k <= dimensions
-        ):
-            raise ValueError(
-                "screening_top_k must be a positive integer no greater than factor count"
-            )
-        validate_canonical_morris_bootstrap_work(
-            design.bootstrap_resamples,
-            dimensions,
-            design.trajectories,
-            len(design.seeds),
-            checkpoints,
-        )
-        validate_scientific_stopping(
-            "canonical_morris",
-            design.scientific_contract["charter"]["stopping"],
-            len(checkpoints),
-        )
     if design.method == "multiscramble_sobol":
         names = tuple(sorted((*names, "seed")))
         dimensions = len(names)
@@ -539,7 +384,7 @@ def _validate(design: Design) -> tuple[str, ...]:
             {**design.factors, "seed": list(design.seeds)},
             design.distributions,
         )
-        _validate_scientific_software_binding(
+        validate_scientific_software_binding(
             design.scientific_contract, design.context_descriptor
         )
         validate_scientific_stopping(
@@ -655,45 +500,29 @@ def _unregistered_plan(
 ) -> tuple[bytes, Sealed, Iterator[Position]]:
     """Domain, metadata and rows of a method that is not in ``METHODS`` yet."""
 
-    version = b"3" if design.structured_factors else b"1"
-    if design.method == "canonical_morris":
-        canonical, selected = _canonical_definition(design, names)
-        version = b"3" if design.structured_factors else b"2"
-        metadata = {
-            b"canonicalMorrisDesignVersion": b"3",
-            b"canonicalMorrisDesign": _json(canonical),
-        }
-        domain = CANONICAL_MORRIS_DOMAIN
-        positions = _canonical_morris_positions(design, names, canonical, selected)
-    else:
-        multiscramble = _multiscramble_definition(design, names)
-        version = b"3" if design.structured_factors else b"2"
-        metadata = {
-            b"multiScrambleSobolDesignVersion": b"3",
-            b"multiScrambleSobolDesign": _json(multiscramble),
-        }
-        domain = MULTISCRAMBLE_SOBOL_DOMAIN
-        positions = _multiscramble_sobol_positions(design, names, multiscramble)
+    definition = _multiscramble_definition(design, names)
+    metadata = {
+        b"multiScrambleSobolDesignVersion": b"3",
+        b"multiScrambleSobolDesign": _json(definition),
+    }
     return (
-        domain,
-        Sealed(version, metadata, None),
-        _unregistered_positions(design, names, positions),
+        MULTISCRAMBLE_SOBOL_DOMAIN,
+        Sealed(b"3" if design.structured_factors else b"2", metadata, None),
+        _unregistered_positions(
+            names, _multiscramble_sobol_positions(design, names, definition)
+        ),
     )
 
 
 def _unregistered_positions(
-    design: Design, names: tuple[str, ...], positions: Iterator[tuple]
+    names: tuple[str, ...], positions: Iterator[tuple]
 ) -> Iterator[Position]:
-    for position in positions:
-        if design.method == "multiscramble_sobol":
-            all_values, role, definition = position
-            logical = dict(zip(names, all_values))
-            seed = logical.pop("seed")
-            values, preimage = tuple(logical.values()), {"design": definition}
-        else:
-            values, replication, seed, role, definition = position
-            preimage = {"design": definition, "replicationIndex": replication}
-        yield Position(values, seed, role, {**preimage, "role": role})
+    for all_values, role, definition in positions:
+        logical = dict(zip(names, all_values))
+        seed = logical.pop("seed")
+        yield Position(
+            tuple(logical.values()), seed, role, {"design": definition, "role": role}
+        )
 
 
 def resolve_config(
@@ -1083,12 +912,7 @@ def build_plan(design: Design) -> PlanResult:
     if method is not None:
         scientific, label = method.scientific, method.label
     else:
-        scientific = design.method in {"canonical_morris", "multiscramble_sobol"}
-        label = (
-            "canonical Morris"
-            if design.method == "canonical_morris"
-            else design.method
-        )
+        scientific, label = True, design.method
     if scientific:
         try:
             budget = design.scientific_contract["charter"]["budget"]

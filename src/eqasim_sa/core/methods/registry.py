@@ -10,11 +10,15 @@ imports what depends on them in its functions.
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from eqasim_sa.core.methods.canonical_morris import CanonicalMorris
 from eqasim_sa.core.methods.discrete_oat import DiscreteOAT
 from eqasim_sa.core.methods.grid import Grid
 from eqasim_sa.core.methods.method import Method
 from eqasim_sa.core.methods.sobol import Sobol
 
 METHODS: Mapping[str, Method] = MappingProxyType(
-    {method.name: method for method in (Grid(), DiscreteOAT(), Sobol())}
+    {
+        method.name: method
+        for method in (Grid(), DiscreteOAT(), Sobol(), CanonicalMorris())
+    }
 )
