@@ -1,0 +1,143 @@
+"""Names and inventory of a campaign folder, with interruption leftovers."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from eqasim_sa.core.campaign_folder import (
+    archive_backup_name,
+    archive_leftover,
+    archive_staging_name,
+    foreign_entry,
+    is_temporary,
+    links_are_ours,
+)
+from tests.conftest import make_symlink
+
+RUN = "a" * 32
+ARTIFACTS = {"indicators.parquet"}
+
+
+def test_temporary_names() -> None:
+    assert is_temporary(".t0123abcd") and is_temporary(".b0123abcd")
+    for name in (".t0123abc", ".s0123abcd", "t0123abcd", ".t0123ABCD", ".t0123abcd.x"):
+        assert not is_temporary(name)
+
+
+def test_archive_names_carry_the_run_id() -> None:
+    assert archive_leftover(archive_staging_name(RUN)) == ("s", RUN)
+    assert archive_leftover(archive_backup_name(RUN)) == ("b", RUN)
+    assert archive_staging_name(RUN) != archive_staging_name(RUN)
+    assert archive_leftover(".s01234567") is None
+
+
+def test_links_are_ours_counts_every_link(tmp_path: Path) -> None:
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    published = tmp_path / "x.log"
+    published.write_text("log")
+    assert links_are_ours(published, staging)
+    os.link(published, staging / ".b00000001")
+    os.link(published, staging / ".b00000002")
+    assert links_are_ours(published, staging)
+    os.link(published, tmp_path / "copie.log")
+    assert not links_are_ours(published, staging)
+
+
+def campaign(tmp_path: Path) -> Path:
+    root = tmp_path / "campaign"
+    for name in ("runs", "archives", "logs"):
+        (root / name).mkdir(parents=True)
+    (root / "plan.parquet").write_bytes(b"plan")
+    return root
+
+
+def foreign(root: Path) -> str | None:
+    return foreign_entry(root, {RUN}, ARTIFACTS)
+
+
+def test_foreign_entry_accepts_every_documented_leftover(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    assert foreign(root) is None
+    (root / "runs" / f"{RUN}.parquet").write_bytes(b"marker")
+    (root / "archives" / RUN).mkdir()
+    (root / "archives" / RUN / "indicators.parquet").write_bytes(b"x")
+    log = root / "logs" / f"{RUN}.log"
+    log.write_text("log")
+    log.chmod(0o600)
+    assert foreign(root) is None
+    technical = root / ".eqasim-sa"
+    (technical / "locks" / "runs").mkdir(parents=True)
+    (technical / "transactions").mkdir()
+    (root / "analysis" / "staging").mkdir(parents=True)
+    leftovers = [
+        root / "archives" / archive_staging_name(RUN),
+        root / "archives" / archive_backup_name(RUN),
+        root / "analysis" / "staging" / ("c" * 32),
+    ]
+    for directory in leftovers:
+        directory.mkdir()
+        assert foreign(root) is None
+    files = [
+        root / "logs" / ".t0000000a",
+        root / "logs" / ".b0000000b",
+        technical / "transactions" / ".t0000000a",
+        technical / "transactions" / ".b0000000b",
+        root / "analysis" / "staging" / ".t0000000a",
+        root / "analysis" / "staging" / ".b0000000b",
+    ]
+    for file in files:
+        file.write_bytes(b"x")
+        assert foreign(root) is None
+    for lock in ("plan.lock", "analysis.lock", "slurm.lock", f"runs/{RUN}.lock"):
+        path = technical / "locks" / lock
+        path.write_bytes(b"")
+        path.chmod(0o600)
+        assert foreign(root) is None
+
+
+def test_published_files_may_link_to_their_writers_leftovers(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    (root / ".eqasim-sa" / "transactions").mkdir(parents=True)
+    os.link(root / "plan.parquet", root / ".eqasim-sa" / "transactions" / ".b0000000a")
+    log = root / "logs" / f"{RUN}.log"
+    log.write_text("log")
+    log.chmod(0o600)
+    os.link(log, root / "logs" / ".b0000000b")
+    assert foreign(root) is None
+    os.link(log, root / "copie.log")
+    assert foreign(root) == "copie.log"
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "notes.txt",
+        "runs/.aaaa.parquet.x.tmp",
+        "archives/.s01234567",
+        "archives/.s" + "b" * 32 + "-01234567",
+        "analysis/staging/user-work.txt",
+        ".eqasim-sa/locks/other.lock",
+        "indicators.parquet",
+    ],
+)
+def test_foreign_entry_names_the_intruder(tmp_path: Path, relative: str) -> None:
+    root = campaign(tmp_path)
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if relative.startswith("archives/"):
+        path.mkdir()
+    else:
+        path.write_bytes(b"x")
+    assert foreign(root) == relative
+
+
+def test_symbolic_link_named_like_a_leftover_is_foreign(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    staging = root / "analysis" / "staging"
+    staging.mkdir(parents=True)
+    target = tmp_path / "target"
+    target.write_bytes(b"x")
+    make_symlink(staging / ".t01234567", target)
+    assert foreign(root) == "analysis/staging/.t01234567"

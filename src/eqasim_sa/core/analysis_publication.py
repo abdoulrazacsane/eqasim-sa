@@ -33,6 +33,7 @@ from eqasim_sa.utils.filesystem import (
     write_bytes_atomic,
     write_parquet_exclusive,
 )
+from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES
 from eqasim_sa.core.indicators import ArtifactSet
 from eqasim_sa.utils.names import is_os_metadata_file
 from eqasim_sa.core.software_identity import (
@@ -52,32 +53,6 @@ OWNED_OUTPUTS = {
     "governedReport": "governed-report.json",
     "capturedRunSet": "captured-run-set.json",
 }
-
-OUTPUT_FILENAMES = frozenset(
-    {
-        "indicators.parquet",
-        "replication-dispersion.parquet",
-        "discrete-oat-effects.parquet",
-        "canonical-morris-ranking.parquet",
-        "canonical-morris-convergence.parquet",
-        "canonical-morris-rank-reversals.parquet",
-        "noise-floor.parquet",
-        "replication-allocation.json",
-        "sobol-indices.parquet",
-        "sobol-second-order.parquet",
-        "sobol-summary.parquet",
-        "multiscramble-sobol-indices.parquet",
-        "multiscramble-sobol-by-scramble.parquet",
-        "multiscramble-sobol-convergence.parquet",
-        "multiscramble-sobol-diagnostics.parquet",
-        "output-summary.parquet",
-        "level-summary.parquet",
-        "factor-variance-share.parquet",
-        "convergence-evidence.parquet",
-        "governed-report.json",
-        "captured-run-set.json",
-    }
-)
 
 
 @dataclass(frozen=True)

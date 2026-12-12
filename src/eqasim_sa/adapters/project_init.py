@@ -37,10 +37,8 @@ from eqasim_sa.core.analyses import (
     LOG_ENTRY,
     LOG_TEMPORARY,
 )
-from eqasim_sa.core.analysis_publication import (
-    ANALYSIS_STATE_DIRECTORY,
-    OUTPUT_FILENAMES,
-)
+from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES
+from eqasim_sa.core.analysis_publication import ANALYSIS_STATE_DIRECTORY
 from eqasim_sa.core.ledger import archive_file_name
 from eqasim_sa.utils import platform
 from eqasim_sa.utils.arrow import read_parquet
