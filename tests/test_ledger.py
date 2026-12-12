@@ -1045,13 +1045,14 @@ def test_undeletable_staging_does_not_fail_the_run(
     spec = run_spec(rate=1)
     run_id = compute_run_id(spec.resolved_config, spec.seed)
     archive_copy(campaign, run_id, b"old")
-    leftover = archive_copy(campaign, f".{kind}{run_id}-00000001", b"leftover")
+    archive_copy(campaign, f".{kind}{run_id}-00000001", b"leftover")
     real_remove = ledger._remove_entry
     refused = []
 
     def remove(path: Path) -> None:
-        if path == leftover:
-            refused.append(path)
+        content = (path / "output.csv").read_bytes() if path.is_dir() else None
+        if content == b"leftover":
+            refused.append(content)
             raise PermissionError(13, "in use", str(path))
         real_remove(path)
 
@@ -1059,8 +1060,11 @@ def test_undeletable_staging_does_not_fail_the_run(
     result = execute_run(spec, OneOutput(), campaign, tmp_path / "work")
 
     assert (result.status, result.error) == ("completed", None)
-    assert refused == [leftover]
-    assert archive_copies(campaign) == {run_id: b"new", leftover.name: b"leftover"}
+    assert b"leftover" in refused
+    # A backup is renamed before its deletion: a half-deleted one is never a backup.
+    assert archive_copies(campaign)[run_id] == b"new"
+    assert leftover_contents(campaign, "s") == [b"leftover"]
+    assert leftover_contents(campaign, "b") == []
 
 
 def test_commit_deletes_every_backup_of_its_run_once_the_marker_exists(
@@ -1257,3 +1261,135 @@ def test_sweep_keeps_the_backup_of_a_run_whose_marker_was_withdrawn(
     ledger.sweep_completed_archives(tmp_path, (RUN,))
 
     assert archive_copies(tmp_path) == {RUN: b"new", backup.name: b"old"}
+
+
+def test_recover_renames_a_backup_before_deleting_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A half-deleted backup is recent: it must never be the one restored."""
+
+    archive_copy(tmp_path, RUN, b"new")
+    archive_copy(tmp_path, f".b{RUN}-00000001", b"old")
+
+    def interrupt(path: Path) -> None:
+        (path / "output.csv").write_bytes(b"half-deleted")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ledger, "_remove_entry", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        ledger.recover_archives(tmp_path, RUN, completed=True)
+
+    assert leftover_contents(tmp_path, "b") == []
+    assert leftover_contents(tmp_path, "s") == [b"half-deleted"]
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), OSError("link reply lost")])
+@pytest.mark.parametrize("old", [None, b"old"])
+def test_run_interrupted_by_the_link_of_its_marker_keeps_marker_and_archive_consistent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: BaseException,
+    old: bytes | None,
+) -> None:
+    campaign = tmp_path / "campaign"
+    spec = run_spec(rate=1)
+    run_id = compute_run_id(spec.resolved_config, spec.seed)
+    if old is not None:
+        archive_copy(campaign, run_id, old)
+    real_link = durable_publication._link
+
+    def link(source: Path, destination: Path) -> None:
+        real_link(source, destination)
+        if destination.parent.name == "runs":
+            raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(durable_publication, "_link", link)
+        if isinstance(error, KeyboardInterrupt):
+            with pytest.raises(KeyboardInterrupt):
+                execute_run(spec, OneOutput(), campaign, tmp_path / "work")
+        else:
+            result = execute_run(spec, OneOutput(), campaign, tmp_path / "work")
+            assert (result.status, result.error) == ("failed", "link reply lost")
+
+    assert not is_complete(campaign, spec)
+    assert archive_copies(campaign) == ({} if old is None else {run_id: old})
+
+    assert execute_run(spec, OneOutput(), campaign, tmp_path / "work").status == "completed"
+    assert is_complete(campaign, spec)
+    assert archive_copies(campaign) == {run_id: b"new"}
+
+
+def test_run_keeps_the_archive_of_a_marker_that_could_not_be_withdrawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    campaign = tmp_path / "campaign"
+    spec = run_spec(rate=1)
+    run_id = compute_run_id(spec.resolved_config, spec.seed)
+    archive_copy(campaign, run_id, b"old")
+    real_link, real_remove = durable_publication._link, ledger.platform.remove_file
+
+    def link(source: Path, destination: Path) -> None:
+        real_link(source, destination)
+        raise KeyboardInterrupt
+
+    def remove(path: Path) -> None:
+        if path.parent.name == "runs":
+            raise PermissionError(13, "in use", str(path))
+        real_remove(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(durable_publication, "_link", link)
+        patch.setattr(ledger.platform, "remove_file", remove)
+        result = execute_run(spec, OneOutput(), campaign, tmp_path / "work")
+
+    assert result.status == "failed"
+    assert archive_copies(campaign)[run_id] == b"new"
+    assert execute_run(spec, OneOutput(), campaign, tmp_path / "work").status == "skipped"
+    assert archive_copies(campaign) == {run_id: b"new"}
+
+
+@pytest.mark.parametrize("phase", ["staging", "withdrawal", "restoration", "flush"])
+def test_failed_rollback_keeps_the_original_error_and_a_recoverable_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    campaign = tmp_path / "campaign"
+    archive_copy(campaign, RUN, b"old")
+    real_rename, real_flush = ledger.platform.rename_with_retry, ledger.fsync_directory
+    rolling_back = False
+
+    def interrupt(*arguments: object) -> Path:
+        nonlocal rolling_back
+        rolling_back = True
+        raise KeyboardInterrupt
+
+    def rename(source: Path, destination: Path) -> None:
+        if phase == "staging" and source.name.startswith(".s"):
+            interrupt()
+        restoring = source.name.startswith(".b")
+        if rolling_back and (
+            restoring if phase in {"staging", "restoration"}
+            else phase == "withdrawal" and not restoring
+        ):
+            raise PermissionError(13, "in use", str(source))
+        real_rename(source, destination)
+
+    def flush(path: Path) -> None:
+        if rolling_back and phase == "flush":
+            raise OSError("flush refused")
+        real_flush(path)
+
+    publication, record = new_publication(campaign)
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger.platform, "rename_with_retry", rename)
+        patch.setattr(ledger, "fsync_directory", flush)
+        with pytest.raises(KeyboardInterrupt):
+            with publication as transaction:
+                transaction.commit(record, marker_writer=interrupt)
+    assert b"old" in archive_copies(campaign).values()
+
+    ledger.recover_archives(campaign, RUN, completed=False)
+
+    copies = archive_copies(campaign)
+    assert copies[RUN] == (b"new" if phase == "withdrawal" else b"old")
+    assert b"old" in copies.values() and leftover_contents(campaign, "s") == []

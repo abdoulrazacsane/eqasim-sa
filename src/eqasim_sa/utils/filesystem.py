@@ -499,6 +499,28 @@ def file_lease(
             os.close(descriptor)
 
 
+def _is_visible(
+    destination: Path,
+    identity: FileIdentity,
+    anchor: DirectoryAnchor,
+    confirmed: bool,
+) -> bool:
+    """Whether an interrupted publication left the file ``identity`` visible.
+
+    The call that publishes may take effect and still raise: a signal handler
+    runs as it returns, or the reply of a file server is lost. The destination
+    tells, not a flag set after the call. ``confirmed`` says that the call did
+    return. ``RuntimeError`` when the answer cannot be proven.
+    """
+
+    current = _lstat_or_none(destination)
+    if current is not None and file_identity(current) == identity:
+        return True
+    if confirmed or not anchor.is_current():
+        raise RuntimeError("durable destination changed before rollback")
+    return False
+
+
 def write_exclusive(
     destination: Path,
     writer: Callable[[Path], None],
@@ -518,7 +540,7 @@ def write_exclusive(
     staging = absolute(staging_directory or destination.parent)
     destination_anchor = anchor_directory(destination.parent, create=True)
     temporary = staging / short_name("t")
-    linked = False
+    linking = linked = False
     temporary_exists = False
     preserve_temporary = False
     staged_identity: FileIdentity | None = None
@@ -567,6 +589,7 @@ def write_exclusive(
         staged_identity = file_identity(staged)
         if not stable():
             raise RuntimeError("exclusive publication directories changed")
+        linking = True
         _link(temporary, destination)
         linked = True
         published = os.lstat(destination)
@@ -589,26 +612,22 @@ def write_exclusive(
             or not stable()
         ):
             raise RuntimeError("exclusive publication did not reach a stable commit")
-        linked = False
         return requested_destination
     except BaseException as commit_error:
-        if linked:
+        if linking:
             try:
                 if staged_identity is None:
                     raise RuntimeError("exclusive staged identity was not captured")
-                current = os.lstat(destination)
-                if file_identity(current) != staged_identity:
-                    raise RuntimeError(
-                        "exclusive destination changed before rollback"
-                    )
-                platform.remove_file(destination)
-                fsync_directory(destination.parent)
-                if _lstat_or_none(destination) is not None:
-                    raise RuntimeError(
-                        "exclusive destination survived rollback"
-                    )
-                fsync_directory(staging)
-                linked = False
+                if _is_visible(
+                    destination, staged_identity, destination_anchor, linked
+                ):
+                    platform.remove_file(destination)
+                    fsync_directory(destination.parent)
+                    if _lstat_or_none(destination) is not None:
+                        raise RuntimeError(
+                            "exclusive destination survived rollback"
+                        )
+                    fsync_directory(staging)
             except BaseException as rollback_error:
                 preserve_temporary = temporary_exists
                 raise PublicationOutcomeUnknown(
@@ -649,9 +668,8 @@ def write_atomic(
     temporary = staging / short_name("t")
     backup = staging / short_name("b")
     temporary_created = False
-    backup_created = False
     preserve_backup = False
-    replaced = False
+    replacing = replaced = False
     committed = False
     previous_identity: FileIdentity | None = None
     replacement_identity: FileIdentity | None = None
@@ -692,7 +710,6 @@ def write_atomic(
                 )
             previous_identity = file_identity(predecessor)
             _link(destination, backup)
-            backup_created = True
             visible_previous = os.lstat(destination)
             held_backup = os.lstat(backup)
             if (
@@ -715,6 +732,7 @@ def write_atomic(
             or file_identity(os.lstat(backup)) != previous_identity
         ):
             raise RuntimeError("durable predecessor changed before replacement")
+        replacing = True
         platform.replace_with_retry(temporary, destination)
         replaced = True
         temporary_created = False
@@ -733,39 +751,36 @@ def write_atomic(
         committed = True
         return requested_destination
     except BaseException as commit_error:
-        if replaced:
+        if replacing:
             try:
                 if replacement_identity is None:
                     raise RuntimeError("durable replacement identity was not captured")
                 if not directories_current():
                     raise RuntimeError("durable publication directories changed")
-                current = os.lstat(destination)
-                if file_identity(current) != replacement_identity:
-                    raise RuntimeError(
-                        "durable destination changed before rollback"
-                    )
-                if previous_identity is None:
-                    platform.remove_file(destination)
-                    if _lstat_or_none(destination) is not None:
+                if _is_visible(
+                    destination, replacement_identity, destination_anchor, replaced
+                ):
+                    if previous_identity is None:
+                        platform.remove_file(destination)
+                        if _lstat_or_none(destination) is not None:
+                            raise RuntimeError(
+                                "new durable destination survived rollback"
+                            )
+                    else:
+                        platform.replace_with_retry(backup, destination)
+                        restored = os.lstat(destination)
+                        if file_identity(restored) != previous_identity:
+                            raise RuntimeError(
+                                "previous durable destination was not restored"
+                            )
+                    fsync_directory(destination.parent)
+                    fsync_directory(staging)
+                    if not directories_current():
                         raise RuntimeError(
-                            "new durable destination survived rollback"
+                            "durable publication directories changed during rollback"
                         )
-                else:
-                    platform.replace_with_retry(backup, destination)
-                    backup_created = False
-                    restored = os.lstat(destination)
-                    if file_identity(restored) != previous_identity:
-                        raise RuntimeError(
-                            "previous durable destination was not restored"
-                        )
-                fsync_directory(destination.parent)
-                fsync_directory(staging)
-                if not directories_current():
-                    raise RuntimeError(
-                        "durable publication directories changed during rollback"
-                    )
             except BaseException as rollback_error:
-                preserve_backup = backup_created
+                preserve_backup = True
                 raise PublicationOutcomeUnknown(
                     "durable commit failed and rollback could not be established"
                 ) from rollback_error
@@ -776,14 +791,13 @@ def write_atomic(
                 platform.remove_file(temporary)
             except OSError:
                 pass
-        if backup_created and not preserve_backup:
+        if previous_identity is not None and not preserve_backup:
             try:
-                platform.remove_file(backup)
-                if committed:
-                    try:
+                # The link may exist even if the call that made it raised.
+                if file_identity(os.lstat(backup)) == previous_identity:
+                    platform.remove_file(backup)
+                    if committed:
                         fsync_directory(staging)
-                    except OSError:
-                        pass
             except OSError:
                 pass
 

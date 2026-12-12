@@ -671,6 +671,18 @@ def _discard(path: Path) -> None:
         pass
 
 
+def _discard_backup(archives: Path, run_id: str, backup: Path) -> None:
+    """Remove a backup under a staging name: a deletion that stops halfway then
+    leaves no recent, incomplete ``.b`` that a recovery could choose."""
+
+    doomed = archives / archive_staging_name(run_id)
+    try:
+        platform.rename_with_retry(backup, doomed)
+    except OSError:
+        return
+    _discard(doomed)
+
+
 def _archive_leftovers(archives: Path) -> list[tuple[str, str, Path]]:
     """``("s" | "b", run_id, path)`` of every staging and backup folder of the
     current user. Links are left out, ``archives`` itself included."""
@@ -722,7 +734,7 @@ def recover_archives(campaign_root: Path, run_id: str, *, completed: bool) -> No
             fsync_directory(archives)
         elif completed:
             for backup in backups:
-                _discard(backup)
+                _discard_backup(archives, run_id, backup)
     except OSError:
         pass
 
@@ -912,9 +924,14 @@ class ArchiveTransaction:
                     if not _rename_conflicts(error, archive):
                         raise
         except BaseException:
-            if archive_backups and _entry_state(archive) is None:
-                platform.rename_with_retry(archive_backups.pop(), archive)
-                fsync_directory(archives)
+            # A failed rollback never hides the error that caused it; the next
+            # run finishes it (see ``recover_archives``).
+            try:
+                if archive_backups and _entry_state(archive) is None:
+                    platform.rename_with_retry(archive_backups.pop(), archive)
+                    fsync_directory(archives)
+            except OSError:
+                pass
             raise
         self._staging_pending = False
         fsync_directory(archives)
@@ -944,16 +961,19 @@ class ArchiveTransaction:
             # the backup. The next run decides from the marker.
             raise
         except BaseException:
-            current = _entry_state(archive)
-            if current is not None and file_identity(current) == staging.identity:
-                # Renamed away, then deleted: a backup is never kept waiting
-                # behind a half-deleted archive.
-                withdrawn = archives / archive_staging_name(self.run_id)
-                platform.rename_with_retry(archive, withdrawn)
-                if archive_backups:
-                    platform.rename_with_retry(archive_backups.pop(), archive)
-                fsync_directory(archives)
-                _discard(withdrawn)
+            try:
+                current = _entry_state(archive)
+                if current is not None and file_identity(current) == staging.identity:
+                    # Renamed away, then deleted: a backup is never kept waiting
+                    # behind a half-deleted archive.
+                    withdrawn = archives / archive_staging_name(self.run_id)
+                    platform.rename_with_retry(archive, withdrawn)
+                    if archive_backups:
+                        platform.rename_with_retry(archive_backups.pop(), archive)
+                    fsync_directory(archives)
+                    _discard(withdrawn)
+            except OSError:
+                pass
             raise
         self._committed = True
         self._discard_backups(archives, archive_backups, staging)
@@ -979,10 +999,11 @@ class ArchiveTransaction:
                 info = os.lstat(backup)
             except OSError:
                 continue
-            # Without reliable locks, a competing writer may have set this very
-            # archive aside; it puts it back when its own marker is refused.
+            # Only matters where the lease is not shared between the writers: a
+            # competing one may have set this very archive aside. It puts it back
+            # when its own marker is refused, provided that it survives until then.
             if file_identity(info) != published.identity:
-                _discard(backup)
+                _discard_backup(archives, self.run_id, backup)
         try:
             fsync_directory(archives)
         except OSError:

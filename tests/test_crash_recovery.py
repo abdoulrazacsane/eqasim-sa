@@ -45,7 +45,7 @@ def test_plan_and_init_recover_from_every_interruption(
 
 @pytest.mark.parametrize(
     "command, minimum",
-    [("run", 45), ("run-failing", 32), ("rearchive", 54), ("rollback", 58)],
+    [("run", 45), ("run-failing", 32), ("rearchive", 56), ("rollback", 58)],
 )
 def test_run_recovers_from_every_interruption(
     tmp_path: Path, command: str, minimum: int
