@@ -519,7 +519,7 @@ def _durable_preflight(
             continue
         if not owned_regular(plan):
             raise FileExistsError(
-                f"foreign content in init project: campaigns/{name}/plan.parquet"
+                f"foreign content in init campaign {name}: plan.parquet"
             )
         try:
             run_ids = set(read_parquet(plan, columns=["runId"])["runId"].to_pylist())

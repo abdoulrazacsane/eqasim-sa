@@ -13,7 +13,6 @@ from eqasim_sa.core.campaign_folder import (
     foreign_entry,
     is_temporary,
     links_are_ours,
-    owned_tree,
     temporary_links_are_ours,
     tree_intruder,
 )
@@ -94,6 +93,7 @@ def test_foreign_entry_accepts_every_documented_leftover(tmp_path: Path) -> None
     ]
     for file in files:
         file.write_bytes(b"x")
+        file.chmod(0o600)
         assert foreign(root) is None
     for lock in ("plan.lock", "analysis.lock", "slurm.lock", f"runs/{RUN}.lock"):
         path = technical / "locks" / lock
@@ -289,19 +289,7 @@ def test_technical_folder_of_another_user_is_foreign(
     # this exercises the ownership refusal on every OS (st_uid is 0 on Windows).
     monkeypatch.setattr(platform, "current_uid", lambda: uid + 1)
 
-    assert foreign(root) is not None
-
-
-def test_owned_tree_accepts_links_inside_itself_only(tmp_path: Path) -> None:
-    tree = tmp_path / "slurm"
-    (tree / "submitit").mkdir(parents=True)
-    document = tree / "submitit" / "job.sh"
-    document.write_bytes(b"x")
-    assert owned_tree(tree)
-    os.link(document, tree / ".t01234567")
-    assert owned_tree(tree)
-    os.link(document, tmp_path / "outside")
-    assert not owned_tree(tree)
+    assert foreign(root) == ".eqasim-sa"
 
 
 def test_links_are_ours_does_not_count_a_temporary_as_its_own_extra_link(
@@ -335,7 +323,40 @@ def test_tree_intruder_names_the_first_offending_entry(tmp_path: Path) -> None:
     (tree / "a").mkdir(parents=True)
     (tree / "a" / "ok.txt").write_bytes(b"x")
     assert tree_intruder(tree) is None
+    # Links inside the tree are its own.
+    os.link(tree / "a" / "ok.txt", tree / ".t01234567")
+    assert tree_intruder(tree) is None
     shared = tree / "a" / "shared.txt"
     shared.write_bytes(b"x")
     os.link(shared, tmp_path / "outside")
     assert tree_intruder(tree) == shared
+
+
+@pytest.mark.posix_only
+def test_transaction_temporaries_are_private_but_backups_keep_their_mode(
+    tmp_path: Path,
+) -> None:
+    root = campaign(tmp_path)
+    transactions = root / ".eqasim-sa" / "transactions"
+    transactions.mkdir(parents=True)
+    staged = transactions / ".t01234567"
+    staged.write_bytes(b"x")
+    staged.chmod(0o600)
+    assert foreign(root) is None
+    staged.chmod(0o666)
+    assert foreign(root) == ".eqasim-sa/transactions/.t01234567"
+    staged.unlink()
+    os.link(root / "plan.parquet", transactions / ".b0000000a")
+    (root / "plan.parquet").chmod(0o644)
+    assert foreign(root) is None
+
+
+def test_archived_output_named_like_os_metadata_is_checked(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    archive = root / "archives" / RUN
+    archive.mkdir()
+    (archive / "Thumbs.db").write_bytes(b"explorer")
+    assert foreign_entry(root, {RUN}, {"indicators.parquet"}) is None
+    assert foreign_entry(root, {RUN}, {"Thumbs.db"}) is None
+    os.link(archive / "Thumbs.db", tmp_path / "outside")
+    assert foreign_entry(root, {RUN}, {"Thumbs.db"}) == f"archives/{RUN}"

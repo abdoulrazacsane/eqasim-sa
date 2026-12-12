@@ -179,17 +179,27 @@ def _leftover(path: Path, inodes: set) -> bool:
     return temporary_links_are_ours(path, set())
 
 
-def _tree_files(path: Path, files: list[Path]) -> Path | None:
+def _tree_files(
+    path: Path, files: list[tuple[Path, os.stat_result]]
+) -> Path | None:
     """Collect the files of a tree of owned regular files and directories;
-    the first entry that is neither, or None."""
+    the first entry that is neither, or None. An entry that vanishes during
+    the walk is gone."""
 
     if owned_directory(path):
-        for child in sorted(path.iterdir(), key=lambda item: item.name):
+        try:
+            children = sorted(path.iterdir(), key=lambda item: item.name)
+        except OSError:
+            return None
+        for child in children:
             bad = _tree_files(child, files)
             if bad is not None:
                 return bad
         return None
-    files.append(path)
+    info = _lstat(path)
+    if info is None:
+        return None
+    files.append((path, info))
     return None if owned_regular(path) else path
 
 
@@ -197,33 +207,34 @@ def tree_intruder(path: Path) -> Path | None:
     """The first entry of an owned tree that is foreign, or None: a file or
     folder that is not owned, or a file with a link outside the tree."""
 
-    files: list[Path] = []
+    files: list[tuple[Path, os.stat_result]] = []
     bad = _tree_files(path, files)
     if bad is not None:
         return bad
     inside: dict[tuple[int, int], int] = {}
-    for file in files:
-        identity = _identity(file.lstat())
-        inside[identity] = inside.get(identity, 0) + 1
-    for file in files:
-        if inside[_identity(file.lstat())] != file.lstat().st_nlink:
+    for _, info in files:
+        inside[_identity(info)] = inside.get(_identity(info), 0) + 1
+    for file, info in files:
+        if inside[_identity(info)] != info.st_nlink:
             return file
     return None
 
 
-def owned_tree(path: Path) -> bool:
+def _owned_tree(path: Path) -> bool:
     """An owned tree in which every link of every file is inside the tree."""
 
     return tree_intruder(path) is None
 
 
 def _archive_directory(path: Path, archive_files: set[str] | None) -> bool:
+    # Thumbs.db or desktop.ini can name a declared output: that one is checked.
     return owned_directory(path) and all(
         archive_files is not None
         and artifact.name in archive_files
         and owned_regular(artifact)
         and _single_link(artifact)
-        for artifact in _entries(path)
+        for artifact in path.iterdir()
+        if artifact.name in (archive_files or ()) or not is_os_metadata_file(artifact)
     )
 
 
@@ -290,7 +301,12 @@ def _technical(directory: Path, run_ids: set[str], inodes: set):
                 yield entry
                 continue
             for item in sorted(entry.iterdir(), key=lambda item: item.name):
-                if not _leftover(item, inodes):
+                # The writers create their ``.t`` files 0600; a ``.b`` file is a
+                # link to its predecessor and keeps its mode.
+                private = not item.name.startswith(".t") or owned_regular(
+                    item, private=True
+                )
+                if not (private and _leftover(item, inodes)):
                     yield item
         elif entry.name == "slurm":
             if not owned_directory(entry):
@@ -306,7 +322,7 @@ def _analysis(directory: Path, inodes: set):
                 if is_temporary(item.name):
                     if not _leftover(item, inodes):
                         yield item
-                elif not (_STAGING_ENTRY.fullmatch(item.name) and owned_tree(item)):
+                elif not (_STAGING_ENTRY.fullmatch(item.name) and _owned_tree(item)):
                     yield item
         elif entry.name == GENERATIONS_DIRECTORY and owned_directory(entry):
             for generation in _entries(entry):

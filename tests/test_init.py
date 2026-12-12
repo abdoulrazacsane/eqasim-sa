@@ -379,7 +379,9 @@ def _campaign_after_first_plan(tmp_path: Path, planned: bool = True):
     lock = technical / "locks" / "plan.lock"
     lock.write_bytes(b"")
     lock.chmod(0o600)
-    (technical / "transactions" / ".t01234567").write_bytes(b"half a plan")
+    staged = technical / "transactions" / ".t01234567"
+    staged.write_bytes(b"half a plan")
+    staged.chmod(0o600)
     if planned:
         pq.write_table(pa.table({"runId": ["a" * 32]}), campaign / "plan.parquet")
     return root, model, data, campaign
@@ -983,13 +985,17 @@ def test_init_rerun_restores_a_starter_next_to_a_user_configuration(tmp_path: Pa
     assert mine.read_bytes() == before
 
 
-@pytest.mark.parametrize("kind", ["file", "symlink to folder"])
+@pytest.mark.parametrize(
+    "kind", ["file", "symlink to folder", "old plan lock"]
+)
 def test_init_rerun_refuses_a_campaign_entry_that_is_not_a_folder(
     tmp_path: Path, kind: str
 ) -> None:
     _, root, model, data = initialize(tmp_path, "project")
     entry = root / "campaigns" / "project-grid-spy"
-    if kind == "file":
+    if kind == "old plan lock":
+        entry = root / "campaigns" / ".eqasim-sa-plan-0123456789abcdef.lock"
+    if kind != "symlink to folder":
         entry.write_text("notes\n")
     else:
         target = tmp_path / "elsewhere"
@@ -997,7 +1003,7 @@ def test_init_rerun_refuses_a_campaign_entry_that_is_not_a_folder(
         make_symlink(entry, target, target_is_directory=True)
 
     with pytest.raises(
-        FileExistsError, match=r"^foreign content in init project: campaigns/project-grid-spy$"
+        FileExistsError, match=rf"^foreign content in init project: campaigns/{re.escape(entry.name)}$"
     ):
         init_from_inputs("project", root, model, data, None, invocation())
 
