@@ -347,9 +347,14 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
             derived_outputs=derived_outputs,
             derived_workers=getattr(getattr(meta, "execution", None), "workers", 1),
         )
+
+    def path_of(role: str) -> str | None:
+        path = result.outputs.get(role)
+        return None if path is None else str(path)
+
     return {
         "status": "completed",
-        "path": str(result.path),
+        "path": path_of("indicators"),
         "runs": result.runs,
         "indicators": result.indicators,
         "values": result.values,
@@ -358,40 +363,18 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
         "completed": result.completed,
         "missing": result.missing,
         "failed": result.failed,
-        "dispersionPath": str(result.dispersion_path)
-        if result.dispersion_path
-        else None,
+        "dispersionPath": path_of("dispersion"),
         "sensitivityMethod": result.sensitivity_method,
-        "sensitivityPath": str(result.sensitivity_path)
-        if result.sensitivity_path
-        else None,
-        "convergencePath": str(result.convergence_path)
-        if getattr(result, "convergence_path", None)
-        else None,
-        "rankReversalsPath": str(result.rank_reversals_path)
-        if getattr(result, "rank_reversals_path", None)
-        else None,
-        "byScramblePath": str(result.by_scramble_path)
-        if getattr(result, "by_scramble_path", None)
-        else None,
-        "diagnosticsPath": str(result.diagnostics_path)
-        if getattr(result, "diagnostics_path", None)
-        else None,
-        "noiseFloorPath": str(result.noise_floor_path)
-        if getattr(result, "noise_floor_path", None)
-        else None,
-        "replicationAllocationPath": str(result.replication_allocation_path)
-        if getattr(result, "replication_allocation_path", None)
-        else None,
-        "outputSummaryPath": str(result.output_summary_path)
-        if getattr(result, "output_summary_path", None)
-        else None,
-        "convergenceEvidencePath": str(result.convergence_evidence_path)
-        if getattr(result, "convergence_evidence_path", None)
-        else None,
-        "governedReportPath": str(result.governed_report_path)
-        if getattr(result, "governed_report_path", None)
-        else None,
+        "sensitivityPath": path_of("sensitivity"),
+        "convergencePath": path_of("convergence"),
+        "rankReversalsPath": path_of("rankReversals"),
+        "byScramblePath": path_of("byScramble"),
+        "diagnosticsPath": path_of("diagnostics"),
+        "noiseFloorPath": path_of("noiseFloor"),
+        "replicationAllocationPath": path_of("replicationAllocation"),
+        "outputSummaryPath": path_of("outputSummary"),
+        "convergenceEvidencePath": path_of("convergenceEvidence"),
+        "governedReportPath": path_of("governedReport"),
         "inferenceStatus": getattr(result, "inference_status", None),
         "analyses": counts,
         "warnings": list(warnings),

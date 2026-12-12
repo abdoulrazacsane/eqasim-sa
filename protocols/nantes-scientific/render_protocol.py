@@ -465,57 +465,53 @@ def _manifest_evidence(
     root: Path | None,
     *,
     evidence_name: str,
-    path_field: str,
-    digest_field: str,
+    role: str,
     argument: str,
 ) -> tuple[dict[str, Any], dict[str, Any], Path, str]:
     manifest, _ = _json_file(root, "analysis-generation.json", argument)
-    selected_path = manifest.get(path_field)
-    if manifest.get("version") != 8:
-        raise ValueError("analysis generation manifest version must be 8")
+    if manifest.get("version") != 9:
+        raise ValueError(
+            "analysis generation manifest version must be 9; "
+            "a campaign analyzed by an earlier eqasim-sa needs a new plan"
+        )
     _exact(manifest.get("layout"), "immutable-generation-v1", "manifest.layout")
     generation_id = manifest.get("generationId")
     if type(generation_id) is not str or DIGEST.fullmatch(generation_id) is None:
         raise ValueError("manifest.generationId must be a lowercase SHA-256 digest")
-    if type(selected_path) is not str:
-        raise ValueError(f"manifest.{path_field} must be a relative path")
     expected_parent = PurePosixPath("analysis", "generations", generation_id)
     if manifest.get("generationPath") != expected_parent.as_posix():
         raise ValueError(
             "manifest.generationPath must select an explicitly supported "
             "immutable generation"
         )
-    selected = PurePosixPath(selected_path)
-    if selected.parent != expected_parent or selected.name != evidence_name:
-        raise ValueError(
-            f"manifest.{path_field} must select {evidence_name} in its immutable generation"
-        )
     outputs = manifest.get("outputs")
     if not isinstance(outputs, dict):
         raise ValueError("manifest.outputs must be an object")
-    matches = [
-        record
-        for record in outputs.values()
-        if isinstance(record, dict) and record.get("path") == selected_path
-    ]
-    if len(matches) != 1 or set(matches[0]) != {"path", "size", "sha256"}:
-        raise ValueError(f"manifest.outputs must contain {selected_path!r} exactly once")
-    record = matches[0]
+    location = f"manifest.outputs.{role}"
+    record = _mapping(outputs.get(role), location)
+    if set(record) != {"path", "size", "sha256"}:
+        raise ValueError(f"{location} must contain exactly path, size, and sha256")
+    selected_path = record["path"]
+    if type(selected_path) is not str:
+        raise ValueError(f"{location}.path must be a relative path")
+    selected = PurePosixPath(selected_path)
+    if selected.parent != expected_parent or selected.name != evidence_name:
+        raise ValueError(
+            f"{location}.path must select {evidence_name} in its immutable generation"
+        )
     if type(record["size"]) is not int or record["size"] < 0:
         raise ValueError("manifest output size must be a non-negative integer")
     expected_size = record["size"]
     path = _safe_evidence_file(root, selected_path, argument)
-    recorded_digest = manifest.get(digest_field)
+    recorded_digest = record["sha256"]
     if type(recorded_digest) is not str or DIGEST.fullmatch(recorded_digest) is None:
-        raise ValueError(f"manifest.{digest_field} must be a lowercase SHA-256 digest")
-    if matches[0]["sha256"] != recorded_digest:
-        raise ValueError(f"manifest.outputs digest does not match manifest.{digest_field}")
+        raise ValueError(f"{location}.sha256 must be a lowercase SHA-256 digest")
     if path.stat().st_size != expected_size:
         raise ValueError(f"manifest output size does not match {evidence_name}")
     evidence = _read_json_file(path)
     actual_digest = _sha256(path)
     if recorded_digest != actual_digest:
-        raise ValueError(f"manifest.{digest_field} does not match {evidence_name}")
+        raise ValueError(f"{location}.sha256 does not match {evidence_name}")
     return manifest, evidence, path, actual_digest
 
 
@@ -528,8 +524,7 @@ def _production_evidence(
     manifest, allocation, _, digest = _manifest_evidence(
         root,
         evidence_name="replication-allocation.json",
-        path_field="replicationAllocationPath",
-        digest_field="replicationAllocationSha256",
+        role="replicationAllocation",
         argument="--pilot-campaign-root",
     )
     _exact(manifest.get("inferenceStatus"), "pilot_only", "manifest.inferenceStatus")
@@ -579,8 +574,7 @@ def _screening_evidence(root: Path | None, expected_descriptor: dict[str, str]) 
     manifest, report, _, digest = _manifest_evidence(
         root,
         evidence_name="governed-report.json",
-        path_field="governedReportPath",
-        digest_field="governedReportSha256",
+        role="governedReport",
         argument="--screening-campaign-root",
     )
     _exact(manifest.get("inferenceStatus"), "conditional", "manifest.inferenceStatus")

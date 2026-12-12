@@ -122,23 +122,23 @@ def test_demonstration_publishes_noninferential_governed_artifacts_and_hashes(
     )
 
     assert result.inference_status == "demonstration_noninferential"
-    assert result.output_summary_path.name == "output-summary.parquet"
-    assert result.convergence_evidence_path is None
-    assert result.governed_report_path.name == "governed-report.json"
-    assert pq.read_table(result.output_summary_path).to_pylist()[0]["n"] == 3
-    report = json.loads(result.governed_report_path.read_text())
+    assert result.outputs["outputSummary"].name == "output-summary.parquet"
+    assert result.outputs.get("convergenceEvidence") is None
+    assert result.outputs["governedReport"].name == "governed-report.json"
+    assert pq.read_table(result.outputs["outputSummary"]).to_pylist()[0]["n"] == 3
+    report = json.loads(result.outputs["governedReport"].read_text())
     assert report["inferenceStatus"] == "demonstration_noninferential"
     assert report["claimAuthorized"] is False
     assert report["evidence"]["outputSummary"]["sha256"] == __import__(
         "hashlib"
-    ).sha256(result.output_summary_path.read_bytes()).hexdigest()
+    ).sha256(result.outputs["outputSummary"].read_bytes()).hexdigest()
     manifest = json.loads((root / "analysis-generation.json").read_text())
-    for prefix, path in (
-        ("outputSummary", result.output_summary_path),
-        ("governedReport", result.governed_report_path),
+    for role, path in (
+        ("outputSummary", result.outputs["outputSummary"]),
+        ("governedReport", result.outputs["governedReport"]),
     ):
-        assert manifest[f"{prefix}Path"] == root_relative(root, path)
-        assert manifest[f"{prefix}Sha256"] == __import__("hashlib").sha256(
+        assert manifest["outputs"][role]["path"] == root_relative(root, path)
+        assert manifest["outputs"][role]["sha256"] == __import__("hashlib").sha256(
             path.read_bytes()
         ).hexdigest()
 
@@ -156,7 +156,7 @@ def test_demonstration_publishes_no_scientific_convergence_evidence(
         completeness_threshold=1.0,
     )
 
-    assert result.convergence_evidence_path is None
+    assert result.outputs.get("convergenceEvidence") is None
 
 
 def test_rank_stability_formula_and_consecutive_checks() -> None:
@@ -381,8 +381,8 @@ def test_canonical_pilot_publishes_governed_evidence_exclusions_and_hashes(
     )
 
     assert result.inference_status == "pilot_only"
-    assert result.convergence_evidence_path.name == "convergence-evidence.parquet"
-    report = json.loads(result.governed_report_path.read_text())
+    assert result.outputs["convergenceEvidence"].name == "convergence-evidence.parquet"
+    report = json.loads(result.outputs["governedReport"].read_text())
     assert report["decision"]["objective"] == "screening"
     assert report["robustness"]["status"] == "pending"
     assert report["robustness"]["checks"][0]["status"] == "pending"
@@ -390,12 +390,12 @@ def test_canonical_pilot_publishes_governed_evidence_exclusions_and_hashes(
     assert {row["classification"] for row in report["factorEvidence"]} == {"screening"}
     assert report["claimAuthorized"] is False
     manifest = json.loads((design.campaign_root / "analysis-generation.json").read_text())
-    assert manifest["version"] == 8
-    assert manifest["convergenceEvidencePath"] == root_relative(
-        design.campaign_root, result.convergence_evidence_path
+    assert manifest["version"] == 9
+    assert manifest["outputs"]["convergenceEvidence"]["path"] == root_relative(
+        design.campaign_root, result.outputs["convergenceEvidence"]
     )
-    assert manifest["convergenceEvidenceSha256"] == __import__("hashlib").sha256(
-        result.convergence_evidence_path.read_bytes()
+    assert manifest["outputs"]["convergenceEvidence"]["sha256"] == __import__("hashlib").sha256(
+        result.outputs["convergenceEvidence"].read_bytes()
     ).hexdigest()
 
 
@@ -428,7 +428,7 @@ def test_canonical_production_is_conditional_only_after_stopping_passes(
     )
 
     assert result.inference_status == "conditional"
-    report = json.loads(result.governed_report_path.read_text())
+    report = json.loads(result.outputs["governedReport"].read_text())
     assert report["convergence"]["converged"] is True
     assert report["robustness"]["status"] == "pending"
     assert report["claimAuthorized"] is False
@@ -473,7 +473,7 @@ def test_multiscramble_exposes_scientific_status_and_nonactionable_seed(
     )
 
     assert result.inference_status == "conditional"
-    report = json.loads(result.governed_report_path.read_text())
+    report = json.loads(result.outputs["governedReport"].read_text())
     assert report["nonActionableFactors"] == ["seed"]
     assert [row["factor"] for row in report["factorEvidence"]] == ["a"]
     assert report["factorEvidence"][0]["classification"] == "fp"

@@ -33,8 +33,9 @@ from eqasim_sa.utils.filesystem import (
     write_bytes_atomic,
     write_parquet_exclusive,
 )
-from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES
+from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES, output_filename
 from eqasim_sa.core.campaign_folder import (
+    ANALYSIS_DIRECTORY,
     is_staging_entry,
     is_staging_leftover,
     is_temporary,
@@ -48,16 +49,11 @@ from eqasim_sa.core.software_identity import (
 from eqasim_sa.ports.simulator import ExecutionEvidence
 
 
+MANIFEST_VERSION = 9
 ANALYSIS_LAYOUT = "immutable-generation-v1"
-ANALYSIS_STATE_DIRECTORY = "analysis"
 GENERATION_DOMAIN = b"eqasim-sa:analysis-generation:immutable-v1\0"
 PROVENANCE_DOMAIN = b"eqasim-sa:analysis-provenance:v1\0"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-OUTPUT_ROLE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
-OWNED_OUTPUTS = {
-    "governedReport": "governed-report.json",
-    "capturedRunSet": "captured-run-set.json",
-}
 
 
 @dataclass(frozen=True)
@@ -118,14 +114,6 @@ class PublishedGeneration:
     path: Path
     paths: Mapping[str, Path]
     manifest: Mapping[str, object]
-
-
-@dataclass(frozen=True)
-class AnalysisArtifact:
-    """Named table or byte payload prepared for analysis publication."""
-
-    filename: str
-    content: pa.Table | bytes
 
 
 def _canonical(value: object) -> bytes:
@@ -342,7 +330,7 @@ class AnalysisPublication:
 
     def __init__(self, campaign_root: Path) -> None:
         self.campaign_root = campaign_root
-        _validate_analysis_state(campaign_root / ANALYSIS_STATE_DIRECTORY)
+        _validate_analysis_state(campaign_root / ANALYSIS_DIRECTORY)
         technical = secure_directory(campaign_root / ".eqasim-sa", create=True)
         locks = secure_directory(technical / "locks", create=True)
         fsync_directory(campaign_root)
@@ -367,7 +355,7 @@ class AnalysisPublication:
 
     def _initialize(self) -> None:
         self.state = secure_directory(
-            self.campaign_root / ANALYSIS_STATE_DIRECTORY, create=True
+            self.campaign_root / ANALYSIS_DIRECTORY, create=True
         )
         _validate_analysis_state(self.state)
         fsync_directory(self.campaign_root)
@@ -451,7 +439,7 @@ class AnalysisPublication:
 
     def publish(
         self,
-        outputs: Mapping[str, AnalysisArtifact],
+        outputs: Mapping[str, pa.Table | bytes],
         summary: Mapping[str, object],
         *,
         governed_report: Callable[
@@ -466,6 +454,12 @@ class AnalysisPublication:
         software_identity: SoftwareIdentity,
         indicator_guard: Callable[[], None] | None = None,
     ) -> PublishedGeneration:
+        """Write ``outputs`` (role -> content) and select their generation.
+
+        ``analysis_outputs`` names the file of each role. The governed report and
+        the captured run set are written here, never given by the caller.
+        """
+
         if self._published:
             raise RuntimeError("analysis publication may only be committed once")
         if meta_config_sha256 is not None and (
@@ -476,78 +470,48 @@ class AnalysisPublication:
         if not outputs or "indicators" not in outputs:
             raise ValueError("analysis publication requires indicators output")
         verify_software_source_states(software_identity)
-        if set(outputs) & set(OWNED_OUTPUTS):
+        owned = ("governedReport", "capturedRunSet")
+        if set(outputs) & set(owned):
             raise ValueError("analysis publication owns governed and capture documents")
-        if any(
-            type(role) is not str or OUTPUT_ROLE.fullmatch(role) is None
-            for role in outputs
-        ):
-            raise ValueError("analysis output roles must be safe identifiers")
-        if any(
-            not isinstance(artifact, AnalysisArtifact)
-            for artifact in outputs.values()
-        ):
-            raise TypeError("analysis outputs must contain AnalysisArtifact values")
-        if outputs["indicators"].filename != "indicators.parquet":
-            raise ValueError("indicators output must use indicators.parquet")
-        filenames = [artifact.filename for artifact in outputs.values()]
-        if any(type(filename) is not str for filename in filenames):
-            raise TypeError("analysis output filenames must be strings")
-        if set(filenames) & set(OWNED_OUTPUTS.values()):
-            raise ValueError("analysis publication owns governed and capture filenames")
-        if len(set(filenames)) != len(filenames):
-            raise ValueError("analysis output filenames must be unique")
+        method = analysis_options["method"]
+        filenames = {
+            role: output_filename(role, method) for role in (*outputs, *owned)
+        }
         staged_records: dict[str, dict[str, object]] = {}
 
-        def serialize(name: str, artifact: AnalysisArtifact) -> None:
-            path = self.generation_staging / artifact.filename
-            if artifact.filename not in OUTPUT_FILENAMES:
-                raise ValueError(
-                    f"unknown analysis output filename: {artifact.filename}"
-                )
-            if isinstance(artifact.content, pa.Table):
+        def serialize(role: str, content: pa.Table | bytes) -> None:
+            path = self.generation_staging / filenames[role]
+            if isinstance(content, pa.Table):
                 write_parquet_exclusive(
-                    artifact.content,
+                    content,
                     path,
                     staging_directory=self.generation_staging,
                 )
-            elif type(artifact.content) is bytes:
+            elif type(content) is bytes:
                 write_bytes_exclusive(
-                    artifact.content,
+                    content,
                     path,
                     staging_directory=self.generation_staging,
                 )
             else:
-                raise TypeError("analysis artifact content must be a table or bytes")
+                raise TypeError("analysis output content must be a table or bytes")
             snapshot = stable_file(path)
             if path.lstat().st_nlink != 1:
                 raise ValueError(f"analysis output must not be hard-linked: {path}")
             _fsync_regular(path)
-            staged_records[name] = {
+            staged_records[role] = {
                 "name": path.name,
                 "size": snapshot.size,
                 "sha256": snapshot.sha256,
             }
 
-        for name, artifact in outputs.items():
-            serialize(name, artifact)
+        for role, content in outputs.items():
+            serialize(role, content)
         report_document = governed_report(MappingProxyType(staged_records.copy()))
         if not isinstance(report_document, Mapping):
             raise TypeError("governed report builder must return a mapping")
-        serialize(
-            "governedReport",
-            AnalysisArtifact(
-                OWNED_OUTPUTS["governedReport"],
-                _canonical(dict(report_document)),
-            ),
-        )
-        serialize(
-            "capturedRunSet",
-            AnalysisArtifact(
-                OWNED_OUTPUTS["capturedRunSet"],
-                _canonical(dict(runs.run_set_document)),
-            ),
-        )
+        serialize("governedReport", _canonical(dict(report_document)))
+        serialize("capturedRunSet", _canonical(dict(runs.run_set_document)))
         inventory = {entry.name for entry in self.generation_staging.iterdir()}
         expected_inventory = {record["name"] for record in staged_records.values()}
         if inventory != expected_inventory:
@@ -585,7 +549,7 @@ class AnalysisPublication:
             },
         )
         generation_relative = (
-            Path(ANALYSIS_STATE_DIRECTORY) / "generations" / generation_id
+            Path(ANALYSIS_DIRECTORY) / "generations" / generation_id
         )
         final = self.campaign_root / generation_relative
         output_records = {
@@ -598,14 +562,13 @@ class AnalysisPublication:
         }
         manifest = {
             **dict(summary),
-            "version": 8,
+            "version": MANIFEST_VERSION,
             "layout": ANALYSIS_LAYOUT,
             "generationId": generation_id,
             "generationPath": generation_relative.as_posix(),
             "outputs": output_records,
             "provenance": provenance,
             "provenanceSha256": provenance_sha256,
-            **_flat_output_fields(output_records),
         }
         encoded_manifest = _canonical(manifest)
         fsync_directory(self.generation_staging)
@@ -654,44 +617,6 @@ def _fsync_regular(path: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
-
-
-def _flat_output_fields(outputs: Mapping[str, Mapping[str, object]]) -> dict:
-    def path(name: str) -> str | None:
-        record = outputs.get(name)
-        return None if record is None else str(record["path"])
-
-    def digest(name: str) -> str | None:
-        record = outputs.get(name)
-        return None if record is None else str(record["sha256"])
-
-    fields = {
-        "indicatorsPath": path("indicators"),
-        "indicatorsSha256": digest("indicators"),
-        "dispersionPath": path("dispersion"),
-        "dispersionSha256": digest("dispersion"),
-        "sensitivityPath": path("sensitivity"),
-        "sensitivitySha256": digest("sensitivity"),
-        "outputSummaryPath": path("outputSummary"),
-        "outputSummarySha256": digest("outputSummary"),
-        "convergenceEvidencePath": path("convergenceEvidence"),
-        "convergenceEvidenceSha256": digest("convergenceEvidence"),
-        "governedReportPath": path("governedReport"),
-        "governedReportSha256": digest("governedReport"),
-    }
-    aliases = {
-        "ranking": "sensitivity",
-        "convergence": "convergence",
-        "rankReversals": "rankReversals",
-        "noiseFloor": "noiseFloor",
-        "replicationAllocation": "replicationAllocation",
-        "byScramble": "byScramble",
-        "diagnostics": "diagnostics",
-    }
-    for prefix, name in aliases.items():
-        fields[f"{prefix}Path"] = path(name)
-        fields[f"{prefix}Sha256"] = digest(name)
-    return fields
 
 
 def _validate_existing_generation(

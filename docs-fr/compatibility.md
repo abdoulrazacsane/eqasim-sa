@@ -79,7 +79,7 @@ Il n'existe aucune migration sémantique ou en place entre les versions de plan.
 
 ## Matrice d'analyse et de revendication
 
-Chaque analyse écrit `analysis-generation.json` version 8 (avec
+Chaque analyse écrit `analysis-generation.json` version 9 (avec
 `provenance.analyses` et `provenance.analysisEnvironments`), `captured-run-set.json` en version de schéma 2 (avec
 `analyses` dans chaque run) et `governed-report.json` version 1.
 Pour une analyse scientifique v3, `provenance.numericalEngine` est
@@ -206,6 +206,7 @@ protocole Nantes réel a été planifié ou exécuté.
 
 | Version | Python | Schémas de plan lus/écrits | Manifeste d'analyse | Migration |
 | --- | --- | --- | --- | --- |
+| Non publiée | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v9 | relancer `analyze` ; nouveau plan pour `canonical_morris` et `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.1 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |

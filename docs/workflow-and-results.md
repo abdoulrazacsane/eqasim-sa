@@ -566,12 +566,18 @@ to the sealed primary indicator and uses total-order upper bounds.
 
 ### `analysis-generation.json`
 
-The version 8 manifest is the atomically replaced pointer to the current
+The version 9 manifest is the atomically replaced pointer to the current
 immutable generation. Its `layout` remains `immutable-generation-v1`;
-`generationPath` selects `analysis/generations/<generationId>` and every output
-record carries its relative path, size, and SHA-256. Method-specific artifacts
-remain in that generation with their hashes.
-Publication remains transactional.
+`generationPath` selects `analysis/generations/<generationId>`. `outputs` is the
+only place that names the published files: it maps each role (`indicators`,
+`sensitivity`, `governedReport`...) to its relative `path`, `size`, and
+`sha256`, and a role that was not published is absent. Publication remains
+transactional.
+
+`plot` refuses a version 8 manifest. For Grid, discrete OAT, and `sobol`, rerun
+`analyze` on the same campaign. `canonical_morris` and `multiscramble_sobol`
+plans seal the `eqasim-sa` software identity, so another `eqasim-sa` cannot
+analyze them: make a new plan in a new campaign, then run and analyze it.
 
 For scientific methods, the application adapter recomputes the design from the
 meta-configuration and the eqasim configuration sealed in the plan

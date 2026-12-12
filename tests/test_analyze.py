@@ -538,10 +538,10 @@ def test_sobol_tables_publish_second_order_and_sum_without_changing_indices(
         confidence_level=0.9,
     )
     result = _analyze(root, (_age_indicator(),), **options)
-    indices = pq.read_table(result.sensitivity_path)
+    indices = pq.read_table(result.outputs["sensitivity"])
     rows = [
         (row["runId"], row["indicator"], row["value"])
-        for row in pq.read_table(result.path).to_pylist()
+        for row in pq.read_table(result.outputs["indicators"]).to_pylist()
     ]
     plan = pq.read_table(root / "plan.parquet")
     assert indices.equals(_sobol_ranking(plan, rows, 7, 0.9))
@@ -549,7 +549,7 @@ def test_sobol_tables_publish_second_order_and_sum_without_changing_indices(
     summary_path = _generation_output(root, "sobolSummary")
     assert second_path.name == "sobol-second-order.parquet"
     assert summary_path.name == "sobol-summary.parquet"
-    assert second_path.parent == summary_path.parent == result.sensitivity_path.parent
+    assert second_path.parent == summary_path.parent == result.outputs["sensitivity"].parent
     assert pq.ParquetFile(second_path).schema_arrow == pa.schema(
         [
             pa.field("indicator", pa.string(), False),
@@ -588,13 +588,13 @@ def test_sobol_tables_publish_second_order_and_sum_without_changing_indices(
         assert row["sum_first_order_ci_low"] <= row["sum_first_order_ci_high"]
     expected = {
         path.name: path.read_bytes()
-        for path in (result.sensitivity_path, second_path, summary_path)
+        for path in (result.outputs["sensitivity"], second_path, summary_path)
     }
     replay = _analyze(root, (_age_indicator(),), **options)
     assert {
         path.name: path.read_bytes()
         for path in (
-            replay.sensitivity_path,
+            replay.outputs["sensitivity"],
             _generation_output(root, "secondOrder"),
             _generation_output(root, "sobolSummary"),
         )
@@ -634,7 +634,7 @@ def test_sobol_second_order_skipped_above_work_cap(
     manifest = json.loads((root / "analysis-generation.json").read_text())
     assert "secondOrder" not in manifest["outputs"]
     assert {"sensitivity", "sobolSummary"} <= set(manifest["outputs"])
-    assert not (result.sensitivity_path.parent / "sobol-second-order.parquet").exists()
+    assert not (result.outputs["sensitivity"].parent / "sobol-second-order.parquet").exists()
     monkeypatch.setattr("eqasim_sa.core.methods.sobol.MAX_BOOTSTRAP_WORK_CELLS", 64)
     _analyze(
         root,
@@ -663,7 +663,7 @@ def test_sobol_analysis_is_deterministic_permutation_invariant_and_has_exact_sch
         bootstrap_resamples=31,
         confidence_level=0.9,
     )
-    ranking = first.sensitivity_path
+    ranking = first.outputs["sensitivity"]
     expected_schema = pa.schema(
         [
             pa.field("indicator", pa.string(), False),
@@ -703,9 +703,9 @@ def test_sobol_analysis_is_deterministic_permutation_invariant_and_has_exact_sch
         bootstrap_resamples=31,
         confidence_level=0.9,
     )
-    assert replay.sensitivity_path.read_bytes() == expected
+    assert replay.outputs["sensitivity"].read_bytes() == expected
     manifest = json.loads((root / "analysis-generation.json").read_text())
-    assert manifest["version"] == 8
+    assert manifest["version"] == 9
     assert manifest["layout"] == "immutable-generation-v1"
     assert manifest["sensitivityMethod"] == "sobol"
     assert manifest["inferenceStatus"] == "demonstration_noninferential"
@@ -713,10 +713,9 @@ def test_sobol_analysis_is_deterministic_permutation_invariant_and_has_exact_sch
     assert manifest["completed"] == replay.completed
     assert manifest["missing"] == manifest["failed"] == 0
     sensitivity = manifest["outputs"]["sensitivity"]
-    assert sensitivity["path"] == manifest["sensitivityPath"]
-    assert sensitivity["sha256"] == manifest["sensitivitySha256"]
+    assert sensitivity["path"] == root_relative(root, replay.outputs["sensitivity"])
     assert sensitivity["sha256"] == hashlib.sha256(
-        replay.sensitivity_path.read_bytes()
+        replay.outputs["sensitivity"].read_bytes()
     ).hexdigest()
     assert manifest["provenance"]["analysisOptions"]["bootstrapResamples"] == 31
     frozen_plan = pq.read_table(root / "plan.parquet")
@@ -934,13 +933,13 @@ def test_multiscramble_descriptive_only_publishes_partial_campaign_without_infer
 
     assert result.completed == 1
     assert result.inference_status == "incomplete_noninferential"
-    assert result.dispersion_path is None
+    assert result.outputs.get("dispersion") is None
     assert result.sensitivity_method is None
-    assert result.sensitivity_path is None
-    assert result.by_scramble_path is None
-    assert result.convergence_path is None
-    assert result.diagnostics_path is None
-    assert result.convergence_evidence_path is None
+    assert result.outputs.get("sensitivity") is None
+    assert result.outputs.get("byScramble") is None
+    assert result.outputs.get("convergence") is None
+    assert result.outputs.get("diagnostics") is None
+    assert result.outputs.get("convergenceEvidence") is None
     manifest = json.loads(
         (design.campaign_root / "analysis-generation.json").read_text()
     )
@@ -955,7 +954,7 @@ def test_multiscramble_descriptive_only_publishes_partial_campaign_without_infer
         plan.schema.metadata[b"multiScrambleSobolDesign"]
     )["numericalEngine"]
     assert manifest["provenance"]["numericalEngine"] == sealed
-    report = json.loads(result.governed_report_path.read_text())
+    report = json.loads(result.outputs["governedReport"].read_text())
     assert report["completion"]["complete"] is False
     assert report["claimAuthorized"] is False
     assert "incomplete_noninferential" in report["reasonCodes"]
@@ -1470,7 +1469,7 @@ def test_multiscramble_analyzer_rejects_tampered_ff_tolerance_above_one(
 
 
 @pytest.mark.usefixtures("synthetic_indicator")
-def test_multiscramble_transactionally_publishes_outputs_and_manifest_v8(
+def test_multiscramble_transactionally_publishes_outputs_and_manifest_v9(
     tmp_path: Path,
 ) -> None:
     design = multiscramble_design(tmp_path / "published")
@@ -1500,18 +1499,16 @@ def test_multiscramble_transactionally_publishes_outputs_and_manifest_v8(
         method="multiscramble_sobol",
         confidence_level=design.confidence_level,
     )
-    assert result.sensitivity_path.name == "multiscramble-sobol-indices.parquet"
-    assert result.by_scramble_path.name == "multiscramble-sobol-by-scramble.parquet"
-    assert result.convergence_path.name == "multiscramble-sobol-convergence.parquet"
-    assert result.diagnostics_path.name == "multiscramble-sobol-diagnostics.parquet"
+    assert result.outputs["sensitivity"].name == "multiscramble-sobol-indices.parquet"
+    assert result.outputs["byScramble"].name == "multiscramble-sobol-by-scramble.parquet"
+    assert result.outputs["convergence"].name == "multiscramble-sobol-convergence.parquet"
+    assert result.outputs["diagnostics"].name == "multiscramble-sobol-diagnostics.parquet"
     manifest = json.loads((design.campaign_root / "analysis-generation.json").read_text())
-    assert manifest["version"] == 8
-    assert root_relative(design.campaign_root, result.by_scramble_path) == manifest[
-        "byScramblePath"
-    ]
-    assert root_relative(design.campaign_root, result.diagnostics_path) == manifest[
-        "diagnosticsPath"
-    ]
+    assert manifest["version"] == 9
+    for role in ("byScramble", "diagnostics"):
+        assert manifest["outputs"][role]["path"] == root_relative(
+            design.campaign_root, result.outputs[role]
+        )
 
 
 def test_scientific_analysis_refuses_evidence_from_other_eqasim_source(
@@ -1590,11 +1587,11 @@ def test_analyze_rebuilds_long_zstd_view_for_complete_runs_only(tmp_path: Path) 
 
     result = _analyze(root, (_age_indicator(),))
 
-    assert result.path.name == "indicators.parquet"
-    assert result.path.parent.parent.name == "generations"
+    assert result.outputs["indicators"].name == "indicators.parquet"
+    assert result.outputs["indicators"].parent.parent.name == "generations"
     assert result.runs == 2
     assert result.indicators == 1
-    parquet = pq.ParquetFile(result.path)
+    parquet = pq.ParquetFile(result.outputs["indicators"])
     assert parquet.schema_arrow == pa.schema(
         [("runId", pa.string()), ("indicator", pa.string()), ("value", pa.float64())]
     )
@@ -1611,12 +1608,12 @@ def test_analyze_rebuilds_long_zstd_view_for_complete_runs_only(tmp_path: Path) 
     } == {"ZSTD"}
     assert _snapshot(root) == before
 
-    first = result.path.read_bytes()
+    first = result.outputs["indicators"].read_bytes()
     rebuilt = _analyze(root, (_age_indicator(),))
-    assert rebuilt.path.read_bytes() == first
-    assert rebuilt.path == result.path
+    assert rebuilt.outputs["indicators"].read_bytes() == first
+    assert rebuilt.outputs["indicators"] == result.outputs["indicators"]
     replayed = _analyze(root, (_age_indicator(),))
-    assert replayed.path.read_bytes() == first
+    assert replayed.outputs["indicators"].read_bytes() == first
     assert _snapshot(root) == before
 
 
@@ -1677,7 +1674,7 @@ def test_analysis_removes_its_own_leftovers(tmp_path: Path) -> None:
 
     again = _analyze(root, (_age_indicator(),))
 
-    assert again.path == first.path
+    assert again.outputs["indicators"] == first.outputs["indicators"]
     assert list(staging.iterdir()) == []
     assert (root / "analysis-generation.json").stat().st_nlink == 1
 
@@ -1870,7 +1867,7 @@ def test_analyze_ignores_os_metadata_files_in_the_campaign_folder(
 
     root, run_ids = _campaign(tmp_path)
     first = _analyze(root, (_age_indicator(),))
-    generation = Path(first.path).parent
+    generation = Path(first.outputs["indicators"]).parent
     folders = (
         root / "runs",
         root / "archives" / run_ids[0],
@@ -1886,7 +1883,7 @@ def test_analyze_ignores_os_metadata_files_in_the_campaign_folder(
     again = _analyze(root, (_age_indicator(),))
 
     assert again.completed == 2
-    assert Path(again.path).parent == generation
+    assert Path(again.outputs["indicators"]).parent == generation
     assert (root / "analysis-generation.json").read_bytes() == manifest
     for folder in folders:
         assert (folder / name).read_bytes() == b"\0\0\0\1Bud1"
@@ -1955,7 +1952,7 @@ def test_analyze_refuses_a_link_or_folder_named_like_os_metadata(
     tmp_path: Path, kind: str
 ) -> None:
     root, _ = _campaign(tmp_path)
-    generation = Path(_analyze(root, (_age_indicator(),)).path).parent
+    generation = Path(_analyze(root, (_age_indicator(),)).outputs["indicators"]).parent
     entry = generation / ".DS_Store"
     if kind == "folder":
         entry.mkdir()
@@ -1966,7 +1963,7 @@ def test_analyze_refuses_a_link_or_folder_named_like_os_metadata(
         _analyze(root, (_age_indicator(),))
 
 
-def test_manifest_v8_seals_immutable_outputs_and_complete_provenance(
+def test_manifest_v9_seals_immutable_outputs_and_complete_provenance(
     tmp_path: Path,
 ) -> None:
     root, _ = _campaign(tmp_path)
@@ -1976,14 +1973,14 @@ def test_manifest_v8_seals_immutable_outputs_and_complete_provenance(
     manifest_path = root / "analysis-generation.json"
     manifest = json.loads(manifest_path.read_text())
 
-    assert manifest["version"] == 8
+    assert manifest["version"] == 9
     assert manifest["layout"] == "immutable-generation-v1"
     assert re.fullmatch(r"[0-9a-f]{64}", manifest["generationId"])
     assert manifest["generationPath"] == (
         f"analysis/generations/{manifest['generationId']}"
     )
     assert ".eqasim-sa-analysis/" not in json.dumps(manifest)
-    assert result.path.parent == root / manifest["generationPath"]
+    assert result.outputs["indicators"].parent == root / manifest["generationPath"]
     assert set(manifest["outputs"]) == {
         "capturedRunSet",
         "dispersion",
@@ -1997,7 +1994,7 @@ def test_manifest_v8_seals_immutable_outputs_and_complete_provenance(
         relative = Path(record["path"])
         assert not relative.is_absolute() and ".." not in relative.parts
         output = root / relative
-        assert output.parent == result.path.parent
+        assert output.parent == result.outputs["indicators"].parent
         assert output.stat().st_size == record["size"]
         assert hashlib.sha256(output.read_bytes()).hexdigest() == record["sha256"]
     provenance = manifest["provenance"]
@@ -2049,7 +2046,9 @@ def test_manifest_v8_seals_immutable_outputs_and_complete_provenance(
         ).encode()
     ).hexdigest()
     assert manifest["provenanceSha256"] == expected_provenance_hash
-    assert manifest["indicatorsPath"] == root_relative(root, result.path)
+    assert manifest["outputs"]["indicators"]["path"] == root_relative(
+        root, result.outputs["indicators"]
+    )
     assert not (root / "indicators.parquet").exists()
 
 
@@ -2088,13 +2087,13 @@ def test_additional_completion_after_capture_is_ignored_until_next_generation(
     assert not thread.is_alive() and errors == []
     captured = results[0]
     assert captured.completed == captured.runs == 2
-    assert set(pq.read_table(captured.path)["runId"].to_pylist()) == {
+    assert set(pq.read_table(captured.outputs["indicators"])["runId"].to_pylist()) == {
         "1" * 32,
         "2" * 32,
     }
     replay = _analyze(root, (_age_indicator(),))
     assert replay.completed == replay.runs == 3
-    assert replay.path != captured.path
+    assert replay.outputs["indicators"] != captured.outputs["indicators"]
 
 
 def test_selected_archive_mutation_aborts_without_changing_current_generation(
@@ -2103,7 +2102,7 @@ def test_selected_archive_mutation_aborts_without_changing_current_generation(
     root, run_ids = _campaign(tmp_path)
     current = _analyze(root, (_age_indicator(),))
     pointer_before = (root / "analysis-generation.json").read_bytes()
-    output_before = current.path.read_bytes()
+    output_before = current.outputs["indicators"].read_bytes()
     entered, release = threading.Event(), threading.Event()
     errors = []
     compute = TotalVariationIndicator.compute
@@ -2135,7 +2134,7 @@ def test_selected_archive_mutation_aborts_without_changing_current_generation(
     assert "selected analysis source" in str(errors[0])
     assert source.read_bytes() == b"mutated source"
     assert (root / "analysis-generation.json").read_bytes() == pointer_before
-    assert current.path.read_bytes() == output_before
+    assert current.outputs["indicators"].read_bytes() == output_before
 
 def test_analyze_accepts_partial_campaign_and_empty_result(tmp_path: Path) -> None:
     root, run_ids = _campaign(tmp_path)
@@ -2144,7 +2143,7 @@ def test_analyze_accepts_partial_campaign_and_empty_result(tmp_path: Path) -> No
     (root / "runs" / f"{run_ids[0]}.parquet").unlink()
     result = _analyze(root, (_age_indicator(),))
     assert result.runs == 0
-    assert pq.read_table(result.path).num_rows == 0
+    assert pq.read_table(result.outputs["indicators"]).num_rows == 0
 
 
 @pytest.mark.usefixtures("synthetic_indicator")
@@ -2187,7 +2186,7 @@ def test_analyze_writes_replication_dispersion_for_partial_groups(
 
     result = _analyze(root, (_age_indicator(),))
 
-    dispersion = result.dispersion_path
+    dispersion = result.outputs["dispersion"]
     assert dispersion.name == "replication-dispersion.parquet"
     schema = pq.ParquetFile(dispersion).schema_arrow
     assert schema.names == [
@@ -2233,9 +2232,9 @@ def test_analyze_writes_replication_dispersion_for_partial_groups(
         "ci95_high": None,
     }
     assert _snapshot(root) == before
-    first = (result.path.read_bytes(), dispersion.read_bytes())
+    first = (result.outputs["indicators"].read_bytes(), dispersion.read_bytes())
     replayed = _analyze(root, (_age_indicator(),))
-    assert (replayed.path.read_bytes(), dispersion.read_bytes()) == first
+    assert (replayed.outputs["indicators"].read_bytes(), dispersion.read_bytes()) == first
 
 
 @pytest.mark.usefixtures("synthetic_indicator")
@@ -2248,7 +2247,7 @@ def test_discrete_oat_ranking_has_exact_effects_schema_order_and_manifest(
         root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
     )
 
-    ranking = result.sensitivity_path
+    ranking = result.outputs["sensitivity"]
     assert result.sensitivity_method == "discrete_oat"
     assert ranking.name == "discrete-oat-effects.parquet"
     schema = pq.ParquetFile(ranking).schema_arrow
@@ -2297,10 +2296,10 @@ def test_discrete_oat_ranking_has_exact_effects_schema_order_and_manifest(
         }
     )
     manifest = json.loads((root / "analysis-generation.json").read_text())
-    assert manifest["version"] == 8
+    assert manifest["version"] == 9
     assert manifest["sensitivityMethod"] == "discrete_oat"
     assert (
-        manifest["sensitivitySha256"]
+        manifest["outputs"]["sensitivity"]["sha256"]
         == __import__("hashlib").sha256(ranking.read_bytes()).hexdigest()
     )
 
@@ -2367,7 +2366,7 @@ def test_discrete_oat_ranking_is_independent_of_plan_and_run_order(tmp_path: Pat
     first = _analyze(
         root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
     )
-    expected = first.sensitivity_path.read_bytes()
+    expected = first.outputs["sensitivity"].read_bytes()
     plan = pq.read_table(root / "plan.parquet")
     shuffled = plan.take(pa.array(list(reversed(range(len(plan))))))
     write_parquet_atomic(shuffled, root / "plan.parquet")
@@ -2376,7 +2375,7 @@ def test_discrete_oat_ranking_is_independent_of_plan_and_run_order(tmp_path: Pat
         root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
     )
 
-    assert replay.sensitivity_path.read_bytes() == expected
+    assert replay.outputs["sensitivity"].read_bytes() == expected
 
 
 @pytest.mark.usefixtures("synthetic_indicator")
@@ -2385,7 +2384,7 @@ def test_discrete_oat_single_replication_uses_null_sample_statistics(tmp_path: P
     result = _analyze(
         root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
     )
-    rows = pq.read_table(result.sensitivity_path).to_pylist()
+    rows = pq.read_table(result.outputs["sensitivity"]).to_pylist()
     assert all(row["n"] == 2 and row["sigma"] == 0.0 for row in rows)
     assert all(row["seed_std"] is None for row in rows)
 
@@ -2501,34 +2500,35 @@ def test_discrete_oat_restores_all_views_if_ranking_publication_fails(
     assert {path: path.read_bytes() for path in outputs} == outputs
 
 
-@pytest.mark.parametrize(
-    "source,replacement,message",
-    [
-        ("indicators.parquet", "output-summary.parquet", "indicators.parquet"),
-        ("output-summary.parquet", "governed-report.json", "owns.*filenames"),
-    ],
-)
-def test_analysis_publication_rejects_filename_role_collisions_before_writing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    source: str,
-    replacement: str,
-    message: str,
+def test_analysis_publication_rejects_undeclared_roles_before_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import eqasim_sa.core.analyze as analyze_module
     import eqasim_sa.core.analysis_publication as publication_module
 
     root, _ = _campaign(tmp_path)
-    real_artifact = publication_module.AnalysisArtifact
+    real_publish = publication_module.AnalysisPublication.publish
+    written = []
 
-    def replace_filename(filename, content):  # type: ignore[no-untyped-def]
-        return real_artifact(replacement if filename == source else filename, content)
+    def inject_undeclared_role(  # type: ignore[no-untyped-def]
+        self, outputs, *arguments, **options
+    ):
+        try:
+            return real_publish(
+                self,
+                {**outputs, "sensitivity": outputs["indicators"]},
+                *arguments,
+                **options,
+            )
+        finally:
+            written.extend(self.generation_staging.iterdir())
 
-    monkeypatch.setattr(analyze_module, "AnalysisArtifact", replace_filename)
-
-    with pytest.raises(ValueError, match=message):
+    monkeypatch.setattr(
+        publication_module.AnalysisPublication, "publish", inject_undeclared_role
+    )
+    with pytest.raises(ValueError, match="sensitivity.*grid"):
         _analyze(root, (_age_indicator(),))
 
+    assert written == []
     assert not (root / "analysis-generation.json").exists()
 
 
@@ -2544,9 +2544,7 @@ def test_analysis_publication_rejects_owned_role_and_never_overwrites_owned_docu
         self, outputs, *arguments, **options
     ):
         contaminated = dict(outputs)
-        contaminated["governedReport"] = publication_module.AnalysisArtifact(
-            "governed-report.json", b"owned"
-        )
+        contaminated["governedReport"] = b"owned"
         return real_publish(self, contaminated, *arguments, **options)
 
     monkeypatch.setattr(
@@ -2582,7 +2580,6 @@ def test_grid_analysis_manifest_records_no_sensitivity_output(
 
     manifest = json.loads((root / "analysis-generation.json").read_text())
     assert manifest["sensitivityMethod"] is None
-    assert manifest["sensitivitySha256"] is None
     assert "sensitivity" not in manifest["outputs"]
 
 
@@ -2610,7 +2607,7 @@ def test_manifest_failure_keeps_previous_pointer_and_leaves_only_immutable_orpha
             (_age_indicator("alternate"),),
         )
     assert (root / "analysis-generation.json").read_bytes() == pointer
-    assert current.path.is_file()
+    assert current.outputs["indicators"].is_file()
     assert stale.read_bytes() == b"stale ranking"
     assert not any((root / "analysis/staging").iterdir())
     assert len(tuple((root / "analysis/generations").iterdir())) == 2
@@ -2714,10 +2711,10 @@ def test_generation_rename_failure_keeps_previous_pointer_and_generation(
         )
 
     assert (root / "analysis-generation.json").read_bytes() == pointer
-    assert current.path.is_file()
+    assert current.outputs["indicators"].is_file()
     assert not any((root / "analysis/staging").iterdir())
     assert tuple((root / "analysis/generations").iterdir()) == (
-        current.path.parent,
+        current.outputs["indicators"].parent,
     )
 
 
@@ -2759,7 +2756,7 @@ def test_discrete_oat_fake_pipeline_end_to_end_deduplicates_runs_and_ranks(
 
     assert planned.design_positions == 4 and planned.unique_runs == len(specs) == 2
     assert all(result.status == "completed" for result in results)
-    ranking = pq.read_table(analyzed.sensitivity_path).to_pylist()
+    ranking = pq.read_table(analyzed.outputs["sensitivity"]).to_pylist()
     assert len(ranking) == 1 and ranking[0]["factor"] == "a" and ranking[0]["n"] == 2
 
 
@@ -2792,7 +2789,7 @@ def test_analyze_keeps_previous_commit_if_dispersion_writer_fails(
 def test_seed_factor_produces_no_replication_dispersion(tmp_path: Path) -> None:
     root, _ = _campaign(tmp_path)
     result = _analyze(root, (_age_indicator(),), seed_role="factor")
-    assert result.dispersion_path is None
+    assert result.outputs.get("dispersion") is None
     assert not (root / "replication-dispersion.parquet").exists()
 
 
@@ -3064,7 +3061,7 @@ def test_zero_threshold_accepts_no_completed_runs_but_empty_plan_is_rejected(
         (root / "runs" / f"{run_id}.parquet").unlink()
     result = _analyze(root, completeness_threshold=0.0)
     assert (result.expected, result.completed, result.completion_rate) == (3, 0, 0.0)
-    assert pq.read_table(result.path).num_rows == 0
+    assert pq.read_table(result.outputs["indicators"]).num_rows == 0
 
     empty = tmp_path / "empty"
     table = pq.read_table(root / "plan.parquet").slice(0, 0)
@@ -3239,10 +3236,12 @@ def test_analyze_adapter_passes_requested_method_and_exposes_sensitivity(
         method="discrete_oat",
     )
     result = SimpleNamespace(
-        path=root / "indicators.parquet",
-        dispersion_path=root / "replication-dispersion.parquet",
+        outputs={
+            "indicators": root / "indicators.parquet",
+            "dispersion": root / "replication-dispersion.parquet",
+            "sensitivity": root / "discrete-oat-effects.parquet",
+        },
         sensitivity_method="discrete_oat",
-        sensitivity_path=root / "discrete-oat-effects.parquet",
         runs=2,
         indicators=1,
         values=2,
@@ -3268,9 +3267,9 @@ def test_analyze_adapter_passes_requested_method_and_exposes_sensitivity(
     payload = analyze_from_meta_config(Path("meta.yml"))
 
     assert seen["method"] == "discrete_oat"
-    assert payload["dispersionPath"] == str(result.dispersion_path)
+    assert payload["dispersionPath"] == str(result.outputs["dispersion"])
     assert payload["sensitivityMethod"] == "discrete_oat"
-    assert payload["sensitivityPath"] == str(result.sensitivity_path)
+    assert payload["sensitivityPath"] == str(result.outputs["sensitivity"])
 
 
 def test_analyze_adapter_requires_boolean_descriptive_mode() -> None:
@@ -3294,10 +3293,11 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
         confidence_level=0.95,
     )
     result = SimpleNamespace(
-        path=root / "indicators.parquet",
-        dispersion_path=None,
+        outputs={
+            "indicators": root / "indicators.parquet",
+            "sensitivity": root / "sobol-indices.parquet",
+        },
         sensitivity_method="sobol",
-        sensitivity_path=root / "sobol-indices.parquet",
         runs=1,
         indicators=1,
         values=1,

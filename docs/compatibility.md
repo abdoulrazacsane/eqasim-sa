@@ -70,7 +70,7 @@ migration between plan versions.
 
 ## Analysis and claim matrix
 
-Every analysis writes `analysis-generation.json` version 8 (with
+Every analysis writes `analysis-generation.json` version 9 (with
 `provenance.analyses` and `provenance.analysisEnvironments`), `captured-run-set.json` schema version 2 (with
 `analyses` in each run), and `governed-report.json` version 1.
 For a scientific v3 analysis, `provenance.numericalEngine` is exactly the
@@ -192,6 +192,7 @@ Nantes protocol has been planned or executed.
 
 | Release | Python | Plan schemas read/written | Analysis manifest | Migration |
 | --- | --- | --- | --- | --- |
+| Unreleased | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v9 | rerun `analyze`; new plan for `canonical_morris` and `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.1 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |

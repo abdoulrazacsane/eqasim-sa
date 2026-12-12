@@ -21,6 +21,7 @@ eqasim-sa/
 │   │   ├── ledger.py
 │   │   ├── charter.py
 │   │   ├── campaign_snapshot.py
+│   │   ├── analysis_outputs.py    # output roles and file names
 │   │   ├── analysis_publication.py
 │   │   ├── analyze.py
 │   │   ├── analyses.py    # analysis-script declarations

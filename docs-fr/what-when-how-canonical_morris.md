@@ -245,9 +245,11 @@ le pilote scientifique.
 Ouvrez le fichier `replication-allocation.json` du pilote. Comme toute sortie
 d'analyse, il se trouve dans la génération d'analyse courante : son chemin,
 relatif au dossier de campagne `$ROOT/mon-analyse-sa/campaigns/canonical-morris-pilot/`,
-est le champ `replicationAllocationPath` de `analysis-generation.json` (et du
-résultat JSON d'`analyze`). Continuez seulement si `status` vaut `recommended`. Les statuts `capped` et
-`infeasible` imposent de revoir le budget ou la précision visée.
+est `outputs.replicationAllocation.path` dans `analysis-generation.json` (le
+résultat JSON d'`analyze` donne son chemin complet dans
+`replicationAllocationPath`). Continuez seulement si `status` vaut
+`recommended`. Les statuts `capped` et `infeasible` imposent de revoir le budget
+ou la précision visée.
 
 Le script de rendu de la production lit cette recommandation et crée une autre
 campagne (en Bash, depuis le dossier eqasim, avec le même `$ROOT`) :

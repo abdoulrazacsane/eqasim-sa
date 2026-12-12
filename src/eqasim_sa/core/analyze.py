@@ -13,7 +13,6 @@ from typing import Mapping, Sequence
 import pyarrow as pa
 
 from eqasim_sa.core.analysis_publication import (
-    AnalysisArtifact,
     AnalysisPublication,
     validate_descriptive_execution_evidence,
     validate_scientific_execution_evidence,
@@ -54,12 +53,13 @@ from eqasim_sa.utils.filesystem import open_regular
 
 @dataclass(frozen=True)
 class AnalyzeResult:
-    """Paths, counts, and inference status produced by campaign analysis."""
+    """Outputs, counts, and inference status produced by campaign analysis.
 
-    path: Path
-    dispersion_path: Path | None
+    ``outputs`` maps each published role to its absolute path.
+    """
+
+    outputs: Mapping[str, Path]
     sensitivity_method: str | None
-    sensitivity_path: Path | None
     runs: int
     indicators: int
     values: int
@@ -68,16 +68,7 @@ class AnalyzeResult:
     completed: int
     missing: int
     failed: int
-    convergence_path: Path | None = None
-    rank_reversals_path: Path | None = None
-    by_scramble_path: Path | None = None
-    diagnostics_path: Path | None = None
-    noise_floor_path: Path | None = None
-    replication_allocation_path: Path | None = None
     inference_status: str | None = None
-    output_summary_path: Path | None = None
-    convergence_evidence_path: Path | None = None
-    governed_report_path: Path | None = None
 
 
 def analyze(
@@ -350,31 +341,22 @@ def _analyze_campaign(
                 schema=schema,
             )
             outputs = {
-                "indicators": AnalysisArtifact("indicators.parquet", table),
-                "outputSummary": AnalysisArtifact(
-                    "output-summary.parquet",
-                    _output_summary_table(
-                        plan_table,
-                        rows,
-                        tuple(indicator.name for indicator in indicators),
-                    ),
+                "indicators": table,
+                "outputSummary": _output_summary_table(
+                    plan_table,
+                    rows,
+                    tuple(indicator.name for indicator in indicators),
                 ),
             }
             if seed_role == "replication":
-                outputs["dispersion"] = AnalysisArtifact(
-                    "replication-dispersion.parquet",
-                    _dispersion_table(plan_capture.path, rows),
-                )
+                outputs["dispersion"] = _dispersion_table(plan_capture.path, rows)
             inference_status = None
             scientific_contract = sealed_scientific_contract
             sensitivity_table = None
             convergence_table = None
             if not descriptive_only:
                 if method == "discrete_oat":
-                    outputs["sensitivity"] = AnalysisArtifact(
-                        "discrete-oat-effects.parquet",
-                        _discrete_oat_effects(plan_table, rows),
-                    )
+                    outputs["sensitivity"] = _discrete_oat_effects(plan_table, rows)
                 elif method == "canonical_morris":
                     (
                         ranking_table,
@@ -391,18 +373,10 @@ def _analyze_campaign(
                         include_noise_floor=True,
                     )
                     sensitivity_table = ranking_table
-                    outputs["sensitivity"] = AnalysisArtifact(
-                        "canonical-morris-ranking.parquet", ranking_table
-                    )
-                    outputs["convergence"] = AnalysisArtifact(
-                        "canonical-morris-convergence.parquet", convergence_table
-                    )
-                    outputs["rankReversals"] = AnalysisArtifact(
-                        "canonical-morris-rank-reversals.parquet", reversal_table
-                    )
-                    outputs["noiseFloor"] = AnalysisArtifact(
-                        "noise-floor.parquet", noise_table
-                    )
+                    outputs["sensitivity"] = ranking_table
+                    outputs["convergence"] = convergence_table
+                    outputs["rankReversals"] = reversal_table
+                    outputs["noiseFloor"] = noise_table
                     sealed = json.loads(
                         (plan_table.schema.metadata or {})[b"canonicalMorrisDesign"]
                     )
@@ -414,15 +388,12 @@ def _analyze_campaign(
                     )
                     if allocation["phase"] == "pilot":
                         recommendation = _replication_allocation(sealed, noise_table)
-                        encoded_recommendation = json.dumps(
+                        outputs["replicationAllocation"] = json.dumps(
                             recommendation,
                             sort_keys=True,
                             separators=(",", ":"),
                             allow_nan=False,
                         ).encode()
-                        outputs["replicationAllocation"] = AnalysisArtifact(
-                            "replication-allocation.json", encoded_recommendation
-                        )
                 elif method == "sobol":
                     (
                         indices_table,
@@ -435,16 +406,10 @@ def _analyze_campaign(
                         confidence_level,
                         structured_factors,
                     )
-                    outputs["sensitivity"] = AnalysisArtifact(
-                        "sobol-indices.parquet", indices_table
-                    )
+                    outputs["sensitivity"] = indices_table
                     if second_order_table is not None:
-                        outputs["secondOrder"] = AnalysisArtifact(
-                            "sobol-second-order.parquet", second_order_table
-                        )
-                    outputs["sobolSummary"] = AnalysisArtifact(
-                        "sobol-summary.parquet", summary_table
-                    )
+                        outputs["secondOrder"] = second_order_table
+                    outputs["sobolSummary"] = summary_table
                 elif method == "multiscramble_sobol":
                     (
                         indices_table,
@@ -455,18 +420,10 @@ def _analyze_campaign(
                         plan_table, rows, confidence_level, structured_factors
                     )
                     sensitivity_table = indices_table
-                    outputs["sensitivity"] = AnalysisArtifact(
-                        "multiscramble-sobol-indices.parquet", indices_table
-                    )
-                    outputs["byScramble"] = AnalysisArtifact(
-                        "multiscramble-sobol-by-scramble.parquet", by_scramble_table
-                    )
-                    outputs["convergence"] = AnalysisArtifact(
-                        "multiscramble-sobol-convergence.parquet", convergence_table
-                    )
-                    outputs["diagnostics"] = AnalysisArtifact(
-                        "multiscramble-sobol-diagnostics.parquet", diagnostics_table
-                    )
+                    outputs["sensitivity"] = indices_table
+                    outputs["byScramble"] = by_scramble_table
+                    outputs["convergence"] = convergence_table
+                    outputs["diagnostics"] = diagnostics_table
             if not descriptive_only and method in {
                 "grid",
                 "sobol",
@@ -483,12 +440,8 @@ def _analyze_campaign(
                         confidence_level if method == "sobol" else None
                     ),
                 )
-                outputs["levelSummary"] = AnalysisArtifact(
-                    "level-summary.parquet", summary_table
-                )
-                outputs["varianceShare"] = AnalysisArtifact(
-                    "factor-variance-share.parquet", share_table
-                )
+                outputs["levelSummary"] = summary_table
+                outputs["varianceShare"] = share_table
             complete = (
                 len(completed_ids) == len(expected_ids)
                 and not missing_ids
@@ -515,9 +468,7 @@ def _analyze_campaign(
                         != "finite_seed_factor"
                     },
                 )
-                outputs["convergenceEvidence"] = AnalysisArtifact(
-                    "convergence-evidence.parquet", evidence_table
-                )
+                outputs["convergenceEvidence"] = evidence_table
                 if inference_status != "pilot_only":
                     inference_status = "conditional" if converged else "unstable"
             def build_governed_report(
@@ -578,12 +529,9 @@ def _analyze_campaign(
                 software_identity=analysis_software,
                 indicator_guard=guard_indicators,
             )
-            committed = published.paths
             return AnalyzeResult(
-                path=committed["indicators"],
-                dispersion_path=committed.get("dispersion"),
+                outputs=published.paths,
                 sensitivity_method=method if "sensitivity" in outputs else None,
-                sensitivity_path=committed.get("sensitivity"),
                 runs=len(completed_ids),
                 indicators=len(indicators),
                 values=len(rows),
@@ -592,16 +540,7 @@ def _analyze_campaign(
                 completed=len(completed_ids),
                 missing=len(missing_ids),
                 failed=len(failed_ids),
-                convergence_path=committed.get("convergence"),
-                rank_reversals_path=committed.get("rankReversals"),
-                by_scramble_path=committed.get("byScramble"),
-                diagnostics_path=committed.get("diagnostics"),
-                noise_floor_path=committed.get("noiseFloor"),
-                replication_allocation_path=committed.get("replicationAllocation"),
                 inference_status=inference_status,
-                output_summary_path=committed["outputSummary"],
-                convergence_evidence_path=committed.get("convergenceEvidence"),
-                governed_report_path=committed["governedReport"],
             )
         except BaseException:
             raise

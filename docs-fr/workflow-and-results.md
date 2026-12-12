@@ -572,12 +572,19 @@ utilisent les bornes supérieures d'ordre total.
 
 ### `analysis-generation.json`
 
-Le manifeste version 8 est le pointeur remplacé atomiquement vers la génération
+Le manifeste version 9 est le pointeur remplacé atomiquement vers la génération
 immuable courante. Son `layout` reste `immutable-generation-v1` ;
-`generationPath` désigne `analysis/generations/<generationId>` et chaque sortie
-porte son chemin relatif, sa taille et son SHA-256. Les artefacts propres aux
-méthodes restent dans cette génération avec leurs hachages. La
+`generationPath` désigne `analysis/generations/<generationId>`. `outputs` est le
+seul endroit qui nomme les fichiers publiés : il associe à chaque rôle
+(`indicators`, `sensitivity`, `governedReport`...) son chemin relatif `path`, sa
+taille `size` et son `sha256` ; un rôle non publié en est absent. La
 publication reste transactionnelle.
+
+`plot` refuse un manifeste version 8. Pour Grid, OAT discret et `sobol`,
+relancez `analyze` sur la même campagne. Les plans `canonical_morris` et
+`multiscramble_sobol` scellent l'identité logicielle d'`eqasim-sa` : un autre
+`eqasim-sa` ne peut pas les analyser. Faites un nouveau plan dans une nouvelle
+campagne, puis exécutez-la et analysez-la.
 
 Pour les méthodes scientifiques, l'adaptateur applicatif reconstruit le design
 depuis la méta-configuration et la configuration eqasim scellée dans le plan

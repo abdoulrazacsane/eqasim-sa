@@ -389,15 +389,15 @@ def test_discrete_oat_analyzer_preserves_adjacent_effects_under_new_identity(
         method="discrete_oat",
     )
     assert result.sensitivity_method == "discrete_oat"
-    assert result.sensitivity_path.name == "discrete-oat-effects.parquet"
-    effects = pq.read_table(result.sensitivity_path).to_pylist()
+    assert result.outputs["sensitivity"].name == "discrete-oat-effects.parquet"
+    effects = pq.read_table(result.outputs["sensitivity"]).to_pylist()
     assert {row["factor"]: row["mu"] for row in effects} == pytest.approx(
         {"a": 10.0, "b": -6.0}
     )
     manifest = json.loads(
         (design.campaign_root / "analysis-generation.json").read_text()
     )
-    assert manifest["version"] == 8
+    assert manifest["version"] == 9
     assert manifest["sensitivityMethod"] == "discrete_oat"
 
 
@@ -444,7 +444,7 @@ def test_ranking_publishes_sigma_over_mu_star_last_and_convergence_unchanged(
         convergence_checkpoints=design.convergence_checkpoints,
         screening_top_k=design.screening_top_k,
     )
-    ranking = pq.read_table(result.sensitivity_path)
+    ranking = pq.read_table(result.outputs["sensitivity"])
     assert ranking.column_names[-1] == "sigma_over_mu_star"
     assert ranking.num_rows > 0
     for row in ranking.to_pylist():
@@ -452,7 +452,7 @@ def test_ranking_publishes_sigma_over_mu_star_last_and_convergence_unchanged(
             assert row["sigma_over_mu_star"] is None
         else:
             assert row["sigma_over_mu_star"] == row["sigma"] / row["mu_star"]
-    convergence = pq.read_table(result.convergence_path)
+    convergence = pq.read_table(result.outputs["convergence"])
     assert "sigma_over_mu_star" not in convergence.column_names
     assert convergence.column_names[-1] == "confidence_level"
 
@@ -507,16 +507,16 @@ def test_canonical_descriptive_only_publishes_partial_or_empty_outputs_without_i
 
     assert result.completed == completed_count
     assert result.inference_status == "incomplete_noninferential"
-    assert result.dispersion_path is not None
+    assert result.outputs.get("dispersion") is not None
     assert result.sensitivity_method is None
-    assert result.sensitivity_path is None
-    assert result.convergence_path is None
-    assert result.rank_reversals_path is None
-    assert result.noise_floor_path is None
-    assert result.replication_allocation_path is None
-    assert result.convergence_evidence_path is None
-    assert pq.read_table(result.path).num_rows == completed_count
-    assert pq.read_table(result.output_summary_path)["n"].to_pylist() == [
+    assert result.outputs.get("sensitivity") is None
+    assert result.outputs.get("convergence") is None
+    assert result.outputs.get("rankReversals") is None
+    assert result.outputs.get("noiseFloor") is None
+    assert result.outputs.get("replicationAllocation") is None
+    assert result.outputs.get("convergenceEvidence") is None
+    assert pq.read_table(result.outputs["indicators"]).num_rows == completed_count
+    assert pq.read_table(result.outputs["outputSummary"])["n"].to_pylist() == [
         completed_count
     ]
     manifest = json.loads(
@@ -530,7 +530,7 @@ def test_canonical_descriptive_only_publishes_partial_or_empty_outputs_without_i
         "governedReport",
     }
     assert manifest["provenance"]["analysisOptions"]["descriptiveOnly"] is True
-    report = json.loads(result.governed_report_path.read_text())
+    report = json.loads(result.outputs["governedReport"].read_text())
     assert report["inferenceStatus"] == "incomplete_noninferential"
     assert "incomplete_noninferential" in report["reasonCodes"]
     assert report["claimAuthorized"] is False
@@ -555,10 +555,10 @@ def test_complete_canonical_descriptive_only_is_explicitly_noninferential(
     )
 
     assert result.inference_status == "descriptive_noninferential"
-    assert result.sensitivity_path is None
-    assert result.convergence_path is None
-    assert result.noise_floor_path is None
-    report = json.loads(result.governed_report_path.read_text())
+    assert result.outputs.get("sensitivity") is None
+    assert result.outputs.get("convergence") is None
+    assert result.outputs.get("noiseFloor") is None
+    report = json.loads(result.outputs["governedReport"].read_text())
     assert "descriptive_noninferential" in report["reasonCodes"]
 
 
@@ -590,7 +590,7 @@ def test_canonical_analyze_rejects_scientific_minimum_boundaries(
         )
 
 
-def test_canonical_transactionally_publishes_noise_allocation_and_manifest_v8(
+def test_canonical_transactionally_publishes_noise_allocation_and_manifest_v9(
     tmp_path: Path,
 ) -> None:
     design, indicator = _completed_campaign(tmp_path)
@@ -605,33 +605,33 @@ def test_canonical_transactionally_publishes_noise_allocation_and_manifest_v8(
         convergence_checkpoints=design.convergence_checkpoints,
         screening_top_k=design.screening_top_k,
     )
-    assert result.sensitivity_path.name == "canonical-morris-ranking.parquet"
-    assert result.convergence_path.name == "canonical-morris-convergence.parquet"
-    assert result.rank_reversals_path.name == "canonical-morris-rank-reversals.parquet"
-    assert result.noise_floor_path.name == "noise-floor.parquet"
-    assert result.replication_allocation_path.name == "replication-allocation.json"
+    assert result.outputs["sensitivity"].name == "canonical-morris-ranking.parquet"
+    assert result.outputs["convergence"].name == "canonical-morris-convergence.parquet"
+    assert result.outputs["rankReversals"].name == "canonical-morris-rank-reversals.parquet"
+    assert result.outputs["noiseFloor"].name == "noise-floor.parquet"
+    assert result.outputs["replicationAllocation"].name == "replication-allocation.json"
     assert result.inference_status == "pilot_only"
     manifest = json.loads(
         (design.campaign_root / "analysis-generation.json").read_text()
     )
-    assert manifest["version"] == 8
+    assert manifest["version"] == 9
     assert manifest["layout"] == "immutable-generation-v1"
     assert manifest["inferenceStatus"] == "pilot_only"
-    assert manifest["noiseFloorPath"] == root_relative(
-        design.campaign_root, result.noise_floor_path
+    assert manifest["outputs"]["noiseFloor"]["path"] == root_relative(
+        design.campaign_root, result.outputs["noiseFloor"]
     )
-    assert manifest["replicationAllocationPath"] == root_relative(
-        design.campaign_root, result.replication_allocation_path
+    assert manifest["outputs"]["replicationAllocation"]["path"] == root_relative(
+        design.campaign_root, result.outputs["replicationAllocation"]
     )
     assert manifest["sensitivityMethod"] == "canonical_morris"
-    assert manifest["convergencePath"] == root_relative(
-        design.campaign_root, result.convergence_path
+    assert manifest["outputs"]["convergence"]["path"] == root_relative(
+        design.campaign_root, result.outputs["convergence"]
     )
-    assert manifest["rankReversalsPath"] == root_relative(
-        design.campaign_root, result.rank_reversals_path
+    assert manifest["outputs"]["rankReversals"]["path"] == root_relative(
+        design.campaign_root, result.outputs["rankReversals"]
     )
 
-    noise = pq.read_table(result.noise_floor_path)
+    noise = pq.read_table(result.outputs["noiseFloor"])
     assert noise.schema == pa.schema(
         [
             pa.field("indicator", pa.string(), False),
@@ -655,7 +655,7 @@ def test_canonical_transactionally_publishes_noise_allocation_and_manifest_v8(
         )
         assert row["mcse"] == pytest.approx(row["intrinsic_sd"] / math.sqrt(2))
 
-    recommendation = json.loads(result.replication_allocation_path.read_text())
+    recommendation = json.loads(result.outputs["replicationAllocation"].read_text())
     variances = noise["intrinsic_variance"].to_pylist()
     quantile = float(np.quantile(variances, 0.9))
     raw = max(2, math.ceil(quantile / 0.5**2))
@@ -795,12 +795,12 @@ def test_canonical_production_publishes_noise_without_allocation(tmp_path: Path)
         convergence_checkpoints=design.convergence_checkpoints,
         screening_top_k=design.screening_top_k,
     )
-    assert result.noise_floor_path.is_file()
-    assert result.replication_allocation_path is None
+    assert result.outputs["noiseFloor"].is_file()
+    assert result.outputs.get("replicationAllocation") is None
     assert result.inference_status == "conditional"
     manifest = json.loads((design.campaign_root / "analysis-generation.json").read_text())
     assert manifest["inferenceStatus"] == "conditional"
-    assert manifest["replicationAllocationPath"] is None
+    assert "replicationAllocation" not in manifest["outputs"]
 
 
 def test_canonical_publication_failure_restores_all_outputs(
@@ -892,16 +892,16 @@ def test_other_method_publishes_no_canonical_outputs(tmp_path: Path) -> None:
         completeness_threshold=0.0,
     )
     manifest = json.loads((root / "analysis-generation.json").read_text())
-    assert result.noise_floor_path is None
-    assert result.replication_allocation_path is None
-    for field in (
-        "sensitivityPath",
-        "convergencePath",
-        "rankReversalsPath",
-        "noiseFloorPath",
-        "replicationAllocationPath",
+    assert result.outputs.get("noiseFloor") is None
+    assert result.outputs.get("replicationAllocation") is None
+    for role in (
+        "sensitivity",
+        "convergence",
+        "rankReversals",
+        "noiseFloor",
+        "replicationAllocation",
     ):
-        assert manifest[field] is None
+        assert role not in manifest["outputs"]
     assert sorted(manifest["outputs"]) == [
         "capturedRunSet",
         "dispersion",
@@ -932,17 +932,19 @@ def test_application_passes_sealed_canonical_analysis_and_exposes_extra_paths(
         charter=SimpleNamespace(status="scientific"),
     )
     result = SimpleNamespace(
-        path=root / "indicators.parquet",
-        dispersion_path=root / "replication-dispersion.parquet",
+        outputs={
+            "indicators": root / "indicators.parquet",
+            "dispersion": root / "replication-dispersion.parquet",
+            "sensitivity": root / "canonical-morris-ranking.parquet",
+            "convergence": root / "canonical-morris-convergence.parquet",
+            "rankReversals": root / "canonical-morris-rank-reversals.parquet",
+            "noiseFloor": root / "noise-floor.parquet",
+            "replicationAllocation": root / "replication-allocation.json",
+            "outputSummary": root / "output-summary.parquet",
+            "convergenceEvidence": root / "convergence-evidence.parquet",
+            "governedReport": root / "governed-report.json",
+        },
         sensitivity_method="canonical_morris",
-        sensitivity_path=root / "canonical-morris-ranking.parquet",
-        convergence_path=root / "canonical-morris-convergence.parquet",
-        rank_reversals_path=root / "canonical-morris-rank-reversals.parquet",
-        noise_floor_path=root / "noise-floor.parquet",
-        replication_allocation_path=root / "replication-allocation.json",
-        output_summary_path=root / "output-summary.parquet",
-        convergence_evidence_path=root / "convergence-evidence.parquet",
-        governed_report_path=root / "governed-report.json",
         inference_status="pilot_only",
         runs=9,
         indicators=1,

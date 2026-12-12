@@ -196,9 +196,9 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         (demonstration / "analysis-generation.json").read_text()
     )
     demonstration_report = json.loads(
-        demonstration_result.governed_report_path.read_text()
+        demonstration_result.outputs["governedReport"].read_text()
     )
-    assert demonstration_manifest["version"] == 8
+    assert demonstration_manifest["version"] == 9
     assert demonstration_result.inference_status == "demonstration_noninferential"
     assert demonstration_report["claimAuthorized"] is False
 
@@ -214,7 +214,7 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         confidence_level=0.9,
     )
     assert sobol_result.inference_status == "demonstration_noninferential"
-    assert json.loads(sobol_result.governed_report_path.read_text())[
+    assert json.loads(sobol_result.outputs["governedReport"].read_text())[
         "claimAuthorized"
     ] is False
 
@@ -304,10 +304,10 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         (multiscramble_result, "unstable"),
     ):
         manifest = json.loads(
-            (result.path.parents[3] / "analysis-generation.json").read_text()
+            (result.outputs["indicators"].parents[3] / "analysis-generation.json").read_text()
         )
-        report = json.loads(result.governed_report_path.read_text())
-        assert manifest["version"] == 8
+        report = json.loads(result.outputs["governedReport"].read_text())
+        assert manifest["version"] == 9
         assert manifest["inferenceStatus"] == expected_status
         assert report["inferenceStatus"] == expected_status
         assert report["robustness"]["status"] == "pending"

@@ -11,6 +11,7 @@ import secrets
 import stat
 from pathlib import Path
 
+from eqasim_sa.core.analyses import ANALYSES_CACHE_DIRECTORY
 from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES
 from eqasim_sa.utils import platform
 from eqasim_sa.utils.filesystem import owned_by_current_user
@@ -30,7 +31,7 @@ _STAGING_ENTRY = re.compile(r"[0-9a-f]{32}")
 _GENERATION = re.compile(r"[0-9a-f]{64}")
 _LOCKS = frozenset({"plan.lock", "analysis.lock", "slurm.lock"})
 # Folders whose own writers (plot, analyses, slurm backend) control the content.
-_OPAQUE = frozenset({"figures", "analyses-cache"})
+_OPAQUE = frozenset({"figures", ANALYSES_CACHE_DIRECTORY})
 
 
 def is_temporary(name: str) -> bool:

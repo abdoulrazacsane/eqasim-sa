@@ -76,6 +76,25 @@ def test_wrong_manifest_is_refused(tmp_path: Path, key: str, value: object) -> N
 
 
 @pytest.mark.usefixtures("synthetic_indicator")
+def test_version_8_manifest_is_refused_with_advice(tmp_path: Path) -> None:
+    root = _published(tmp_path)
+    manifest = root / "analysis-generation.json"
+    data = json.loads(manifest.read_text())
+    data["version"] = 8
+    for method, advice in (
+        ("grid", "rerun analyze"),
+        ("discrete_oat", "rerun analyze"),
+        ("sobol", "rerun analyze"),
+        ("canonical_morris", "new plan"),
+        ("multiscramble_sobol", "new plan"),
+    ):
+        data["provenance"]["analysisOptions"]["method"] = method
+        manifest.write_text(json.dumps(data))
+        with pytest.raises(ValueError, match=f"unsupported.*version 8.*{advice}"):
+            load_published_analysis(root)
+
+
+@pytest.mark.usefixtures("synthetic_indicator")
 def test_document_reads_verified_json_and_refuses_tampering(tmp_path: Path) -> None:
     root = _published(tmp_path)
     published = load_published_analysis(root)
