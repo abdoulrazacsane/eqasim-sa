@@ -158,3 +158,66 @@ def test_linked_leftovers_outlive_their_published_file(
     assert foreign(root) is None
     os.link(first, tmp_path / "outside")
     assert foreign(root) == f"{scope}/.b00000001"
+
+
+@pytest.mark.parametrize(
+    "lock", ["plan.lock", "analysis.lock", "slurm.lock", f"runs/{RUN}.lock"]
+)
+def test_hard_linked_lock_is_foreign(tmp_path: Path, lock: str) -> None:
+    root = campaign(tmp_path)
+    path = root / ".eqasim-sa" / "locks" / lock
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"")
+    path.chmod(0o600)
+    assert foreign(root) is None
+    os.link(path, tmp_path / "outside")
+    assert foreign(root) == f".eqasim-sa/locks/{lock}"
+
+
+def test_staging_tree_keeps_links_inside_itself(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    tree = root / "analysis" / "staging" / ("d" * 32)
+    (tree / "generation").mkdir(parents=True)
+    table = tree / "generation" / "indicators.parquet"
+    table.write_bytes(b"x")
+    os.link(table, tree / "generation" / ".t01234567")
+    assert foreign(root) is None
+    os.link(table, tmp_path / "outside")
+    assert foreign(root) == f"analysis/staging/{'d' * 32}"
+
+
+def test_generations_hold_only_declared_outputs(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    generation = root / "analysis" / "generations" / ("e" * 64)
+    generation.mkdir(parents=True)
+    (generation / "indicators.parquet").write_bytes(b"x")
+    assert foreign(root) is None
+    (generation / "notes.txt").write_bytes(b"x")
+    assert foreign(root) == f"analysis/generations/{'e' * 64}"
+
+
+def test_generation_manifest_may_link_to_a_staging_leftover(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    staging = root / "analysis" / "staging"
+    staging.mkdir(parents=True)
+    manifest = root / "analysis-generation.json"
+    manifest.write_bytes(b"{}")
+    os.link(manifest, staging / ".b01234567")
+    assert foreign(root) is None
+
+
+def test_archive_leftover_with_undeclared_file_is_foreign(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    leftover = root / "archives" / archive_staging_name(RUN)
+    leftover.mkdir()
+    (leftover / "indicators.parquet").write_bytes(b"x")
+    assert foreign(root) is None
+    (leftover / "other.parquet").write_bytes(b"x")
+    assert foreign(root) == f"archives/{leftover.name}"
+
+
+def test_archived_file_is_foreign_without_declared_outputs(tmp_path: Path) -> None:
+    root = campaign(tmp_path)
+    (root / "archives" / RUN).mkdir()
+    (root / "archives" / RUN / "indicators.parquet").write_bytes(b"x")
+    assert foreign_entry(root, {RUN}, None) == f"archives/{RUN}"

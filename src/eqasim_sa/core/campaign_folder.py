@@ -172,10 +172,28 @@ def _leftover(path: Path, inodes: set) -> bool:
     return same == info.st_nlink
 
 
-def _owned_tree(path: Path) -> bool:
+def _tree_files(path: Path, files: list[Path]) -> bool:
+    """Collect the files of a tree of owned regular files and directories."""
+
     if owned_directory(path):
-        return all(_owned_tree(child) for child in path.iterdir())
+        return all(_tree_files(child, files) for child in path.iterdir())
+    files.append(path)
     return owned_regular(path)
+
+
+def _owned_tree(path: Path) -> bool:
+    """An owned tree in which every link of every file is inside the tree."""
+
+    files: list[Path] = []
+    if not _tree_files(path, files):
+        return False
+    inside: dict[tuple[int, int], int] = {}
+    for file in files:
+        identity = _identity(file.lstat())
+        inside[identity] = inside.get(identity, 0) + 1
+    return all(
+        inside[_identity(file.lstat())] == file.lstat().st_nlink for file in files
+    )
 
 
 def _archive_directory(path: Path, archive_files: set[str] | None) -> bool:
@@ -227,7 +245,7 @@ def _locks(directory: Path, run_ids: set[str]):
         return
     for entry in sorted(directory.iterdir(), key=lambda item: item.name):
         if entry.name in _LOCKS:
-            if not owned_regular(entry, private=True):
+            if not (owned_regular(entry, private=True) and _single_link(entry)):
                 yield entry
         elif entry.name == "runs" and owned_directory(entry):
             for lease in sorted(entry.iterdir(), key=lambda item: item.name):
@@ -235,6 +253,7 @@ def _locks(directory: Path, run_ids: set[str]):
                     lease.suffix == ".lock"
                     and lease.stem in run_ids
                     and owned_regular(lease, private=True)
+                    and _single_link(lease)
                 ):
                     yield lease
         else:
