@@ -1314,15 +1314,96 @@ def test_reading_a_finished_plan_creates_nothing(tmp_path: Path) -> None:
     assert list(destination.parent.iterdir()) == [destination]
 
 
-def test_settle_plan_leaves_a_publication_in_progress(tmp_path: Path) -> None:
-    _, destination, temporary = _linked_twice(tmp_path)
+def test_settle_plan_leaves_a_publication_in_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    monkeypatch.setattr(plan_module, "_PUBLICATION_SECONDS", 0.1)
 
     with file_lease(_plan_lock(destination.parent)):
-        plan_module.settle_plan(destination.parent)
+        for command in (
+            lambda: plan_module.settle_plan(destination.parent),
+            lambda: load_run_specs(destination, current, "demo"),
+            lambda: build_plan(current),
+        ):
+            with pytest.raises(
+                durable_publication.PublicationOutcomeUnknown,
+                match="without a proven commit",
+            ):
+                command()
         assert temporary.exists()
     plan_module.settle_plan(destination.parent)
 
     assert not temporary.exists()
+
+
+def test_settle_plan_waits_for_the_holder_of_the_lease(tmp_path: Path) -> None:
+    _, destination, temporary = _linked_twice(tmp_path)
+    links = []
+
+    def settle() -> None:
+        plan_module.settle_plan(destination.parent)
+        links.append(destination.stat().st_nlink)
+
+    settling = threading.Thread(target=settle)
+    with file_lease(_plan_lock(destination.parent)):
+        settling.start()
+        settling.join(0.2)
+        assert settling.is_alive() and not links
+        temporary.unlink()
+    settling.join(5)
+
+    assert not settling.is_alive()
+    assert links == [1]
+
+
+def test_settle_plan_ignores_a_campaign_without_plan(tmp_path: Path) -> None:
+    plan_module.settle_plan(tmp_path / "campaign")
+
+    assert not (tmp_path / "campaign").exists()
+
+
+def test_failed_flush_of_an_interrupted_plan_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    before = destination.read_bytes()
+    real_flush = plan_module.fsync_directory
+
+    def fail(path: Path) -> None:
+        if path == destination.parent:
+            raise OSError("injected flush failure")
+        real_flush(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(plan_module, "fsync_directory", fail)
+        with pytest.raises(OSError, match="injected flush failure"):
+            load_run_specs(destination, current, "demo")
+        with pytest.raises(OSError, match="injected flush failure"):
+            build_plan(current)
+    assert destination.read_bytes() == before
+    assert temporary.samefile(destination) and destination.stat().st_nlink == 2
+
+    assert len(load_run_specs(destination, current, "demo")) == 12
+    assert build_plan(current).status == "unchanged"
+    assert destination.stat().st_nlink == 1
+
+
+@pytest.mark.skipif(
+    plan_module.platform.current_uid() in (None, 0),
+    reason="folder permissions do not apply to Windows and root",
+)
+def test_read_only_campaign_reports_why_its_plan_cannot_be_finished(
+    tmp_path: Path,
+) -> None:
+    current, destination, _ = _linked_twice(tmp_path)
+    technical = destination.parent / ".eqasim-sa"
+    technical.chmod(0o500)
+    try:
+        with pytest.raises(PermissionError):
+            load_run_specs(destination, current, "demo")
+    finally:
+        technical.chmod(0o700)
 
 
 def test_reader_waits_while_plan_lease_is_held(tmp_path: Path) -> None:

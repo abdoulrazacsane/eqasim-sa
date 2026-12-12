@@ -1066,6 +1066,9 @@ def load_run_specs(
 
 _PLAN_LOCK = "plan.lock"
 
+# How long a reader waits for a publication in progress.
+_PUBLICATION_SECONDS = 5.0
+
 _PLAN_READ_FLAGS = (
     os.O_RDONLY
     | getattr(os, "O_NOFOLLOW", 0)
@@ -1118,7 +1121,11 @@ def _plan_transactions(root: Path) -> Path:
 def _plan_lease(root: Path, *, blocking: bool):  # type: ignore[no-untyped-def]
     """The lease a ``plan`` holds while it publishes ``plan.parquet``."""
 
-    locks = secure_directory(root / TECHNICAL_DIRECTORY / "locks", create=True)
+    locks = root / TECHNICAL_DIRECTORY / "locks"
+    if not os.path.lexists(locks):
+        # Not by secure_directory, which would hide why it cannot be created.
+        locks.mkdir(exist_ok=True)
+    secure_directory(locks)
     return file_lease(locks / _PLAN_LOCK, blocking=blocking)
 
 
@@ -1141,9 +1148,9 @@ def _has_second_name(root: Path) -> bool:
 def _finish_under_lease(root: Path) -> bool:
     """Finish an interrupted publication; the caller holds the plan lease.
 
-    The content was flushed before it was linked, so a plan that nobody is
-    publishing any more is committed, even if its second name cannot be removed.
-    Return whether such a plan was found.
+    The content was flushed before it was linked: once the campaign folder is
+    flushed too, a plan that nobody is publishing any more is committed, even if
+    its second name cannot be removed. Return whether such a plan was found.
     """
 
     # Read again: the plan that held the lease may have just finished.
@@ -1151,9 +1158,10 @@ def _finish_under_lease(root: Path) -> bool:
         return False
     destination = root / PLAN_FILE
     transactions = root / TECHNICAL_DIRECTORY / TRANSACTIONS_DIRECTORY
+    published = file_identity(destination.lstat())
+    # A failure is reported: a power loss could still remove the plan.
+    fsync_directory(root)
     try:
-        published = file_identity(destination.lstat())
-        fsync_directory(root)
         for entry in transactions.iterdir():
             try:
                 same = file_identity(entry.lstat()) == published
@@ -1180,14 +1188,28 @@ def _finish_publication(root: Path) -> bool:
         return False
 
 
+def _wait_for_publication(deadline: float) -> None:
+    """Pause before looking again at a publication in progress, until ``deadline``."""
+
+    if time.monotonic() >= deadline:
+        raise PublicationOutcomeUnknown(
+            "plan publication remains visible without a proven commit"
+        )
+    time.sleep(0.001)
+
+
 def settle_plan(campaign_root: Path) -> None:
     """Finish the publication of a plan whose command was interrupted.
 
-    Nothing happens while a ``plan`` is running, and nothing is created when
-    ``plan.parquet`` has a single link.
+    While another command holds the plan lease, wait for the plan to be
+    committed, as long as a reader does and with the same final error. Nothing
+    happens and nothing is created when ``plan.parquet`` has a single link or
+    does not exist.
     """
 
-    _finish_publication(campaign_root)
+    deadline = time.monotonic() + _PUBLICATION_SECONDS
+    while _has_second_name(campaign_root) and not _finish_publication(campaign_root):
+        _wait_for_publication(deadline)
 
 
 def _read_committed_plan(
@@ -1200,7 +1222,7 @@ def _read_committed_plan(
     root = destination.parent
     transactions = root / TECHNICAL_DIRECTORY / TRANSACTIONS_DIRECTORY
     finish = _finish_under_lease if leased else _finish_publication
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + _PUBLICATION_SECONDS
     while True:
         # True: several links may remain, but the plan is committed.
         committed = finish(root)
@@ -1247,11 +1269,7 @@ def _read_committed_plan(
                 raise RuntimeError("plan.parquet changed while being read")
         finally:
             os.close(descriptor)
-        if time.monotonic() >= deadline:
-            raise PublicationOutcomeUnknown(
-                "plan publication remains visible without a proven commit"
-            )
-        time.sleep(0.001)
+        _wait_for_publication(deadline)
 
 
 def _same_plan(candidate: pa.Table, existing: pa.Table) -> bool:

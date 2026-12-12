@@ -31,7 +31,7 @@ from pathlib import Path
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 from eqasim_sa.adapters.project_init import _durable_preflight, init_from_inputs
-from eqasim_sa.core.campaign_folder import TECHNICAL_DIRECTORY, is_temporary
+from eqasim_sa.core.campaign_folder import PLAN_FILE, TECHNICAL_DIRECTORY, is_temporary
 from eqasim_sa.core.plan import build_plan
 from tests.test_init import inputs, invocation
 from tests.test_plan import design
@@ -48,17 +48,22 @@ def campaign_root(work: Path) -> Path:
     return work / "study" / "campaigns" / CAMPAIGN
 
 
-def published_files(work: Path) -> dict[str, str]:
-    """SHA-256 of every file of the study that is neither technical nor temporary."""
+def published_files(work: Path) -> dict[str, object]:
+    """SHA-256 of every file of the study that is neither technical nor temporary,
+    and the number of links of the plan: a recovery must leave only one."""
 
     study = work / "study"
-    return {
+    files: dict[str, object] = {
         path.relative_to(study).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(study.rglob("*"))
         if path.is_file()
         and not is_temporary(path.name)
         and TECHNICAL_DIRECTORY not in path.parts
     }
+    plan_file = campaign_root(work) / PLAN_FILE
+    if plan_file.exists():
+        files["links of the plan"] = plan_file.stat().st_nlink
+    return files
 
 
 def check_campaign(work: Path) -> None:
