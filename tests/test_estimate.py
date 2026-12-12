@@ -1,5 +1,6 @@
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -390,6 +391,22 @@ def test_application_estimate_collects_complete_runs_once_and_is_read_only(
     assert {
         path: (path.read_bytes(), path.stat().st_mtime_ns) for path in before
     } == before
+
+
+def test_application_estimate_finishes_an_interrupted_plan_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from eqasim_sa.adapters.application import estimate_from_meta_config
+
+    meta = campaign(tmp_path / "campaign")
+    monkeypatch.setattr(
+        "eqasim_sa.adapters.estimate.load_meta_config", lambda path: meta
+    )
+    second_name = meta.campaign_root / ".eqasim-sa" / "transactions" / ".taaaaaaaa"
+    os.link(meta.campaign_root / "plan.parquet", second_name)
+
+    assert estimate_from_meta_config(Path("meta.yml"), ())["calibrationRuns"] == 1
+    assert not second_name.exists()
 
 
 @pytest.mark.parametrize(
