@@ -273,11 +273,6 @@ CASES: Mapping[str, Callable[[Path], Design]] = {
     "multiscramble_sobol-structured": _multiscramble_sobol_structured,
 }
 
-# ``analyze`` refuses every structured ``sobol`` plan: the planner leaves
-# ``structuredFactors`` out of the designId preimage, the reader includes it.
-# The refusal is the frozen behavior, in ``refusal.json`` instead of tables.
-REFUSED = frozenset({"sobol-structured"})
-
 
 def plan_document(plan: pa.Table) -> str:
     """The sealed metadata, in their order, the columns and every row, as JSON."""
@@ -455,14 +450,6 @@ def publication_document(root: Path) -> str:
     return json.dumps(document, indent=1, sort_keys=True, allow_nan=False) + "\n"
 
 
-def refusal_document(root: Path, case: str) -> str:
-    """The message ``analyze`` refuses ``case`` with, as JSON."""
-
-    with pytest.raises(ValueError) as error:
-        analyzed_tables(root, case)
-    return json.dumps(str(error.value)) + "\n"
-
-
 def write_references(destination: Path) -> None:
     """Write the references of every case into ``destination``, a new folder."""
 
@@ -473,12 +460,8 @@ def write_references(destination: Path) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             texts = {"plan.json": plan_document(sealed_plan(root / "plan", case))}
-            tables = {}
-            if case in REFUSED:
-                texts["refusal.json"] = refusal_document(root / "analysis", case)
-            else:
-                tables = analyzed_tables(root / "analysis", case)
-                texts["publication.json"] = publication_document(root / "analysis")
+            tables = analyzed_tables(root / "analysis", case)
+            texts["publication.json"] = publication_document(root / "analysis")
         for name, text in texts.items():
             (folder / name).write_bytes(text.encode("utf-8"))
         for role, table in tables.items():

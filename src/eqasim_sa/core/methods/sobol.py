@@ -362,6 +362,12 @@ def _sobol_tables(
         for point in sample
     ]
     validate_sobol_effective_hybrid_contrasts(projected, names)
+    # ``designId`` identifies a position among the labels and does not bind the
+    # configurations behind them. Those are compared above with the plan
+    # metadata, and their content enters every ``runId``.
+    hashed_design = {
+        key: value for key, value in design.items() if key != "structuredFactors"
+    }
     expected = {}
     for row_index, values in enumerate(projected):
         a, b = values[: len(names)], values[len(names) :]
@@ -379,7 +385,7 @@ def _sobol_tables(
             design_id = hashlib.sha256(
                 SOBOL_DOMAIN
                 + json.dumps(
-                    {"design": design, "role": role},
+                    {"design": hashed_design, "role": role},
                     sort_keys=True,
                     separators=(",", ":"),
                     ensure_ascii=False,

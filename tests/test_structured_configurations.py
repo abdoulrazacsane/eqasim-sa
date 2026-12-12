@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 import re
+import sys
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,11 +28,17 @@ from eqasim_sa.core.plan import DiscreteOATDesign, GridDesign, SobolDesign, buil
 from eqasim_sa.core.run import RunResult, RunSpec, compute_run_id
 from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import SimulationError
+from eqasim_sa.utils.arrow import read_parquet
 from tests.test_multiscramble_sobol_plan import multiscramble_meta_document
 from tests.test_multiscramble_sobol_plan import multiscramble_design
 from tests.test_plan import meta_fixture
-from tests.provenance_helpers import write_csv
-from tests.provenance_helpers import scientific_indicator, write_verified_run
+from tests.provenance_helpers import (
+    scientific_indicator,
+    tv_table,
+    write_artifact,
+    write_verified_run,
+)
+from tests.test_sealed_analysis import campaign as spy_campaign
 
 
 CONFIGURATIONS = {
@@ -422,7 +429,9 @@ def test_grid_analysis_rejects_structured_factor_semantic_tampering(
         )
 
 
-def _structured_sobol_campaign(root: Path) -> Path:
+def _structured_sobol_campaign(root: Path, *, structured: bool = True) -> Path:
+    """A complete campaign; ``structured=False`` uses the labels as plain strings."""
+
     descriptor = {
         "eqasimSourceSha256": "a",
         "dataManifestSha256": "b",
@@ -432,7 +441,13 @@ def _structured_sobol_campaign(root: Path) -> Path:
     encoded = json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode()
     support = ["default", "reduced", "age_priority"]
     design = SobolDesign(
-        {"config": {"matching_attributes": CONFIGURATIONS["default"]}},
+        {
+            "config": {
+                "matching_attributes": CONFIGURATIONS["default"]
+                if structured
+                else "default"
+            }
+        },
         {"matching_attributes": support},
         (11, 12, 13),
         hashlib.sha256(b"eqasim-sa:context:v3\0" + encoded).hexdigest(),
@@ -440,16 +455,15 @@ def _structured_sobol_campaign(root: Path) -> Path:
         root,
         base_sample_size=8,
         design_seed=20260814,
-        structured_factors={"matching_attributes": copy.deepcopy(CONFIGURATIONS)},
+        structured_factors={"matching_attributes": copy.deepcopy(CONFIGURATIONS)}
+        if structured
+        else {},
     )
     build_plan(design)
     table = pq.read_table(root / "plan.parquet")
     for row in {row["runId"]: row for row in table.to_pylist()}.values():
-        value = float(support.index(row["matching_attributes"]) + row["seed"] / 10)
-        write_csv(
-            pa.table({"synthetic": [value]}),
-            root / "archives" / row["runId"] / "age.csv",
-        )
+        value = (support.index(row["matching_attributes"]) + row["seed"] / 16) / 4
+        write_artifact(root / "archives" / row["runId"], "age", tv_table(value))
         write_verified_run(
             root,
             RunRecord(
@@ -465,9 +479,188 @@ def _structured_sobol_campaign(root: Path) -> Path:
     return root
 
 
-def test_structured_sobol_cli_preflight_rejects_payload_only_tampering(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _analyze_structured_sobol(root: Path):  # type: ignore[no-untyped-def]
+    return analyze(
+        root,
+        (scientific_indicator("age"),),
+        campaign="demo",
+        completeness_threshold=1.0,
+        seed_role="factor",
+        method="sobol",
+        bootstrap_resamples=10,
+        confidence_level=0.95,
+    )
+
+
+def test_structured_sobol_analysis_equals_the_one_with_plain_labels(
+    tmp_path: Path,
 ) -> None:
+    """Both plans draw the same points and give them the same observations.
+
+    The intervals are not compared: their resampling is seeded by the sealed
+    design, which holds the payloads of a structured factor.
+    """
+
+    structured, plain = (
+        _analyze_structured_sobol(
+            _structured_sobol_campaign(tmp_path / name, structured=flag)
+        )
+        for name, flag in (("structured", True), ("plain", False))
+    )
+
+    assert structured.completed == structured.expected == plain.completed
+    assert set(structured.outputs) == set(plain.outputs)
+    compared = {
+        "sensitivity": ["indicator", "factor", "rank", "first_order", "total_order"],
+        "secondOrder": ["indicator", "factor_a", "factor_b", "second_order"],
+        "sobolSummary": ["indicator", "sum_first_order"],
+        "varianceShare": ["indicator", "factor", "eta2"],
+    }
+    for role, columns in compared.items():
+        left, right = (
+            read_parquet(result.outputs[role]).select(columns)
+            for result in (structured, plain)
+        )
+        assert left.num_rows and left.equals(right), role
+    levels = read_parquet(structured.outputs["levelSummary"])
+    assert levels.equals(read_parquet(plain.outputs["levelSummary"]))
+    assert set(CONFIGURATIONS) <= set(levels["level"].to_pylist())
+
+
+LABEL_SCRIPT = """\
+import pandas
+
+LABELS = ["default", "reduced", "age_priority"]
+
+
+def compute(files, parameters):
+    label = parameters["factors"]["matching_attributes"]
+    return pandas.DataFrame(
+        {"value": [LABELS.index(label) + parameters["seed"] / 1000]}
+    )
+"""
+
+
+def test_structured_sobol_campaign_works_from_plan_to_plot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("EQASIM_SPY_RECORD", str(tmp_path / "record.json"))
+    monkeypatch.setenv("EQASIM_SPY_CASE", "complete-references")
+    meta, model_config = spy_campaign(tmp_path)
+    model = yaml.safe_load(model_config.read_text())
+    model["config"]["matching_attributes"] = CONFIGURATIONS["default"]
+    model_config.write_text(yaml.safe_dump(model, sort_keys=False))
+    script = tmp_path / "label.py"
+    script.write_text(LABEL_SCRIPT)
+    document = yaml.safe_load(meta.read_text())
+    document["campaign_root"] = str(tmp_path / "campaign")
+    document["model"]["root"] = str(tmp_path / "model")
+    document["model"]["data_manifest"] = str(tmp_path / "manifest.json")
+    document["experiment"] = {
+        "method": "sobol",
+        "seeds": [101, 102, 103],
+        "base_sample_size": 4,
+        "design_seed": 20260814,
+    }
+    document["parameters"] = {
+        "matching_attributes": {"configurations": copy.deepcopy(CONFIGURATIONS)}
+    }
+    document["analysis"] = {
+        "completeness_threshold": 1.0,
+        "bootstrap_resamples": 19,
+        "confidence_level": 0.95,
+    }
+    document["analyses"] = {"label": {"script": str(script), "inputs": ["age"]}}
+    document["indicators"] = [{"value": {"output": "label", "column": "value"}}]
+    document["execution"]["python"] = [sys.executable]
+    configs = tmp_path / "study" / "configs"
+    configs.mkdir(parents=True)
+    (configs / "structured.yml").write_text(yaml.safe_dump(document, sort_keys=False))
+    (tmp_path / "model" / "eqasim-sa.yml").write_text(
+        "study: ../study\ndata_path: ../data\n"
+    )
+    monkeypatch.chdir(tmp_path / "model")
+
+    def command(name: str) -> dict:
+        monkeypatch.setattr(sys, "argv", ["eqasim-sa", name, "structured"])
+        status = application.main()
+        captured = capsys.readouterr()
+        assert status == 0, captured
+        return json.loads(captured.out)
+
+    planned = command("plan")
+    assert planned["uniqueRuns"] > 3
+    assert command("run")["completed"] == planned["uniqueRuns"]
+    analyzed = command("analyze")
+    drawn = command("plot")
+
+    assert analyzed["status"] == "completed"
+    outputs = {role: Path(path) for role, path in analyzed["outputs"].items()}
+    assert outputs["levelSummary"].name == "level-summary.parquet"
+    assert outputs["varianceShare"].name == "factor-variance-share.parquet"
+    levels = read_parquet(outputs["levelSummary"]).to_pylist()
+    assert {
+        row["level"] for row in levels if row["factor"] == "matching_attributes"
+    } == set(CONFIGURATIONS)
+    shares = {
+        row["factor"]: row["eta2"]
+        for row in read_parquet(outputs["varianceShare"]).to_pylist()
+    }
+    assert shares["matching_attributes"] > 0.9
+    ranking = read_parquet(outputs["sensitivity"]).to_pylist()
+    assert ranking[0]["factor"] == "matching_attributes"
+    assert drawn["skipped"] == []
+    assert {figure["name"] for figure in drawn["figures"]} == {
+        "output-summary",
+        "sobol-indices",
+        "by-level",
+    }
+
+
+TAMPERINGS = ["generic", "method", "both", "designId", "value"]
+
+
+def _tampered_structured_sobol(table: pa.Table, target: str) -> pa.Table:
+    """Alter one sealed copy of the configurations, both, or one cell of a row."""
+
+    metadata = dict(table.schema.metadata or {})
+    if target in {"designId", "value"}:
+        rows = table.to_pylist()
+        if target == "designId":
+            rows[0]["designId"] = "f" * 32
+        else:
+            rows[0]["matching_attributes"] = next(
+                label
+                for label in CONFIGURATIONS
+                if label != rows[0]["matching_attributes"]
+            )
+        return pa.Table.from_pylist(rows, schema=table.schema)
+    changed = json.loads(metadata[b"structuredFactors"])
+    changed["matching_attributes"]["reduced"] = ["payload-only-tamper"]
+    if target in {"generic", "both"}:
+        metadata[b"structuredFactors"] = json.dumps(
+            changed, separators=(",", ":")
+        ).encode()
+    if target in {"method", "both"}:
+        method = json.loads(metadata[b"sobolDesign"])
+        method["structuredFactors"] = changed
+        metadata[b"sobolDesign"] = json.dumps(
+            method, sort_keys=True, separators=(",", ":")
+        ).encode()
+    return table.replace_schema_metadata(metadata)
+
+
+@pytest.mark.parametrize("configuration", ["kept", "altered_too"])
+@pytest.mark.parametrize("target", TAMPERINGS)
+def test_structured_sobol_cli_preflight_rejects_tampering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    configuration: str,
+) -> None:
+    """The command line rebuilds the plan from the configuration: every runId
+    binds the payloads, even when the configuration is altered like the plan."""
+
     meta = structured_meta(tmp_path)
     document = yaml.safe_load(meta.read_text())
     document["experiment"] = {
@@ -487,9 +680,12 @@ def test_structured_sobol_cli_preflight_rejects_payload_only_tampering(
     document["indicators"] = [{"tv_distance": {"output": "age", "reference": "ref"}}]
     meta.write_text(yaml.safe_dump(document, sort_keys=False))
     plan_from_meta_config(meta)
-    loaded = load_meta_config(meta)
-    path = loaded.campaign_root / "plan.parquet"
-    pq.write_table(_tamper_payload_metadata(pq.read_table(path)), path)
+    path = load_meta_config(meta).campaign_root / "plan.parquet"
+    pq.write_table(_tampered_structured_sobol(pq.read_table(path), target), path)
+    if configuration == "altered_too":
+        configurations = document["parameters"]["matching_attributes"]["configurations"]
+        configurations["reduced"] = ["payload-only-tamper"]
+        meta.write_text(yaml.safe_dump(document, sort_keys=False))
     called = []
     monkeypatch.setattr(application, "analyze", lambda *args, **kwargs: called.append(1))
 
@@ -537,40 +733,38 @@ def test_structured_sobol_analysis_rejects_structured_support_tampering(
         )
 
 
-@pytest.mark.parametrize("target", ["generic", "method", "both"])
-def test_structured_sobol_direct_analysis_rejects_payload_only_tampering(
-    tmp_path: Path, target: str
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        ("generic", "structuredFactors do not match"),
+        ("method", "structuredFactors do not match"),
+        ("designId", "sealed role, designId"),
+        ("value", "sealed role, designId"),
+    ],
+)
+def test_structured_sobol_direct_analysis_rejects_tampering(
+    tmp_path: Path, target: str, message: str
 ) -> None:
     root = _structured_sobol_campaign(tmp_path / "sobol")
     path = root / "plan.parquet"
-    table = pq.read_table(path)
-    metadata = dict(table.schema.metadata or {})
-    generic = json.loads(metadata[b"structuredFactors"])
-    method = json.loads(metadata[b"sobolDesign"])
-    changed = copy.deepcopy(generic)
-    changed["matching_attributes"]["reduced"] = ["payload-only-tamper"]
-    if target in {"generic", "both"}:
-        metadata[b"structuredFactors"] = json.dumps(
-            changed, separators=(",", ":")
-        ).encode()
-    if target in {"method", "both"}:
-        method["structuredFactors"] = changed
-        metadata[b"sobolDesign"] = json.dumps(
-            method, sort_keys=True, separators=(",", ":")
-        ).encode()
-    pq.write_table(table.replace_schema_metadata(metadata), path)
+    pq.write_table(_tampered_structured_sobol(pq.read_table(path), target), path)
 
-    with pytest.raises(ValueError, match="Sobol|structured|designId"):
-        analyze(
-            root,
-            (scientific_indicator("age"),),
-            campaign="demo",
-            completeness_threshold=1.0,
-            seed_role="factor",
-            method="sobol",
-            bootstrap_resamples=10,
-            confidence_level=0.95,
-        )
+    with pytest.raises(ValueError, match=message):
+        _analyze_structured_sobol(root)
+
+
+def test_structured_sobol_direct_analysis_leaves_two_equally_altered_copies_to_the_command_line(
+    tmp_path: Path,
+) -> None:
+    """The analysis reads labels, not payloads, and ``designId`` does not bind
+    the payloads. ``test_structured_sobol_cli_preflight_rejects_tampering``
+    holds the refusal."""
+
+    root = _structured_sobol_campaign(tmp_path / "sobol")
+    path = root / "plan.parquet"
+    pq.write_table(_tampered_structured_sobol(pq.read_table(path), "both"), path)
+
+    assert _analyze_structured_sobol(root).missing == 0
 
 
 def _structured_multiscramble_design(root: Path):  # type: ignore[no-untyped-def]

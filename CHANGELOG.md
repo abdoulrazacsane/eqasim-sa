@@ -77,6 +77,11 @@ In detail:
   88% of cases with 2, 3 or 5 seeds, instead of 95%; the new one is 6.5, 2.2 and
   1.4 times as wide, also on the `grid-response` figure. The other columns do
   not change.
+- `analyze` refused every `sobol` campaign with a structured factor (named
+  configurations), with `Sobol sealed role, designId, context or projected value
+  is invalid`. It now accepts them. Plans do not change: for an existing
+  campaign, rerun `analyze`, without a new plan or run. Runs made by eqasim-sa
+  0.5.0 or earlier are still refused: make a new plan in a new `campaign_root`.
 - The bootstrap of `sobol` skips every constant resample. Because of rounding,
   some were kept, with indices equal to 0 or huge, and distorted the intervals of
   `sobol-indices.parquet`, `sobol-second-order.parquet` and

@@ -78,7 +78,10 @@ scientifiques sont en version v3 (contrat SALib). Les analyseurs scientifiques v
 métadonnées scellées du plan, son contexte et son design SALib. Les analyseurs de
 démonstration valident leurs contrats propres. L'analyse Grid directe valide la forme et les
 labels v3, mais ne dispose d'aucune métadonnée de méthode ni configuration modèle
-pour lier les listes. La vérification préalable de l'application (CLI) fait
+pour lier les listes. L'analyse directe de Sobol de démonstration exige que ses
+deux correspondances scellées soient égales, mais son `designId` ne lie pas les
+listes : une même modification des deux correspondances n'est détectée que par la
+CLI. La vérification préalable de l'application (CLI) fait
 autorité pour cette liaison complète : elle reconstruit tout plan structuré
 depuis la méta-configuration et le
 `modelDocument` scellé avant l'analyse cœur.

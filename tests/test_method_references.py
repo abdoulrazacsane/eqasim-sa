@@ -11,12 +11,10 @@ from eqasim_sa.utils.arrow import read_parquet
 from tests.method_references import (
     CASES,
     REFERENCES,
-    REFUSED,
     analyzed_tables,
     fixed_software,
     plan_document,
     publication_document,
-    refusal_document,
     sealed_plan,
 )
 
@@ -62,10 +60,6 @@ def test_analysis_tables_are_unchanged(
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fixed_software(monkeypatch)
-    if case in REFUSED:
-        expected_refusal = (REFERENCES / case / "refusal.json").read_text(encoding="utf-8")
-        assert refusal_document(tmp_path / "campaign", case) == expected_refusal
-        return
 
     tables = analyzed_tables(tmp_path / "campaign", case)
 
