@@ -47,6 +47,7 @@ from eqasim_sa.core.plan import (
 )
 from eqasim_sa.adapters.execution_seal import current_machine_identity
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
+from eqasim_sa.core.ledger import sweep_completed_archives
 from eqasim_sa.core.run import (
     require_same_machine,
     compute_run_id,
@@ -177,7 +178,9 @@ def run_from_meta_config(path: Path) -> dict:
     if meta.execution.backend == "local":
         # Slurm workers check themselves: the submitter is not the executing machine.
         enforce_same_machine(meta, specs)
-    specs = pending_run_specs(meta.campaign_root, specs)
+    completed = CampaignSnapshot.completed_specs(meta.campaign_root, specs)
+    sweep_completed_archives(meta.campaign_root, completed)
+    specs = pending_run_specs(meta.campaign_root, specs, completed)
     if not specs:
         return summarize_runs([], [])
     if meta.method in {"sobol", "multiscramble_sobol"} and len(specs) > meta.execution.workers:

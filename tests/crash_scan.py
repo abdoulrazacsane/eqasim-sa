@@ -23,6 +23,7 @@ import os
 import shutil
 import signal
 import sys
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,8 +32,11 @@ from pathlib import Path
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 from eqasim_sa.adapters.project_init import _durable_preflight, init_from_inputs
+from eqasim_sa.core import ledger
 from eqasim_sa.core.campaign_folder import PLAN_FILE, TECHNICAL_DIRECTORY, is_temporary
-from eqasim_sa.core.plan import build_plan
+from eqasim_sa.core.plan import GridDesign, build_plan, load_run_specs
+from eqasim_sa.core.run import RunSpec, compute_run_id, execute_run
+from eqasim_sa.ports.simulator import Artifact, Manifest, SimulationError
 from tests.test_init import inputs, invocation
 from tests.test_plan import design
 
@@ -42,6 +46,8 @@ CHANGES = frozenset(
 WRITING = os.O_CREAT | os.O_WRONLY | os.O_RDWR
 CHILD_SECONDS = 40
 CAMPAIGN = "demo"
+OLD_ARCHIVE = b"age\nold\n"
+NEW_ARCHIVE = b"age\nnew\n"
 
 
 def campaign_root(work: Path) -> Path:
@@ -86,8 +92,12 @@ def empty_study(work: Path) -> None:
     (work / "study" / "campaigns").mkdir(parents=True)
 
 
+def two_runs(work: Path) -> GridDesign:
+    return design(campaign_root(work), factors={"a": [1]}, seeds=(11, 12))
+
+
 def plan(work: Path) -> None:
-    build_plan(design(campaign_root(work), factors={"a": [1]}, seeds=(11, 12)))
+    build_plan(two_runs(work))
 
 
 def initialize(work: Path, regenerate: bool = False) -> None:
@@ -106,10 +116,131 @@ def damaged_study(work: Path) -> None:
     (data / "added.txt").write_bytes(b"second\n")
 
 
+def planned_runs(work: Path) -> tuple[RunSpec, ...]:
+    root = campaign_root(work)
+    return load_run_specs(root / PLAN_FILE, two_runs(work), CAMPAIGN)
+
+
+def planned_study(work: Path) -> None:
+    empty_study(work)
+    plan(work)
+
+
+def archive_folders(work: Path) -> list[Path]:
+    archives = campaign_root(work) / "archives"
+    return [
+        archives / compute_run_id(spec.resolved_config, spec.seed)
+        for spec in planned_runs(work)
+    ]
+
+
+def write_old_archive(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    (folder / "age.csv").write_bytes(OLD_ARCHIVE)
+
+
+def unmarked_archives(work: Path) -> None:
+    """Runs archived once, whose markers are missing."""
+
+    planned_study(work)
+    for archive in archive_folders(work):
+        write_old_archive(archive)
+
+
+def archives_set_aside(work: Path) -> None:
+    """Runs killed between their two renames: the backups are the only copies."""
+
+    planned_study(work)
+    for archive in archive_folders(work):
+        write_old_archive(archive.with_name(f".b{archive.name}-00000001"))
+        write_old_archive(archive.with_name(f".s{archive.name}-00000002"))
+
+
+class ScannedSimulator:
+    """Write one output in this process, or fail with a log."""
+
+    def __init__(self, fail: bool) -> None:
+        self.fail = fail
+
+    def simulate(self, config: dict, seed: int, workdir: Path) -> Manifest:
+        attempt = workdir / uuid.uuid4().hex
+        attempt.mkdir(parents=True)
+        if self.fail:
+            log = attempt / "run.log"
+            log.write_bytes(b"simulation failed\n")
+            raise SimulationError("simulation failed", log, attempt)
+        output = attempt / "age.csv"
+        output.write_bytes(NEW_ARCHIVE)
+        return Manifest((Artifact("age", output, "age.csv"),), attempt)
+
+
+def execute(work: Path, fail: bool = False, expected: str = "completed") -> None:
+    """Every run, as a worker executes it; ``skipped`` is a success."""
+
+    for spec in planned_runs(work):
+        result = execute_run(
+            spec, ScannedSimulator(fail), campaign_root(work), work / "scratch"
+        )
+        status = "completed" if result.status == "skipped" else result.status
+        if status != expected:
+            raise RuntimeError(f"{result.status}: {result.error}")
+
+
+def execute_failing(work: Path) -> None:
+    """Runs whose simulation fails: their only copies must be back in place."""
+
+    execute(work, fail=True, expected="failed")
+    for archive in archive_folders(work):
+        if (archive / "age.csv").read_bytes() != OLD_ARCHIVE:
+            raise RuntimeError(f"another archive is in place: {archive.name}")
+
+
+def execute_without_marker(work: Path) -> None:
+    """Runs whose marker is refused: ``commit`` puts the old archives back."""
+
+    def refuse(*arguments: object, **options: object) -> Path:
+        raise OSError("marker refused")
+
+    ledger.write_parquet_exclusive = refuse
+    execute(work, expected="failed")
+
+
+def archived_files(work: Path) -> dict[str, str]:
+    """SHA-256 of every file under ``archives/``, leftovers included."""
+
+    archives = campaign_root(work) / "archives"
+    return {
+        path.relative_to(archives).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(archives.rglob("*"))
+        if path.is_file()
+    }
+
+
+def old_archives_kept(work: Path) -> tuple[list[bool], list[str]]:
+    """Whether each run still has a copy of its old archive, in place or set
+    aside, and the staging folders left."""
+
+    files = archived_files(work)
+    old = hashlib.sha256(OLD_ARCHIVE).hexdigest()
+    return (
+        [
+            any(archive.name in name and files[name] == old for name in files)
+            for archive in archive_folders(work)
+        ],
+        [name for name in files if name.startswith(".s")],
+    )
+
+
 COMMANDS = {
     "plan": Command(empty_study, plan),
     "init": Command(
         damaged_study, lambda work: initialize(work, regenerate=True), init=initialize
+    ),
+    "run": Command(planned_study, execute, result=archived_files),
+    "run-failing": Command(archives_set_aside, execute_failing, result=archived_files),
+    "rearchive": Command(unmarked_archives, execute, result=archived_files),
+    "rollback": Command(
+        unmarked_archives, execute_without_marker, result=old_archives_kept
     ),
 }
 
