@@ -208,6 +208,17 @@ def test_both_sobol_estimators_refuse_a_constant_output(constant, n) -> None:
         sobol_symmetric_indices(("p", "q"), a, a, hybrids, hybrids, indicator="x")
 
 
+@pytest.mark.parametrize("n", [8, 16, 32, 64, 128, 256, 512, 1024])
+def test_both_sobol_estimators_refuse_a_constant_base_with_varying_hybrids(n) -> None:
+    # The guard reads A and B only: varying hybrids do not make an index defined.
+    a = np.full(n, 0.1)
+    f_ab, f_ba = np.random.default_rng(3).normal(size=(2, 2, n))
+    with pytest.raises(DegenerateOutput, match="'x' has constant"):
+        _sobol_estimates(a, a, f_ab, f_ba, "x")
+    with pytest.raises(DegenerateOutput, match="'x' has constant"):
+        sobol_symmetric_indices(("p", "q"), a, a, f_ab, f_ba, indicator="x")
+
+
 def test_vanishing_variance_is_still_refused() -> None:
     # The base values differ, but their squared deviations underflow to 0.
     a = np.asarray([0.0, 1e-170])

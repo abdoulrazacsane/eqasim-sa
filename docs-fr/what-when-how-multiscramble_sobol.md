@@ -281,7 +281,24 @@ sorties, les deux `S1` peuvent différer quand `N` est petit. L'indice d'ordre
 total ne dépend pas du centrage.
 
 Un indicateur dont les sorties `A` et `B` sont toutes égales dans un scramble à
-un point de contrôle n'a aucune variance à répartir : `analyze` le refuse.
+un point de contrôle n'a aucune variance à répartir. `analyze` s'arrête alors avec
+une erreur qui nomme l'indicateur, et ne publie aucune table, pour aucun
+indicateur ; une analyse précédente reste en place. Ce que vous pouvez faire
+dépend de l'indicateur :
+
+- **Indicateur secondaire** : n'écrivez dans
+  [`indicators`](yaml-reference.md#choisir-les-indicateurs) que ceux que vous gardez
+  (ajoutez le bloc si la configuration n'en a pas) et relancez `analyze`. Le plan
+  ne scelle que l'indicateur principal, il ne faut donc ni nouveau plan ni nouveau
+  run. Ne changez pas le bloc `outputs`, que le plan scelle, et signalez que
+  l'indicateur retiré était constant.
+- **Indicateur principal** : le plan le scelle avec la charte, il ne peut donc
+  être ni retiré ni remplacé dans cette campagne. Un autre indicateur principal
+  est une autre question : déclarez-la dans une nouvelle campagne, avec un nouveau
+  `campaign_root`, un nouveau plan et de nouveaux runs.
+
+Dans les deux cas, `analyze --descriptive-only` publie les valeurs de tous les
+indicateurs, y compris constants, sans indices de Sobol.
 
 ## Variante FF : tester si un facteur peut être fixé
 

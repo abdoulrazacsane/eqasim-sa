@@ -20,15 +20,28 @@
   `.b<runId>-<8 hex>/`.
 - A rerun of `init` accepts what interrupted commands leave in the study and in
   the starters' campaigns, and names the entry when it refuses one.
-- `sobol` refuses an indicator whose `A` and `B` outputs are constant with an
-  exact test, now shared with `multiscramble_sobol`, which already refused it.
-  On a constant such as 0.1, rounding could leave a tiny non-zero variance:
-  `sobol` then published indices equal to 0, or huge ones when only the hybrid
-  outputs varied.
+- `ci95_low` and `ci95_high` of `replication-dispersion.parquet` use the Student
+  quantile with `n - 1` degrees of freedom instead of 1.96. With 2, 3 or 5 seeds
+  the previous interval covered the mean in about 70, 81 and 88% of cases instead
+  of 95%; the new one is 6.5, 2.2 and 1.4 times wider, also on the
+  `grid-response` figure. The other columns do not change.
+- With `sobol`, `analyze` detects an indicator whose `A` and `B` outputs are
+  constant with an exact test, now shared with `multiscramble_sobol`, which
+  already detected it. It stops with an error that names the indicator and
+  publishes no table for any indicator. On a constant such as 0.1, rounding could
+  leave a tiny non-zero variance: `sobol` then published indices equal to 0, or
+  huge ones when only the hybrid outputs varied. To analyze the other indicators,
+  leave the constant one out of `indicators` and rerun `analyze`, without a new
+  plan or run; the primary indicator of a `multiscramble_sobol` campaign is
+  sealed and needs a new campaign.
 - The bootstrap of `sobol` skips every constant resample. Some were kept for
   the same reason, with indices equal to 0 or huge, and distorted the intervals
   of `sobol-indices.parquet`, `sobol-second-order.parquet` and
   `sobol-summary.parquet`. Results without a constant resample are unchanged.
+  The intervals are therefore conditional on an output that varies: when
+  `bootstrap_attempts` is well above `bootstrap_resamples` in
+  `sobol-indices.parquet`, few rows carry the variation, and a narrow interval
+  must not be read as precision.
 
 ### Changed (breaking)
 

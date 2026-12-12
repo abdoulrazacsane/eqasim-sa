@@ -608,7 +608,9 @@ design or context change, choose a new root.
 
 For demonstration `sobol`, all indicator values may be constant or bootstrap
 resamples may be degenerate. Check the indicator, domains, `N`, and effective
-run diversity. Do not conceal the statistical error.
+run diversity. Do not conceal the statistical error. To analyze the other
+indicators, see
+[Demonstration Sobol](what-when-how-sobol.md#5-read-the-results-without-overinterpreting-them).
 
 For `multiscramble_sobol`, nonpositive output variance or an ineffective A/B
 projected contrast at any scramble and checkpoint is fatal. Increase the first

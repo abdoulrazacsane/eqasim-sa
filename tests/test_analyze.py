@@ -25,6 +25,7 @@ from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analyze import (
+    _dispersion_table,
     analyze,
 )
 from eqasim_sa.core.methods.discrete_oat import _discrete_oat_effects
@@ -2219,8 +2220,9 @@ def test_analyze_writes_replication_dispersion_for_partial_groups(
     assert rows[0]["rate"] == 0.1 and rows[0]["n"] == 2
     assert rows[0]["mean"] == 0.0 and rows[0]["cv"] is None
     assert rows[0]["std"] == math.sqrt(2.0)
-    margin = 1.96 * rows[0]["std"] / math.sqrt(2)
-    assert rows[0]["ci95_low"] == -margin and rows[0]["ci95_high"] == margin
+    margin = student_t.ppf(0.975, 1) * rows[0]["std"] / math.sqrt(2)
+    assert rows[0]["ci95_low"] == pytest.approx(-margin)
+    assert rows[0]["ci95_high"] == pytest.approx(margin)
     assert rows[1] == {
         "rate": 0.2,
         "indicator": AGE,
@@ -2235,6 +2237,64 @@ def test_analyze_writes_replication_dispersion_for_partial_groups(
     first = (result.outputs["indicators"].read_bytes(), dispersion.read_bytes())
     replayed = _analyze(root, (_age_indicator(),))
     assert (replayed.outputs["indicators"].read_bytes(), dispersion.read_bytes()) == first
+
+
+def _dispersion_rows(root: Path, groups: list[list[float]]) -> list[dict]:
+    """Dispersion rows of a grid with one level per group and one seed per value."""
+
+    runs = [
+        (level, seed, value)
+        for level, values in enumerate(groups)
+        for seed, value in enumerate(values)
+    ]
+    run_ids = [f"{index:032x}" for index in range(len(runs))]
+    plan = root / "plan.parquet"
+    write_parquet_atomic(
+        grid_plan_table(
+            {
+                "designId": run_ids,
+                "method": ["grid"] * len(runs),
+                "role": ["point"] * len(runs),
+                "runId": run_ids,
+                "seed": [seed for _, seed, _ in runs],
+                "contextHash": [GRID_CONTEXT_HASH] * len(runs),
+                "level": [level for level, _, _ in runs],
+            }
+        ),
+        plan,
+    )
+    return _dispersion_table(
+        plan,
+        [(run_id, "x", value) for run_id, (_, _, value) in zip(run_ids, runs)],
+    ).to_pylist()
+
+
+@pytest.mark.parametrize("n", [2, 3, 5])
+def test_dispersion_interval_covers_the_mean(tmp_path: Path, n: int) -> None:
+    draws = np.random.default_rng(1).normal(size=(4000, n))
+    rows = _dispersion_rows(tmp_path, draws.tolist())
+    assert [row["n"] for row in rows] == [n] * 4000
+    covered = statistics.fmean(row["ci95_low"] <= 0 <= row["ci95_high"] for row in rows)
+    assert 0.94 <= covered <= 0.96
+
+
+def test_dispersion_interval_uses_the_number_of_values_of_its_group(
+    tmp_path: Path,
+) -> None:
+    # A partial campaign can leave a different number of seeds at each level.
+    single, three, two, constant = _dispersion_rows(
+        tmp_path, [[4.0], [1.0, 2.0, 3.0], [1.0, 3.0], [0.1] * 3]
+    )
+    assert single["ci95_low"] is None and single["ci95_high"] is None
+    # Critical values of the Student table: 4.303 (2 df) and 12.706 (1 df).
+    assert three["ci95_high"] - 2 == pytest.approx(4.303 / math.sqrt(3), rel=1e-3)
+    assert two["ci95_high"] - 2 == pytest.approx(12.706, rel=1e-3)
+    for row in (three, two):
+        assert row["mean"] - row["ci95_low"] == pytest.approx(
+            row["ci95_high"] - row["mean"]
+        )
+    assert constant["std"] == 0
+    assert constant["ci95_low"] == constant["mean"] == constant["ci95_high"]
 
 
 @pytest.mark.usefixtures("synthetic_indicator")

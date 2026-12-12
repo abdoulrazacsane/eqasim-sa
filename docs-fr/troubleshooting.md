@@ -634,7 +634,8 @@ stable. Après changement de design ou contexte, choisir une nouvelle racine.
 Pour `sobol` de démonstration, toutes les valeurs d'indicateur peuvent être constantes
 ou les rééchantillonnages bootstrap peuvent être dégénérés. Vérifiez
 l'indicateur, les domaines, `N` et la diversité effective des runs. Ne masquez
-pas l'erreur statistique.
+pas l'erreur statistique. Pour analyser les autres indicateurs, voir
+[Sobol de démonstration](what-when-how-sobol.md#5-lire-les-résultats-sans-les-surinterpréter).
 
 Avec `multiscramble_sobol`, une variance non positive ou un contraste A/B
 inefficace à un scramble et à un point de contrôle quelconques est fatal. Augmentez la

@@ -169,9 +169,25 @@ Saltelli et al. (2010) estimator with the centring of SciPy
 follows SALib, which centres differently: on the same outputs, the two `S1` can
 differ when `N` is small. The total-order index does not depend on the centring.
 
-An indicator whose `A` and `B` outputs are all equal has no variance to share:
-`analyze` refuses it. A bootstrap resample in that case is skipped and another
-one is drawn; `bootstrap_attempts` counts every draw, skipped ones included.
+An indicator whose `A` and `B` outputs are all equal has no variance to share.
+`analyze` then stops with an error that names the indicator, and publishes no
+table for any indicator; a previous analysis stays in place. To analyze the
+others, list in [`indicators`](yaml-reference.md#choosing-indicators) only those
+you keep (add the block if the configuration has none) and rerun `analyze`: the
+plan does not seal the indicators, so no new plan or run is needed. Keep the
+`outputs` block unchanged, because the plan seals it, and report that the
+removed indicator was constant. `analyze --descriptive-only` publishes the values
+of every indicator, constant ones included, without Sobol indices.
+
+A bootstrap resample whose `A` and `B` outputs are all equal is skipped and
+another one is drawn. The intervals are therefore conditional on an output that
+varies. In `sobol-indices.parquet`, `bootstrap_attempts` counts every draw,
+skipped ones included, and `bootstrap_resamples` the draws kept. When the first
+is well above the second, only a few rows carry the variation of the output:
+about 1.5 times when a single row differs from the others, 1.1 times when two
+do. A narrow interval must then not be read as precision. The same draws give
+the intervals of `sobol-second-order.parquet` and `sobol-summary.parquet`, which
+do not repeat these two columns.
 
 The central problem is uncertainty: the intervals come from resampling rows of
 one scramble. They do not show how the indices would vary across several

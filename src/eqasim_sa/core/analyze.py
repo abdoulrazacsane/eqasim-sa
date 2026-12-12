@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 import pyarrow as pa
+from scipy.stats import t as student_t
 
 from eqasim_sa.core.analysis_publication import (
     AnalysisPublication,
@@ -782,13 +783,19 @@ def _dispersion_table(plan: Path, rows: list[tuple[str, str, float]]) -> pa.Tabl
     groups: dict[tuple, list[float]] = {}
     for run_id, indicator, value in rows:
         groups.setdefault((*configurations[run_id], indicator), []).append(value)
+    # Two-sided 95% Student quantile for each number of values observed.
+    critical = {
+        n: float(student_t.ppf(0.975, n - 1))
+        for n in set(map(len, groups.values()))
+        if n > 1
+    }
     result = []
     for key in sorted(groups):
         values = groups[key]
         n = len(values)
         mean = statistics.fmean(values)
         std = statistics.stdev(values) if n > 1 else None
-        margin = 1.96 * std / n**0.5 if std is not None else None
+        margin = critical[n] * std / n**0.5 if std is not None else None
         if margin is not None and not math.isfinite(margin):
             margin = None
         cv = None if std is None or mean == 0 else std / abs(mean)

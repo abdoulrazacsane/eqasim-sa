@@ -264,7 +264,7 @@ dont la table de dispersion est publiée.
 | Figure | Méthode | Nécessite | Ce qu'elle montre |
 | --- | --- | --- | --- |
 | `output-summary` | toutes | `output-summary.parquet` | Une ligne d'axe par indicateur, chacune avec sa propre échelle en x : médiane, q05 à q95 et min à max. Légende « median, q05–q95 and min–max: distribution over plan positions », jamais une incertitude du modèle. Les indicateurs sans médiane sont notés sur la figure (« not plotted: … »). |
-| `grid-response` | `grid` | `replication-dispersion.parquet`, au moins un paramètre numérique | Une figure par indicateur, un sous-graphique par paramètre numérique pris comme x, une courbe par combinaison des autres paramètres (jamais moyennée), avec l'IC95 publié entre réplications. Un point à une seule réplication n'a pas de segment d'intervalle ; quand tous les points de l'indicateur n'ont qu'une réplication, le titre du sous-graphique indique « 1 replication, no CI » (sinon « mean ± 95% CI across replications »). L'IC n'est tracé que si ses deux bornes sont publiées. Sans paramètre numérique, la figure est ignorée (listée sous `skipped` dans `figures.json`), ou la commande échoue si vous l'avez demandée explicitement. |
+| `grid-response` | `grid` | `replication-dispersion.parquet`, au moins un paramètre numérique | Une figure par indicateur, un sous-graphique par paramètre numérique pris comme x, une courbe par combinaison des autres paramètres (jamais moyennée), avec l'IC95 publié entre réplications. C'est l'intervalle de Student de la moyenne ([formule](#replication-dispersionparquet)), pas la dispersion des runs : avec 2 ou 3 seeds il est large, et il peut étirer l'axe y au point que les différences entre moyennes paraissent plates. Un point à une seule réplication n'a pas de segment d'intervalle ; quand tous les points de l'indicateur n'ont qu'une réplication, le titre du sous-graphique indique « 1 replication, no CI » (sinon « mean ± 95% CI across replications »). L'IC n'est tracé que si ses deux bornes sont publiées. Sans paramètre numérique, la figure est ignorée (listée sous `skipped` dans `figures.json`), ou la commande échoue si vous l'avez demandée explicitement. |
 | `oat-effects` | `discrete_oat` | table de sensibilité | Barres de `mu_star` par facteur, `sigma` en marqueur, `seed_std` en trait de référence. Titre « local normalized OAT effects, not global ». Les facteurs sans `mu_star` sont omis et listés. |
 | `sobol-indices` | `sobol` | table de sensibilité | Barres groupées `first_order` et `total_order` avec l'IC bootstrap. Porte le bandeau « demonstration: single scramble, non-inferential CIs ». |
 | `morris-plane` | `canonical_morris` | table de sensibilité | Le plan mu*–sigma, l'IC de `mu_star` en barres horizontales, la diagonale sigma = mu*, les droites sigma/mu* = 0,1 et 0,5, et le cône sigma = mu*·sqrt(r)/2 (r = `trajectories` publiées ; un point au-dessus a un mu non distinguable de 0 à ±2 erreurs-types ; plus raide que la diagonale, la droite s'arrête à la hauteur du haut de la diagonale ; non tracé, avec une note, si r diffère entre facteurs). Un facteur sans `sigma` ou `mu_star` fini est omis et listé. |
@@ -351,8 +351,23 @@ chaîne non nulle validée par le schéma. L'archive est validée séparément p
 ### `replication-dispersion.parquet`
 
 Produit quand la seed est une réplication. Les colonnes de facteurs sont suivies
-de `indicator`, `n`, `mean`, `std`, `cv`, `ci95_low`, `ci95_high`. L'intervalle
-utilise `mean ± 1.96 × std/√n`; avec une seule observation, les statistiques de
+de `indicator`, `n`, `mean`, `std`, `cv`, `ci95_low`, `ci95_high`. Les deux
+dernières sont les bornes de l'intervalle de Student à 95 % de la moyenne :
+
+```text
+mean ± t(0.975, n − 1) × std/√n
+```
+
+`n` est le nombre de seeds observées pour la configuration, et `t(0.975, n − 1)`
+le quantile 0,975 de la loi de Student à `n − 1` degrés de liberté : 12,71 pour
+2 seeds, 4,30 pour 3, 2,78 pour 5. La couverture de 95 % suppose que les valeurs
+suivent une loi normale entre réplications et que les seeds sont indépendantes ;
+quelques seeds ne suffisent pas à vérifier la normalité. L'intervalle dit avec
+quelle précision la moyenne sur les seeds est connue, pas combien les runs
+diffèrent : cette dispersion est `std`, qui ne diminue pas quand on ajoute des
+seeds.
+
+Avec une seule observation, il n'y a pas d'intervalle : les statistiques de
 dispersion `std`, `cv`, `ci95_low` et `ci95_high` sont nulles; `n` vaut 1 et
 `mean` conserve la valeur observée.
 

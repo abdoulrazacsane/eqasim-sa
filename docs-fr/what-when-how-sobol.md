@@ -174,9 +174,26 @@ suit SALib, qui centre autrement : sur les mêmes sorties, les deux `S1` peuvent
 différer quand `N` est petit. L'indice d'ordre total ne dépend pas du centrage.
 
 Un indicateur dont les sorties `A` et `B` sont toutes égales n'a aucune variance
-à répartir : `analyze` le refuse. Un rééchantillonnage bootstrap dans ce cas est
-sauté et un autre est tiré ; `bootstrap_attempts` compte tous les tirages, y
-compris ceux qui sont sautés.
+à répartir. `analyze` s'arrête alors avec une erreur qui nomme l'indicateur, et
+ne publie aucune table, pour aucun indicateur ; une analyse précédente reste en
+place. Pour analyser les autres, n'écrivez dans
+[`indicators`](yaml-reference.md#choisir-les-indicateurs) que ceux que vous gardez
+(ajoutez le bloc si la configuration n'en a pas) et relancez `analyze` : le plan
+ne scelle pas les indicateurs, il ne faut donc ni nouveau plan ni nouveau run.
+Ne changez pas le bloc `outputs`, que le plan scelle, et signalez que
+l'indicateur retiré était constant. `analyze --descriptive-only` publie les
+valeurs de tous les indicateurs, y compris constants, sans indices de Sobol.
+
+Un rééchantillonnage bootstrap dont les sorties `A` et `B` sont toutes égales est
+sauté et un autre est tiré. Les intervalles sont donc conditionnels à une sortie
+qui varie. Dans `sobol-indices.parquet`, `bootstrap_attempts` compte tous les
+tirages, y compris ceux qui sont sautés, et `bootstrap_resamples` les tirages
+gardés. Quand le premier dépasse nettement le second, peu de lignes portent la
+variation de la sortie : environ 1,5 fois quand une seule ligne diffère des
+autres, 1,1 fois quand deux lignes diffèrent. Un intervalle étroit ne doit alors
+pas être lu comme de la précision. Les mêmes tirages donnent les intervalles de
+`sobol-second-order.parquet` et `sobol-summary.parquet`, qui ne répètent pas ces
+deux colonnes.
 
 Le problème central est l'incertitude : les intervalles proviennent du
 rééchantillonnage des lignes d'un seul scramble. Ils ne montrent pas comment les

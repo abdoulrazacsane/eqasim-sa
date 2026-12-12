@@ -258,7 +258,7 @@ campaign whose dispersion table is published.
 | Figure | Method | Needs | What it shows |
 | --- | --- | --- | --- |
 | `output-summary` | all | `output-summary.parquet` | One axis row per indicator, each with its own x scale: median, q05 to q95 and min to max. Captioned "median, q05–q95 and min–max: distribution over plan positions", never model uncertainty. Indicators with no median are listed on the figure ("not plotted: ..."). |
-| `grid-response` | `grid` | `replication-dispersion.parquet`, at least one numeric parameter | One figure per indicator, one subplot per numeric parameter used as x, one line per combination of the other parameters (never averaged), with the published 95% CI between replications, drawn only when both bounds exist. A point with a single replication has no interval segment; when every point of the indicator has a single replication, the subplot title says "1 replication, no CI" (otherwise "mean ± 95% CI across replications"). Without a numeric parameter the figure is skipped (listed under `skipped` in `figures.json`), or the command fails if you requested it explicitly. |
+| `grid-response` | `grid` | `replication-dispersion.parquet`, at least one numeric parameter | One figure per indicator, one subplot per numeric parameter used as x, one line per combination of the other parameters (never averaged), with the published 95% CI between replications, drawn only when both bounds exist. This is the Student interval of the mean ([formula](#replication-dispersionparquet)), not the spread of the runs: with 2 or 3 seeds it is wide, and it can stretch the y axis until the differences between means look flat. A point with a single replication has no interval segment; when every point of the indicator has a single replication, the subplot title says "1 replication, no CI" (otherwise "mean ± 95% CI across replications"). Without a numeric parameter the figure is skipped (listed under `skipped` in `figures.json`), or the command fails if you requested it explicitly. |
 | `oat-effects` | `discrete_oat` | sensitivity table | Bars of `mu_star` per factor, `sigma` as a marker, `seed_std` as a reference tick. Titled "local normalized OAT effects, not global". Factors without `mu_star` are omitted and listed. |
 | `sobol-indices` | `sobol` | sensitivity table | Grouped `first_order` and `total_order` bars with the bootstrap CI. Carries the banner "demonstration: single scramble, non-inferential CIs". |
 | `morris-plane` | `canonical_morris` | sensitivity table | The mu*-sigma plane, the CI of `mu_star` as horizontal bars, the diagonal sigma = mu*, the lines sigma/mu* = 0.1 and 0.5, and the cone sigma = mu*·sqrt(r)/2 (r = published `trajectories`; a point above it has a mu not distinguishable from 0 at ±2 standard errors; when steeper than the diagonal, the line stops at the top of the diagonal; not drawn, with a note, if r differs between factors). A factor without a finite `sigma` or `mu_star` is omitted and listed. |
@@ -343,8 +343,22 @@ string validated by the schema. The archive is validated separately by
 ### `replication-dispersion.parquet`
 
 Produced when seed is a replication. The factor columns are followed by
-`indicator`, `n`, `mean`, `std`, `cv`, `ci95_low`, and `ci95_high`. The interval
-uses `mean ± 1.96 × std/√n`; with a single observation, the dispersion statistics
+`indicator`, `n`, `mean`, `std`, `cv`, `ci95_low`, and `ci95_high`. The last two
+are the bounds of the 95% Student interval of the mean:
+
+```text
+mean ± t(0.975, n − 1) × std/√n
+```
+
+`n` is the number of seeds observed for the configuration, and `t(0.975, n − 1)`
+the 0.975 quantile of the Student distribution with `n − 1` degrees of freedom:
+12.71 for 2 seeds, 4.30 for 3, 2.78 for 5. The 95% coverage assumes that the
+values are normally distributed between replications and that the seeds are
+independent; a few seeds are not enough to check normality. The interval says how
+well the mean over seeds is known, not how much the runs differ: that spread is
+`std`, which does not shrink when seeds are added.
+
+With a single observation there is no interval: the dispersion statistics
 `std`, `cv`, `ci95_low`, and `ci95_high` are null; `n` is 1 and `mean` retains
 the observed value.
 
