@@ -61,3 +61,35 @@ def output_filename(role: str, method: str) -> str:
         raise ValueError(
             f"no analysis output {role!r} for method {method!r}"
         ) from None
+
+
+def analyze_payload(status: str, **values: object) -> dict:
+    """The JSON of ``eqasim-sa analyze``: one shape, whatever the outcome.
+
+    Every key starts at its value for a failure; ``values`` overrides them and
+    an unknown key is a ``TypeError``. ``outputs`` maps each published role to
+    the absolute path of its file.
+    """
+
+    payload: dict = {
+        "status": status,
+        "outputs": {},
+        "runs": 0,
+        "indicators": 0,
+        "values": 0,
+        "completionRate": None,
+        "expected": 0,
+        "completed": 0,
+        "missing": 0,
+        "failed": 0,
+        "sensitivityMethod": None,
+        "inferenceStatus": None,
+        "analyses": {},
+        "warnings": [],
+        "error": None,
+    }
+    unknown = sorted(set(values) - set(payload))
+    if unknown:
+        raise TypeError(f"unknown analyze payload keys: {', '.join(unknown)}")
+    payload.update(values)
+    return payload

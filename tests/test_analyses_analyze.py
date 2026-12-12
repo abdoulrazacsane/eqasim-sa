@@ -120,7 +120,7 @@ def _run_ids(base: Path) -> list[str]:
 
 
 def _values(payload: dict) -> dict[tuple[str, str], float]:
-    table = pq.read_table(payload["path"]).to_pylist()
+    table = pq.read_table(payload["outputs"]["indicators"]).to_pylist()
     return {(row["runId"], row["indicator"]): row["value"] for row in table}
 
 

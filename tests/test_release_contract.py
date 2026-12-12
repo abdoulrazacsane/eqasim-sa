@@ -6,17 +6,21 @@ import sys
 import tomllib
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import yaml
 
+from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.core.analysis_outputs import analyze_payload
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.ledger import RunRecord
 from eqasim_sa.core.plan import build_plan
 from eqasim_sa.core.sensitivity import SALIB_VERSION
+from tests.test_analysis_outputs import PUBLISHED_ROLES, _analyze_complete_campaign
 from tests.test_analyze import (
     _age_indicator,
     _sobol_campaign,
@@ -457,3 +461,75 @@ def test_release_nantes_gates_refuse_without_output(tmp_path: Path) -> None:
     assert incompatible.returncode != 0
     assert "contextDescriptor does not match current renderer inputs" in incompatible.stderr
     assert not incompatible_output.exists()
+
+
+def test_analyze_json_has_one_shape() -> None:
+    failed = analyze_payload("failed", error="x")
+    keys = {
+        "status",
+        "outputs",
+        "runs",
+        "indicators",
+        "values",
+        "completionRate",
+        "expected",
+        "completed",
+        "missing",
+        "failed",
+        "sensitivityMethod",
+        "inferenceStatus",
+        "analyses",
+        "warnings",
+        "error",
+    }
+
+    assert failed["outputs"] == {}
+    assert set(failed) == keys
+    assert set(analyze_payload("completed", runs=3, outputs={"indicators": "/a"})) == keys
+    with pytest.raises(TypeError, match="indicatorsPath"):
+        analyze_payload("completed", indicatorsPath="/a")
+    # Defaults are not shared between payloads.
+    failed["warnings"].append("w")
+    failed["outputs"]["indicators"] = "/a"
+    again = analyze_payload("failed")
+    assert again["warnings"] == [] and again["outputs"] == {}
+
+
+@pytest.mark.usefixtures("synthetic_indicator")
+@pytest.mark.parametrize(
+    "method",
+    ["grid", "discrete_oat", "sobol", "canonical_morris", "multiscramble_sobol"],
+)
+def test_analyze_json_lists_every_published_role(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    root, result = _analyze_complete_campaign(tmp_path, method)
+    meta = SimpleNamespace(
+        campaign_root=root,
+        indicators=(),
+        campaign="test",
+        completeness_threshold=1.0,
+        seed_role="replication",
+        method=method,
+    )
+    monkeypatch.setattr(
+        "eqasim_sa.adapters.application.load_meta_config", lambda path, **kwargs: meta
+    )
+    monkeypatch.setattr("eqasim_sa.adapters.application._design", lambda current: object())
+    monkeypatch.setattr(
+        "eqasim_sa.adapters.application.load_run_specs", lambda *args: ()
+    )
+    monkeypatch.setattr(
+        "eqasim_sa.adapters.application.analyze", lambda *args, **kwargs: result
+    )
+
+    payload = analyze_from_meta_config(Path("meta.yml"))
+    manifest = json.loads((root / "analysis-generation.json").read_text())
+
+    assert set(payload) == set(analyze_payload("failed"))
+    assert payload["status"] == "completed" and payload["error"] is None
+    assert set(payload["outputs"]) == set(manifest["outputs"])
+    assert set(payload["outputs"]) == PUBLISHED_ROLES[method]
+    for role, value in payload["outputs"].items():
+        assert isinstance(value, str) and Path(value).is_absolute()
+        assert Path(value) == root / manifest["outputs"][role]["path"]

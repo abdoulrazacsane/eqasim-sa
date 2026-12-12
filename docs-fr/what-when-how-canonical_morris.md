@@ -247,7 +247,7 @@ d'analyse, il se trouve dans la génération d'analyse courante : son chemin,
 relatif au dossier de campagne `$ROOT/mon-analyse-sa/campaigns/canonical-morris-pilot/`,
 est `outputs.replicationAllocation.path` dans `analysis-generation.json` (le
 résultat JSON d'`analyze` donne son chemin complet dans
-`replicationAllocationPath`). Continuez seulement si `status` vaut
+`outputs.replicationAllocation`). Continuez seulement si `status` vaut
 `recommended`. Les statuts `capped` et `infeasible` imposent de revoir le budget
 ou la précision visée.
 

@@ -985,15 +985,15 @@ def test_application_passes_sealed_canonical_analysis_and_exposes_extra_paths(
         "design": sealed_design,
         "campaign": "scientific",
     }
-    assert payload["convergencePath"].endswith("canonical-morris-convergence.parquet")
-    assert payload["rankReversalsPath"].endswith(
+    assert payload["outputs"]["convergence"].endswith("canonical-morris-convergence.parquet")
+    assert payload["outputs"]["rankReversals"].endswith(
         "canonical-morris-rank-reversals.parquet"
     )
-    assert payload["noiseFloorPath"].endswith("noise-floor.parquet")
-    assert payload["replicationAllocationPath"].endswith("replication-allocation.json")
-    assert payload["outputSummaryPath"].endswith("output-summary.parquet")
-    assert payload["convergenceEvidencePath"].endswith("convergence-evidence.parquet")
-    assert payload["governedReportPath"].endswith("governed-report.json")
+    assert payload["outputs"]["noiseFloor"].endswith("noise-floor.parquet")
+    assert payload["outputs"]["replicationAllocation"].endswith("replication-allocation.json")
+    assert payload["outputs"]["outputSummary"].endswith("output-summary.parquet")
+    assert payload["outputs"]["convergenceEvidence"].endswith("convergence-evidence.parquet")
+    assert payload["outputs"]["governedReport"].endswith("governed-report.json")
     assert payload["inferenceStatus"] == "pilot_only"
 
 

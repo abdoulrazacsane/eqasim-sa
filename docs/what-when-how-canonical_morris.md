@@ -247,7 +247,7 @@ Open the pilot's `replication-allocation.json`. Like every analysis output, it
 lies in the current analysis generation: its path, relative to the campaign
 folder `mon-analyse-sa/campaigns/canonical-morris-pilot/`, is
 `outputs.replicationAllocation.path` in `analysis-generation.json` (the `analyze`
-JSON result gives its full path in `replicationAllocationPath`). Continue only
+JSON result gives its full path in `outputs.replicationAllocation`). Continue only
 if `status` is `recommended`. The `capped` and `infeasible` statuses require you
 to revise the budget or target precision.
 

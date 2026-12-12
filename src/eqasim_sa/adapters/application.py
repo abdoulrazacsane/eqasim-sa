@@ -37,6 +37,7 @@ from eqasim_sa.adapters.project_file import load_project_file
 from eqasim_sa.adapters.project_init import init_from_inputs, init_from_project
 from eqasim_sa.adapters.worker import ordered_results, worker_batches
 from eqasim_sa.cli import dispatch
+from eqasim_sa.core.analysis_outputs import analyze_payload
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import ArtifactSet, OutputDeclaration, analysis_identity
@@ -348,38 +349,22 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
             derived_workers=getattr(getattr(meta, "execution", None), "workers", 1),
         )
 
-    def path_of(role: str) -> str | None:
-        path = result.outputs.get(role)
-        return None if path is None else str(path)
-
-    return {
-        "status": "completed",
-        "path": path_of("indicators"),
-        "runs": result.runs,
-        "indicators": result.indicators,
-        "values": result.values,
-        "completionRate": result.completion_rate,
-        "expected": result.expected,
-        "completed": result.completed,
-        "missing": result.missing,
-        "failed": result.failed,
-        "dispersionPath": path_of("dispersion"),
-        "sensitivityMethod": result.sensitivity_method,
-        "sensitivityPath": path_of("sensitivity"),
-        "convergencePath": path_of("convergence"),
-        "rankReversalsPath": path_of("rankReversals"),
-        "byScramblePath": path_of("byScramble"),
-        "diagnosticsPath": path_of("diagnostics"),
-        "noiseFloorPath": path_of("noiseFloor"),
-        "replicationAllocationPath": path_of("replicationAllocation"),
-        "outputSummaryPath": path_of("outputSummary"),
-        "convergenceEvidencePath": path_of("convergenceEvidence"),
-        "governedReportPath": path_of("governedReport"),
-        "inferenceStatus": getattr(result, "inference_status", None),
-        "analyses": counts,
-        "warnings": list(warnings),
-        "error": None,
-    }
+    return analyze_payload(
+        "completed",
+        outputs={role: str(path) for role, path in result.outputs.items()},
+        runs=result.runs,
+        indicators=result.indicators,
+        values=result.values,
+        completionRate=result.completion_rate,
+        expected=result.expected,
+        completed=result.completed,
+        missing=result.missing,
+        failed=result.failed,
+        sensitivityMethod=result.sensitivity_method,
+        inferenceStatus=getattr(result, "inference_status", None),
+        analyses=counts,
+        warnings=list(warnings),
+    )
 
 
 def show_config_from_meta_config(path: Path) -> str:

@@ -440,12 +440,14 @@ atomiquement les sorties d'analyse. Les colonnes des sorties (`category`,
 méta-configuration courante : on peut donc les corriger après les runs. Les
 [scripts d'analyse](analysis-scripts.md) lus par les indicateurs s'exécutent
 ici, sur des copies des fichiers archivés, avec un cache sous
-`analyses-cache/`. Champs JSON : `status`, `path`, `runs`, `indicators`, `values`,
-`completionRate`, `expected`, `completed`, `missing`, `failed`,
-`dispersionPath`, `sensitivityMethod`, `sensitivityPath`, `convergencePath`,
-`rankReversalsPath`, `byScramblePath`, `diagnosticsPath`, `noiseFloorPath`,
-`replicationAllocationPath`, `outputSummaryPath`, `convergenceEvidencePath`,
-`governedReportPath`, `inferenceStatus`, `analyses`, `warnings`, `error`.
+`analyses-cache/`. Champs JSON, les mêmes en cas de succès et d'échec : `status`, `outputs`,
+`runs`, `indicators`, `values`, `completionRate`, `expected`, `completed`,
+`missing`, `failed`, `sensitivityMethod`, `inferenceStatus`, `analyses`,
+`warnings`, `error`. `outputs` associe chaque rôle publié au chemin absolu de
+son fichier, par exemple `{"indicators": "/…/indicators.parquet", "sensitivity": "/…/sobol-indices.parquet"}`.
+Il liste les rôles de `analysis-generation.json` : un rôle qui ne concerne pas
+la méthode, ou qui n'a pas été publié, est absent. Il vaut `{}` dans un
+résultat en échec, et `error` vaut `null` sinon.
 `warnings` liste les entrées altérées du cache d'analyse qui ont été supprimées
 puis recalculées (vide sinon). `analyses` associe à chaque analyse lue par un
 indicateur `{"computed": n, "cached": m}` : le nombre de runs dont le résultat
@@ -454,11 +456,10 @@ a été calculé en exécutant le script, et le nombre relus depuis
 a des résultats `computed`. Il vaut `{}` quand aucun indicateur ne lit de
 sortie d'analyse. Dans un résultat en échec, `analyses` vaut `{}` et
 `warnings` vaut `[]`.
-`rankReversalsPath`, `noiseFloorPath` et `replicationAllocationPath` sont
-propres à `canonical_morris` (le dernier à un pilote ; il vaut `null` en
-production) ; `byScramblePath` et `diagnosticsPath` sont propres à
-`multiscramble_sobol` ; `convergencePath` sert aux deux. Un chemin sans objet
-vaut `null`.
+Les rôles `rankReversals`, `noiseFloor` et `replicationAllocation` sont
+propres à `canonical_morris` (le dernier à un pilote ; il est absent en
+production) ; `byScramble` et `diagnostics` sont propres à
+`multiscramble_sobol` ; `convergence` sert aux deux.
 
 `inferenceStatus` vaut `incomplete_noninferential` quand des runs manquent ou
 ont échoué, `demonstration_noninferential` pour Grid, OAT discret et Sobol,
@@ -470,7 +471,7 @@ et pour Sobol multi-scramble.
 les sorties descriptives des runs terminés, même pour une campagne incomplète ou
 vide : `indicators.parquet`, `output-summary.parquet`, `governed-report.json`
 et `replication-dispersion.parquet` quand les seeds sont des réplications.
-Aucune table de sensibilité n'est publiée (`sensitivityMethod` vaut `null`), et
+Aucune table de sensibilité n'est publiée (`sensitivityMethod` vaut `null`, et `outputs` n'a pas de `sensitivity`), et
 `inferenceStatus` vaut `descriptive_noninferential`, ou
 `incomplete_noninferential` quand des runs manquent.
 

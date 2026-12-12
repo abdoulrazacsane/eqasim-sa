@@ -44,8 +44,18 @@
   `convergenceEvidence`, `governedReport`, `convergence`, `rankReversals`,
   `noiseFloor`, `replicationAllocation`, `byScramble`, `diagnostics`) are
   removed, as are `rankingPath` and `rankingSha256`, which repeated
-  `sensitivity`. The published tables and the JSON result of `analyze` do not
-  change.
+  `sensitivity`. The published tables do not change.
+- The JSON printed by `analyze` has one shape, on success and on failure:
+  `status`, `outputs`, `runs`, `indicators`, `values`, `completionRate`,
+  `expected`, `completed`, `missing`, `failed`, `sensitivityMethod`,
+  `inferenceStatus`, `analyses`, `warnings`, `error`. `outputs` maps each
+  published role to the absolute path of its file, and is `{}` on failure. It
+  replaces `path` (role `indicators`) and every `<role>Path` key
+  (`dispersion`, `sensitivity`, `convergence`, `rankReversals`, `byScramble`,
+  `diagnostics`, `noiseFloor`, `replicationAllocation`, `outputSummary`,
+  `convergenceEvidence`, `governedReport`); a role that does not apply is
+  absent instead of `null`. Read `outputs.<role>` where a script read one of
+  these keys.
 - `plot` and the Nantes protocol renderer refuse a version 8 manifest. For
   `grid`, `discrete_oat` and `sobol`, rerun `analyze`; if the runs were made by
   eqasim-sa 0.5.0 or earlier, `analyze` refuses them: make a new plan in a new

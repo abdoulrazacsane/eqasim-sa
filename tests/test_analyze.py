@@ -2826,13 +2826,15 @@ def test_cli_analyze_uses_injected_core_path_without_simulation(
         called.append(path)
         return {
             "status": "completed",
-            "path": "campaign/indicators.parquet",
+            "outputs": {
+                "indicators": "campaign/indicators.parquet",
+                "dispersion": "campaign/replication-dispersion.parquet",
+                "sensitivity": "campaign/discrete-oat-effects.parquet",
+            },
             "runs": 2,
             "indicators": 1,
             "values": 2,
-            "dispersionPath": "campaign/replication-dispersion.parquet",
             "sensitivityMethod": "discrete_oat",
-            "sensitivityPath": "campaign/discrete-oat-effects.parquet",
             "error": None,
         }
 
@@ -2875,10 +2877,10 @@ def test_adapter_preflights_current_plan_and_uses_committed_generation_paths(
     payload = analyze_from_meta_config(tmp_path / "changed-meta.yml")
     assert payload["values"] == 2
     # The payload reports a native path: compare its components, not separators.
-    dispersion = Path(payload["dispersionPath"])
+    dispersion = Path(payload["outputs"]["dispersion"])
     assert dispersion.name == "replication-dispersion.parquet"
     assert dispersion.parent.parent.parts[-2:] == ("analysis", "generations")
-    assert payload["sensitivityMethod"] is None and payload["sensitivityPath"] is None
+    assert payload["sensitivityMethod"] is None and "sensitivity" not in payload["outputs"]
     assert payload | {} == {
         **payload,
         "completionRate": 2 / 3,
@@ -3128,7 +3130,7 @@ def test_cli_analyze_reports_failure(
     assert status == 1
     assert json.loads(capsys.readouterr().out) == {
         "status": "failed",
-        "path": None,
+        "outputs": {},
         "runs": 0,
         "indicators": 0,
         "values": 0,
@@ -3137,19 +3139,8 @@ def test_cli_analyze_reports_failure(
         "completed": 0,
         "missing": 0,
         "failed": 0,
-        "dispersionPath": None,
         "sensitivityMethod": None,
-        "sensitivityPath": None,
-        "convergencePath": None,
-        "rankReversalsPath": None,
-        "byScramblePath": None,
-            "diagnosticsPath": None,
-            "noiseFloorPath": None,
-            "replicationAllocationPath": None,
-            "outputSummaryPath": None,
-            "convergenceEvidencePath": None,
-            "governedReportPath": None,
-            "inferenceStatus": None,
+        "inferenceStatus": None,
         "analyses": {},
         "warnings": [],
         "error": "missing age",
@@ -3193,7 +3184,7 @@ def test_cli_analyze_reports_complete_keyboard_interrupt_payload_and_returns_130
     assert status == 130
     assert json.loads(capsys.readouterr().out) == {
         "status": "failed",
-        "path": None,
+        "outputs": {},
         "runs": 0,
         "indicators": 0,
         "values": 0,
@@ -3202,19 +3193,8 @@ def test_cli_analyze_reports_complete_keyboard_interrupt_payload_and_returns_130
         "completed": 0,
         "missing": 0,
         "failed": 0,
-        "dispersionPath": None,
         "sensitivityMethod": None,
-        "sensitivityPath": None,
-        "convergencePath": None,
-        "rankReversalsPath": None,
-        "byScramblePath": None,
-            "diagnosticsPath": None,
-            "noiseFloorPath": None,
-            "replicationAllocationPath": None,
-            "outputSummaryPath": None,
-            "convergenceEvidencePath": None,
-            "governedReportPath": None,
-            "inferenceStatus": None,
+        "inferenceStatus": None,
         "analyses": {},
         "warnings": [],
         "error": "KeyboardInterrupt",
@@ -3267,9 +3247,9 @@ def test_analyze_adapter_passes_requested_method_and_exposes_sensitivity(
     payload = analyze_from_meta_config(Path("meta.yml"))
 
     assert seen["method"] == "discrete_oat"
-    assert payload["dispersionPath"] == str(result.outputs["dispersion"])
+    assert payload["outputs"]["dispersion"] == str(result.outputs["dispersion"])
     assert payload["sensitivityMethod"] == "discrete_oat"
-    assert payload["sensitivityPath"] == str(result.outputs["sensitivity"])
+    assert payload["outputs"]["sensitivity"] == str(result.outputs["sensitivity"])
 
 
 def test_analyze_adapter_requires_boolean_descriptive_mode() -> None:
@@ -3320,9 +3300,9 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
     )
     payload = analyze_from_meta_config(Path("meta.yml"))
     assert seen["bootstrap_resamples"] == 999 and seen["confidence_level"] == 0.95
-    assert payload["dispersionPath"] is None
+    assert "dispersion" not in payload["outputs"]
     assert payload["sensitivityMethod"] == "sobol"
-    assert payload["sensitivityPath"] == str(root / "sobol-indices.parquet")
+    assert payload["outputs"]["sensitivity"] == str(root / "sobol-indices.parquet")
 
 
 def _grid_with_factor(tmp_path: Path) -> Path:
