@@ -781,8 +781,8 @@ supprimiez. Ne supprimez rien pendant qu'une commande `run`, `check --smoke`,
 | Quoi | Quand le supprimer | Conséquence |
 | --- | --- | --- |
 | `<execution.scratch>/esa/<campaign>/` (ou tout `esa/`) | une fois les runs de la campagne terminés, ou après un échec | rien n'est perdu ; le run suivant de cette campagne reconstruit le cache synpp de chaque slot, donc son premier run par slot est plus lent. Gardez le dossier `execution.scratch` lui-même : il doit exister |
-| `analyses-cache/` (en entier, ou un `analyses-cache/<analysis>/`) | à tout moment | rien n'est perdu ; le prochain `analyze` relance les scripts pour chaque run |
-| `analysis/generations/<generationId>/` autre que la génération courante | à tout moment | retire un ancien résultat d'analyse. Supprimez le répertoire entier, jamais une partie |
+| `analyses-cache/` (en entier, ou un `analyses-cache/<analysis>/`) | quand aucun `analyze` ne tourne | rien n'est perdu ; le prochain `analyze` relance les scripts pour chaque run |
+| `analysis/generations/<generationId>/` autre que la génération courante | quand aucun `analyze` ni aucun `plot` ne tourne | retire un ancien résultat d'analyse. Supprimez le répertoire entier, jamais une partie |
 | fichiers `.t<8 hex>` et `.b<8 hex>` dans `logs/`, dossiers `.staging-<32 hex>/` et `.retired-<32 hex>/` dans `figures/` | ceux de `logs/` quand aucun `run` ne tourne, ceux de `figures/` quand aucun `plot` ne tourne | rien n'est perdu : ce sont des restes de commandes interrompues. Si `figures/<generationId>/` manque, `plot` le redessine |
 
 La génération courante est celle que désigne `generationPath` dans
