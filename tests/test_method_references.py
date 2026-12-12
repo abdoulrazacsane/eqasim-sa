@@ -13,6 +13,7 @@ from tests.method_references import (
     REFERENCES,
     analyzed_tables,
     fixed_software,
+    frozen_plan,
     plan_document,
     publication_document,
     sealed_plan,
@@ -39,6 +40,15 @@ def _assert_same_table(actual: pa.Table, expected: pa.Table, role: str) -> None:
         )
 
 
+def _assert_reference_tables(tables: dict[str, pa.Table], case: str) -> None:
+    expected = {
+        path.stem: read_parquet(path) for path in (REFERENCES / case).glob("*.parquet")
+    }
+    assert expected and set(tables) == set(expected)
+    for role, table in expected.items():
+        _assert_same_table(tables[role], table, role)
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_sealed_plan_is_unchanged(
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -61,18 +71,26 @@ def test_analysis_tables_are_unchanged(
 ) -> None:
     fixed_software(monkeypatch)
 
-    tables = analyzed_tables(tmp_path / "campaign", case)
+    _assert_reference_tables(analyzed_tables(tmp_path / "campaign", case), case)
 
-    expected = {
-        path.stem: read_parquet(path) for path in (REFERENCES / case).glob("*.parquet")
-    }
-    assert expected and set(tables) == set(expected)
-    for role, table in expected.items():
-        _assert_same_table(tables[role], table, role)
     expected_publication = REFERENCES / case / "publication.json"
     assert publication_document(tmp_path / "campaign") == expected_publication.read_text(
         encoding="utf-8"
     )
+
+
+def test_a_structured_sobol_plan_written_earlier_is_analyzed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``analyze`` refused this plan when its ``plan.json`` was frozen."""
+
+    case = "sobol-structured"
+    fixed_software(monkeypatch)
+    plan = frozen_plan(case)
+    expected = (REFERENCES / case / "plan.json").read_text(encoding="utf-8")
+    assert plan_document(plan) == expected
+
+    _assert_reference_tables(analyzed_tables(tmp_path / "campaign", case, plan), case)
 
 
 def test_every_reference_belongs_to_a_case() -> None:

@@ -368,16 +368,38 @@ def _json_table(document: object) -> pa.Table:
     )
 
 
-def analyzed_tables(root: Path, case: str) -> dict[str, pa.Table]:
+def frozen_plan(case: str) -> pa.Table:
+    """The table that ``plan_document`` froze in the ``plan.json`` of ``case``."""
+
+    document = json.loads((REFERENCES / case / "plan.json").read_bytes())
+    fields = [pa.field(name, kind, null) for name, kind, null in document["columns"]]
+    metadata = {
+        key.encode("utf-8"): value.encode("utf-8") for key, value in document["metadata"]
+    }
+    columns = zip(*document["rows"], strict=True)
+    return pa.Table.from_arrays(
+        [pa.array(column, field.type) for column, field in zip(columns, fields)],
+        schema=pa.schema(fields, metadata=metadata),
+    )
+
+
+def analyzed_tables(
+    root: Path, case: str, written: pa.Table | None = None
+) -> dict[str, pa.Table]:
     """Run ``analyze`` on real archives holding ``observations``: role -> table.
 
+    ``written`` is a plan made earlier, analyzed instead of a new one.
     The JSON outputs become tables. ``capturedRunSet`` is left out: it lists the
     archives, not results. So are the file digests of the governed report: they
     depend on the Parquet writer.
     """
 
     design = CASES[case](root)
-    build_plan(design)
+    if written is None:
+        build_plan(design)
+    else:
+        root.mkdir(parents=True)
+        pq.write_table(written, root / "plan.parquet")
     plan = read_parquet(root / "plan.parquet")
     evidence = replace(execution_evidence(design.context_hash), eqasim_sa_sha256=SHA256)
     factors = plan.column_names[plan.column_names.index("contextHash") + 1 :]

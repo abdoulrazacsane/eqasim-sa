@@ -71,7 +71,8 @@ Direct core Grid analysis validates schema-v3 metadata shape and labels but has 
 method design metadata or model configuration with which to bind payloads. Direct
 core analysis of demonstration Sobol requires its two sealed mappings to be equal,
 but its `designId` does not bind the payloads: the same change made to both
-mappings is detected by the CLI only. The CLI
+mappings is detected by the CLI only. The indices by label then stay the same, but
+the mapping from label to configuration read in the plan can be wrong. The CLI
 application preflight is authoritative for that full binding: it reconstructs
 every structured plan from the meta-configuration and the sealed
 `modelDocument` before core analysis. There is

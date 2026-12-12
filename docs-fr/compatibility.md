@@ -81,7 +81,8 @@ labels v3, mais ne dispose d'aucune métadonnée de méthode ni configuration mo
 pour lier les listes. L'analyse directe de Sobol de démonstration exige que ses
 deux correspondances scellées soient égales, mais son `designId` ne lie pas les
 listes : une même modification des deux correspondances n'est détectée que par la
-CLI. La vérification préalable de l'application (CLI) fait
+CLI. Les indices par label restent alors les mêmes, mais la correspondance entre
+label et configuration lue dans le plan peut être fausse. La vérification préalable de l'application (CLI) fait
 autorité pour cette liaison complète : elle reconstruit tout plan structuré
 depuis la méta-configuration et le
 `modelDocument` scellé avant l'analyse cœur.

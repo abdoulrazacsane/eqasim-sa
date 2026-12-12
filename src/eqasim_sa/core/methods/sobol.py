@@ -364,7 +364,7 @@ def _sobol_tables(
     validate_sobol_effective_hybrid_contrasts(projected, names)
     # ``designId`` identifies a position among the labels and does not bind the
     # configurations behind them. Those are compared above with the plan
-    # metadata, and their content enters every ``runId``.
+    # metadata, and each one enters the ``runId`` of the runs that use its label.
     hashed_design = {
         key: value for key, value in design.items() if key != "structuredFactors"
     }

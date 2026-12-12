@@ -1,12 +1,15 @@
 import copy
 import hashlib
+import itertools
 import json
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -429,9 +432,28 @@ def test_grid_analysis_rejects_structured_factor_semantic_tampering(
         )
 
 
-def _structured_sobol_campaign(root: Path, *, structured: bool = True) -> Path:
-    """A complete campaign; ``structured=False`` uses the labels as plain strings."""
+LABELS = ["default", "reduced", "age_priority"]
+SOBOL_SEEDS = (11, 12, 13)
 
+
+def _additive(row: dict) -> float:
+    return (LABELS.index(row["matching_attributes"]) + row["seed"] / 16) / 4
+
+
+def _structured_sobol_campaign(
+    root: Path,
+    *,
+    structured: bool = True,
+    factors: dict | None = None,
+    base_sample_size: int = 8,
+    response: Callable[[dict], float] = _additive,
+) -> Path:
+    """A complete campaign; ``structured=False`` uses the labels as plain strings.
+
+    ``response`` gives the indicator of a plan row, in [0, 1].
+    """
+
+    factors = {"matching_attributes": LABELS, **(factors or {})}
     descriptor = {
         "eqasimSourceSha256": "a",
         "dataManifestSha256": "b",
@@ -439,21 +461,21 @@ def _structured_sobol_campaign(root: Path, *, structured: bool = True) -> Path:
         "eqasimSaVersion": "0.3.0",
     }
     encoded = json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode()
-    support = ["default", "reduced", "age_priority"]
     design = SobolDesign(
         {
             "config": {
+                **{name: values[0] for name, values in factors.items()},
                 "matching_attributes": CONFIGURATIONS["default"]
                 if structured
-                else "default"
+                else "default",
             }
         },
-        {"matching_attributes": support},
-        (11, 12, 13),
+        factors,
+        SOBOL_SEEDS,
         hashlib.sha256(b"eqasim-sa:context:v3\0" + encoded).hexdigest(),
         descriptor,
         root,
-        base_sample_size=8,
+        base_sample_size=base_sample_size,
         design_seed=20260814,
         structured_factors={"matching_attributes": copy.deepcopy(CONFIGURATIONS)}
         if structured
@@ -462,8 +484,8 @@ def _structured_sobol_campaign(root: Path, *, structured: bool = True) -> Path:
     build_plan(design)
     table = pq.read_table(root / "plan.parquet")
     for row in {row["runId"]: row for row in table.to_pylist()}.values():
-        value = (support.index(row["matching_attributes"]) + row["seed"] / 16) / 4
-        write_artifact(root / "archives" / row["runId"], "age", tv_table(value))
+        archive = root / "archives" / row["runId"]
+        write_artifact(archive, "age", tv_table(response(row)))
         write_verified_run(
             root,
             RunRecord(
@@ -473,7 +495,7 @@ def _structured_sobol_campaign(root: Path, *, structured: bool = True) -> Path:
                 design.context_hash,
                 "node",
                 1.0,
-                {"matching_attributes": row["matching_attributes"]},
+                {name: row[name] for name in sorted(factors)},
             ),
         )
     return root
@@ -525,6 +547,114 @@ def test_structured_sobol_analysis_equals_the_one_with_plain_labels(
     levels = read_parquet(structured.outputs["levelSummary"])
     assert levels.equals(read_parquet(plain.outputs["levelSummary"]))
     assert set(CONFIGURATIONS) <= set(levels["level"].to_pylist())
+
+
+# Neither the labels nor the values of ``a`` are declared in sorted order.
+INTERACTION_DOMAINS = {
+    "a": [3, 1],
+    "matching_attributes": LABELS,
+    "seed": list(SOBOL_SEEDS),
+}
+
+
+def _interaction(row: dict) -> float:
+    """Each factor has its own effect, and the label interacts with ``a``."""
+
+    label = LABELS.index(row["matching_attributes"])
+    a = INTERACTION_DOMAINS["a"].index(row["a"])
+    return (4 * label + 3 * a + 6 * label * a + row["seed"] - 11) / 32
+
+
+def _rebuilt_indices(plan: pa.Table) -> dict[str, tuple[float, float]]:
+    """S1 and ST of ``_interaction``, from the factor columns and the roles alone.
+
+    The hybrids are rebuilt from the A and B rows: AB is A with the factor
+    taken from B, BA is B with the factor taken from A. The rows that carry the
+    AB and BA roles must hold these points.
+    """
+
+    names = list(INTERACTION_DOMAINS)
+    points = {
+        row["role"]: {name: row[name] for name in names} for row in plan.to_pylist()
+    }
+    size = sum(role.startswith("A:row:") for role in points)
+    a_rows, b_rows = (
+        [points[f"{matrix}:row:{index}"] for index in range(size)] for matrix in "AB"
+    )
+    f_a, f_b = (
+        np.array([_interaction(row) for row in rows]) for rows in (a_rows, b_rows)
+    )
+    both = np.concatenate((f_a, f_b))
+    mean, variance = both.mean(), both.var()
+    result = {}
+    for name in names:
+        ab_rows = [{**a, name: b[name]} for a, b in zip(a_rows, b_rows)]
+        ba_rows = [{**b, name: a[name]} for a, b in zip(a_rows, b_rows)]
+        for matrix, rows in (("AB", ab_rows), ("BA", ba_rows)):
+            for index, row in enumerate(rows):
+                assert points[f"{matrix}:factor:{name}:row:{index}"] == row
+        f_ab, f_ba = (
+            np.array([_interaction(row) for row in rows]) for rows in (ab_rows, ba_rows)
+        )
+        # Saltelli (2010) for S1 and Jansen (1999) for ST, each averaged over
+        # the two orientations of the pair (A, B).
+        first = (
+            np.mean((f_b - mean) * (f_ab - f_a)) + np.mean((f_a - mean) * (f_ba - f_b))
+        ) / (2 * variance)
+        total = (np.mean((f_a - f_ab) ** 2) + np.mean((f_b - f_ba) ** 2)) / (
+            4 * variance
+        )
+        result[name] = float(first), float(total)
+    return result
+
+
+def _exact_indices() -> dict[str, tuple[float, float]]:
+    """S1 and ST of ``_interaction`` over its whole grid, every point equally likely."""
+
+    names = list(INTERACTION_DOMAINS)
+    values = np.array(
+        [
+            _interaction(dict(zip(names, point)))
+            for point in itertools.product(*INTERACTION_DOMAINS.values())
+        ]
+    ).reshape([len(domain) for domain in INTERACTION_DOMAINS.values()])
+    result = {}
+    for axis, name in enumerate(names):
+        others = tuple(other for other in range(len(names)) if other != axis)
+        result[name] = (
+            float(values.mean(axis=others).var() / values.var()),
+            float(values.var(axis=axis).mean() / values.var()),
+        )
+    return result
+
+
+@pytest.mark.parametrize("structured", [True, False], ids=["structured", "plain"])
+def test_sobol_indices_match_an_independent_calculation(
+    tmp_path: Path, structured: bool
+) -> None:
+    root = _structured_sobol_campaign(
+        tmp_path / "sobol",
+        structured=structured,
+        factors={"a": INTERACTION_DOMAINS["a"]},
+        base_sample_size=1024,
+        response=_interaction,
+    )
+
+    table = read_parquet(_analyze_structured_sobol(root).outputs["sensitivity"])
+    published = {
+        row["factor"]: (row["first_order"], row["total_order"])
+        for row in table.to_pylist()
+    }
+
+    rebuilt = _rebuilt_indices(pq.read_table(root / "plan.parquet"))
+    exact = _exact_indices()
+    assert set(published) == set(rebuilt) == set(exact)
+    for name, indices in published.items():
+        # The same sum, up to the rounding of the archived values.
+        assert indices == pytest.approx(rebuilt[name], rel=0, abs=1e-12), name
+        # The sampling error at N = 1024: over 60 design seeds, its largest value
+        # for any of these six indices was 0.0072.
+        assert indices == pytest.approx(exact[name], rel=0, abs=0.015), name
 
 
 LABEL_SCRIPT = """\
@@ -658,8 +788,9 @@ def test_structured_sobol_cli_preflight_rejects_tampering(
     target: str,
     configuration: str,
 ) -> None:
-    """The command line rebuilds the plan from the configuration: every runId
-    binds the payloads, even when the configuration is altered like the plan."""
+    """The command line rebuilds the plan from the configuration. A payload
+    enters only the ``runId`` of the runs that use its label: that is enough to
+    refuse a configuration altered like the plan, since runs use ``reduced``."""
 
     meta = structured_meta(tmp_path)
     document = yaml.safe_load(meta.read_text())
