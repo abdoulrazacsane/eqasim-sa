@@ -1,0 +1,56 @@
+{
+ "analysisOptions": {
+  "bootstrapResamples": 101,
+  "campaign": "references",
+  "completenessThreshold": 1.0,
+  "confidenceLevel": 0.95,
+  "convergenceCheckpoints": [
+   2,
+   3,
+   4
+  ],
+  "descriptiveOnly": false,
+  "method": "canonical_morris",
+  "screeningTopK": 1,
+  "seedRole": "replication"
+ },
+ "numericalEngine": {
+  "analyzeApi": "SALib.analyze.morris.analyze",
+  "analyzeOptions": {
+   "conf_level": 0.95,
+   "num_levels": 4,
+   "num_resamples": 2,
+   "print_to_console": false,
+   "scaled": false,
+   "seed": 0
+  },
+  "estimator": "salib-morris-mu-mu-star-sigma-v1",
+  "library": "SALib",
+  "sampleApi": "SALib.sample.morris.sample",
+  "sampleCalls": [
+   {
+    "N": 12,
+    "local_optimization": true,
+    "num_levels": 4,
+    "optimal_trajectories": 4,
+    "seed": 20260846
+   }
+  ],
+  "seedMapping": "signed-int64-mod-2^64-v1",
+  "version": "1.5.2"
+ },
+ "outputs": {
+  "capturedRunSet": "captured-run-set.json",
+  "convergence": "canonical-morris-convergence.parquet",
+  "convergenceEvidence": "convergence-evidence.parquet",
+  "dispersion": "replication-dispersion.parquet",
+  "governedReport": "governed-report.json",
+  "indicators": "indicators.parquet",
+  "noiseFloor": "noise-floor.parquet",
+  "outputSummary": "output-summary.parquet",
+  "rankReversals": "canonical-morris-rank-reversals.parquet",
+  "replicationAllocation": "replication-allocation.json",
+  "sensitivity": "canonical-morris-ranking.parquet"
+ },
+ "sensitivityMethod": "canonical_morris"
+}

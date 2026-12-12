@@ -1,0 +1,75 @@
+{
+ "analysisOptions": {
+  "bootstrapResamples": null,
+  "campaign": "references",
+  "completenessThreshold": 1.0,
+  "confidenceLevel": 0.95,
+  "convergenceCheckpoints": null,
+  "descriptiveOnly": false,
+  "method": "multiscramble_sobol",
+  "screeningTopK": null,
+  "seedRole": "factor"
+ },
+ "numericalEngine": {
+  "analyzeApi": "SALib.analyze.sobol.analyze",
+  "analyzeOptions": {
+   "calc_second_order": false,
+   "conf_level": 0.95,
+   "keep_resamples": false,
+   "n_processors": null,
+   "num_resamples": 2,
+   "parallel": false,
+   "print_to_console": false,
+   "seed": 0
+  },
+  "estimator": "symmetric-forward-reverse-salib-v1",
+  "library": "SALib",
+  "sampleApi": "SALib.sample.sobol.sample",
+  "sampleCalls": [
+   {
+    "N": 8,
+    "calc_second_order": true,
+    "scramble": true,
+    "seed": 22,
+    "skip_values": 0
+   },
+   {
+    "N": 8,
+    "calc_second_order": true,
+    "scramble": true,
+    "seed": 2,
+    "skip_values": 0
+   },
+   {
+    "N": 8,
+    "calc_second_order": true,
+    "scramble": true,
+    "seed": 24,
+    "skip_values": 0
+   },
+   {
+    "N": 8,
+    "calc_second_order": true,
+    "scramble": true,
+    "seed": 13,
+    "skip_values": 0
+   }
+  ],
+  "uncertainty": "independent-scrambles-student-t-v1",
+  "version": "1.5.2"
+ },
+ "outputs": {
+  "byScramble": "multiscramble-sobol-by-scramble.parquet",
+  "capturedRunSet": "captured-run-set.json",
+  "convergence": "multiscramble-sobol-convergence.parquet",
+  "convergenceEvidence": "convergence-evidence.parquet",
+  "diagnostics": "multiscramble-sobol-diagnostics.parquet",
+  "governedReport": "governed-report.json",
+  "indicators": "indicators.parquet",
+  "levelSummary": "level-summary.parquet",
+  "outputSummary": "output-summary.parquet",
+  "sensitivity": "multiscramble-sobol-indices.parquet",
+  "varianceShare": "factor-variance-share.parquet"
+ },
+ "sensitivityMethod": "multiscramble_sobol"
+}

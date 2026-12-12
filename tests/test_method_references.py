@@ -15,6 +15,7 @@ from tests.method_references import (
     analyzed_tables,
     fixed_software,
     plan_document,
+    publication_document,
     refusal_document,
     sealed_plan,
 )
@@ -74,6 +75,10 @@ def test_analysis_tables_are_unchanged(
     assert expected and set(tables) == set(expected)
     for role, table in expected.items():
         _assert_same_table(tables[role], table, role)
+    expected_publication = REFERENCES / case / "publication.json"
+    assert publication_document(tmp_path / "campaign") == expected_publication.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_every_reference_belongs_to_a_case() -> None:

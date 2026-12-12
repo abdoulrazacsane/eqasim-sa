@@ -21,6 +21,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+import eqasim_sa.adapters.meta_config  # noqa: F401  (see fixed_software)
 import eqasim_sa.core.indicators as indicators_module
 import eqasim_sa.core.software_identity as software_module
 from eqasim_sa.core.analyze import analyze
@@ -58,6 +59,11 @@ def fixed_software(monkeypatch: pytest.MonkeyPatch) -> None:
     The package root and the source states stay real, because the analysis
     verifies them. An indicator definition records the digest of its own source
     file: it is fixed too.
+
+    Limit: a module first imported while the patch is active would keep the
+    fixed function afterwards. ``analyze`` and ``meta_config``, the two users of
+    ``read_software_identity``, are therefore imported at the top of this file;
+    import any new user there too.
     """
 
     real = software_module.read_software_identity
@@ -109,19 +115,27 @@ def _sealed(original: Design, primary: str = "age", **changes) -> Design:  # typ
     )
 
 
+# Seeds, scramble seeds and factor levels are unsorted wherever that is valid: the
+# plan follows the declared order, and a sort would go unnoticed otherwise. The
+# levels of ``discrete_oat``, the convergence checkpoints and the base sample
+# sizes have to be ascending.
+
+
 def _grid(root: Path) -> Design:
-    return _sealed(design(root))
+    return _sealed(
+        design(root, factors={"b": ["y", "z", "x"], "a": [2, 1]}, seeds=(42, 41))
+    )
 
 
 def _grid_structured(root: Path) -> Design:
     original = _grid_design(root)
     return _sealed(
-        original, factors={**original.factors, "a": [1, 2]}, seeds=(41, 42)
+        original, factors={**original.factors, "a": [2, 1]}, seeds=(42, 41)
     )
 
 
 def _discrete_oat(root: Path) -> Design:
-    return _sealed(discrete_oat_design(root))
+    return _sealed(discrete_oat_design(root, seeds=(42, 41)))
 
 
 def _morris(root: Path) -> Design:
@@ -130,13 +144,14 @@ def _morris(root: Path) -> Design:
 
     return canonical_design(
         root,
-        design_seed=20260837,
+        design_seed=20260846,
         factors={
             "b": ["low", "middle", "high"],
-            "a": [10, 20],
-            "c": [0.5, 1.5, 4.0],
+            "a": [20, 10],
+            "c": [1.5, 4.0, 0.5],
             "d": [1, 2],
         },
+        seeds=(42, 41),
         trajectories=4,
         convergence_checkpoints=(2, 3, 4),
         screening_top_k=1,
@@ -164,8 +179,20 @@ def _canonical_morris_production(root: Path) -> Design:
     return _sealed(original, "value", scientific_contract=contract)
 
 
+# With this seed no two factors have equal total orders up to rounding, and some
+# bootstrap resamples are degenerate. Keep it so.
+SOBOL_SEED = 20260819
+
+
 def _sobol(root: Path) -> Design:
-    return _sealed(sobol_design(root))
+    return _sealed(
+        sobol_design(
+            root,
+            factors={"b": ["y", "z", "x"], "a": [2, 1]},
+            seeds=(103, 101, 102),
+            design_seed=SOBOL_SEED,
+        )
+    )
 
 
 def _sobol_structured(root: Path) -> Design:
@@ -173,7 +200,9 @@ def _sobol_structured(root: Path) -> Design:
         sobol_design(
             root,
             base_config={"config": {"a": 1, "matching_attributes": ["sex"]}},
-            factors={"matching_attributes": list(CONFIGURATIONS), "a": [1, 2]},
+            factors={"matching_attributes": list(CONFIGURATIONS), "a": [2, 1]},
+            seeds=(103, 101, 102),
+            design_seed=SOBOL_SEED,
             structured_factors={"matching_attributes": copy.deepcopy(CONFIGURATIONS)},
         )
     )
@@ -197,22 +226,26 @@ def _multiscramble(root: Path, support: list, objective: str, **changes) -> Desi
     charter["decision"]["practical_tolerance"] = 0.5 if objective == "ff" else None
     inventory = charter["uncertainty"]["inventory"]["parameters"]
     inventory.insert(1, {**inventory[0], "name": "b"})
+    factors, seeds = {"a": [1, 0], "b": support}, (20, 10)
+    parameter_a, parameter_seed = contract["parameters"]
+    parameter_a["support"], parameter_seed["support"] = factors["a"], list(seeds)
     contract["parameters"].insert(
         1, {"name": "b", "support": support, "distribution": distribution}
     )
     return _sealed(
         original,
-        factors={**original.factors, "b": support},
+        factors=factors,
+        seeds=seeds,
         distributions={**original.distributions, "b": distribution},
         scientific_contract=contract,
         base_sample_sizes=(4, 8),
-        scramble_seeds=(13, 20, 22, 27),
+        scramble_seeds=(22, 2, 24, 13),
         **changes,
     )
 
 
 def _multiscramble_sobol(root: Path) -> Design:
-    return _multiscramble(root, [0.5, 1.5, 4.0], "fp")
+    return _multiscramble(root, [1.5, 4.0, 0.5], "fp")
 
 
 def _multiscramble_sobol_structured(root: Path) -> Design:
@@ -279,8 +312,12 @@ def observations(plan: pa.Table) -> list[tuple[str, str, float]]:
     The first is additive in the factor ranks. The second has an interaction
     and an additive seed term. The third has a slope per factor that depends on
     the seed: without it every ``seed_std`` and reversal probability is zero.
-    The divisor is a power of two, so every value, and the total variation that
-    reproduces it, is exact in binary.
+    The divisor is a power of two, so every value is exact in binary. The total
+    variation read back from the archive may differ from it by one rounding
+    (about 6e-17): the indicator normalizes its columns with two divisions.
+    Morris bootstrap ranks, reversal and tie probabilities compare effects for
+    exact equality, so they depend on these roundings. They only use IEEE
+    divisions and correctly rounded sums, the same on every machine.
     """
 
     declared = json.loads(plan.schema.metadata[b"outputsDeclaration"])
@@ -397,6 +434,27 @@ def analyzed_tables(root: Path, case: str) -> dict[str, pa.Table]:
     return tables
 
 
+def publication_document(root: Path) -> str:
+    """What identifies the analysis published under ``root``, as JSON.
+
+    ``analysisOptions`` and ``numericalEngine`` enter ``generationId``: they are
+    compared exactly. The identifier itself depends on the Parquet writer.
+    """
+
+    manifest = json.loads((root / "analysis-generation.json").read_bytes())
+    provenance = manifest["provenance"]
+    document = {
+        "sensitivityMethod": manifest["sensitivityMethod"],
+        "analysisOptions": provenance["analysisOptions"],
+        "numericalEngine": provenance["numericalEngine"],
+        "outputs": {
+            role: Path(record["path"]).name
+            for role, record in manifest["outputs"].items()
+        },
+    }
+    return json.dumps(document, indent=1, sort_keys=True, allow_nan=False) + "\n"
+
+
 def refusal_document(root: Path, case: str) -> str:
     """The message ``analyze`` refuses ``case`` with, as JSON."""
 
@@ -420,6 +478,7 @@ def write_references(destination: Path) -> None:
                 texts["refusal.json"] = refusal_document(root / "analysis", case)
             else:
                 tables = analyzed_tables(root / "analysis", case)
+                texts["publication.json"] = publication_document(root / "analysis")
         for name, text in texts.items():
             (folder / name).write_bytes(text.encode("utf-8"))
         for role, table in tables.items():
