@@ -79,6 +79,12 @@
   path. It replaces `path` and the `*_path` fields, and a role that was not
   published is absent instead of `None`.
 
+### Documentation
+
+- The public interface is now stated in the release compatibility page: the
+  command line and its JSON, the YAML files, and the published file formats.
+  The Python modules are internal and may change without notice.
+
 ### Limits
 
 - Archive folders left by an interrupted run of 0.6.0 or earlier

@@ -62,7 +62,7 @@ is claimed until CI has run.
 
 ```
 uv run --locked --extra test pytest
-uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
+uvx ruff@0.17.7 check src tests protocols --select F401,F841,F811 --no-cache
 ```
 
 Before proposing a release, run the complete baseline:
@@ -70,7 +70,7 @@ Before proposing a release, run the complete baseline:
 ```
 uv lock --check
 uv run --locked --extra test pytest
-uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
+uvx ruff@0.17.7 check src tests protocols --select F401,F841,F811 --no-cache
 git diff --check
 uv build
 uv run --locked python .github/scripts/verify_release_wheel.py dist/eqasim_sa-0.6.0-py3-none-any.whl

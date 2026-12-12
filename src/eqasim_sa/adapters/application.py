@@ -34,7 +34,7 @@ from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters.plot import plot_from_meta_config
 from eqasim_sa.adapters.meta_config_defaults import resolve_meta_config_document
 from eqasim_sa.adapters.project_file import load_project_file
-from eqasim_sa.adapters.project_init import init_from_inputs, init_from_project
+from eqasim_sa.adapters.project_init import init_from_project
 from eqasim_sa.adapters.worker import ordered_results, worker_batches
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analysis_outputs import analyze_payload

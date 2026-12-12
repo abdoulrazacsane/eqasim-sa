@@ -440,14 +440,20 @@ atomiquement les sorties d'analyse. Les colonnes des sorties (`category`,
 méta-configuration courante : on peut donc les corriger après les runs. Les
 [scripts d'analyse](analysis-scripts.md) lus par les indicateurs s'exécutent
 ici, sur des copies des fichiers archivés, avec un cache sous
-`analyses-cache/`. Champs JSON, les mêmes en cas de succès et d'échec : `status`, `outputs`,
-`runs`, `indicators`, `values`, `completionRate`, `expected`, `completed`,
-`missing`, `failed`, `sensitivityMethod`, `inferenceStatus`, `analyses`,
-`warnings`, `error`. `outputs` associe chaque rôle publié au chemin absolu de
-son fichier, par exemple `{"indicators": "/…/indicators.parquet", "sensitivity": "/…/sobol-indices.parquet"}`.
-Il liste les rôles de `analysis-generation.json` : un rôle qui ne concerne pas
-la méthode, ou qui n'a pas été publié, est absent. Il vaut `{}` dans un
-résultat en échec, et `error` vaut `null` sinon.
+`analyses-cache/`. Champs JSON, les mêmes en cas de succès et d'échec :
+`status`, `outputs`, `runs`, `indicators`, `values`, `completionRate`,
+`expected`, `completed`, `missing`, `failed`, `sensitivityMethod`,
+`inferenceStatus`, `analyses`, `warnings`, `error`. `outputs` associe chaque
+rôle publié au chemin absolu de son fichier dans
+`analysis/generations/<generationId>/` de la campagne ; par exemple, avec un
+dossier de campagne `/data/campaign` donné à titre d'illustration,
+`{"indicators":
+"/data/campaign/analysis/generations/<id>/indicators.parquet", "sensitivity":
+"/data/campaign/analysis/generations/<id>/sobol-indices.parquet"}`, où `<id>`
+désigne l'identifiant de la génération. Il liste les rôles de
+`analysis-generation.json` : un rôle qui ne concerne pas la méthode, ou qui n'a
+pas été publié, est absent. Il vaut `{}` dans un résultat en échec, et `error`
+vaut `null` sinon.
 `warnings` liste les entrées altérées du cache d'analyse qui ont été supprimées
 puis recalculées (vide sinon). `analyses` associe à chaque analyse lue par un
 indicateur `{"computed": n, "cached": m}` : le nombre de runs dont le résultat

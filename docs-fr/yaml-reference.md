@@ -992,9 +992,12 @@ Seuls `file` et `separator` déterminent ce qui est archivé : seules ces deux
 clés, avec le nom de la sortie, sont scellées dans le plan (un fichier qui n'est
 pas un fichier `.csv` est scellé avec le séparateur inutilisé `,`). `category`,
 `simulated` et `references` relèvent de l'analyse : vous pouvez les ajouter ou
-les corriger après les runs et recalculer l'analyse sans rien relancer.
-Ajouter, retirer ou renommer une sortie, ou changer son `file` ou son
-`separator`, demande une nouvelle campagne ; reprendre l'ancienne s'arrête avec
+les corriger après les runs et recalculer l'analyse sans rien relancer, sauf
+pour l'indicateur primaire d'un plan `canonical_morris` ou `multiscramble_sobol` :
+sa définition est scellée avec la charte, et `analyze` s'arrête avec `current
+primary indicator definition does not match the sealed scientific plan` si vous
+la modifiez. Ajouter, retirer ou renommer une sortie, ou changer son `file` ou
+son `separator`, demande une nouvelle campagne ; reprendre l'ancienne s'arrête avec
 un message tel que `output 'age' changed since plan: separator`.
 
 ### Colonnes lues par les indicateurs

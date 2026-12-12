@@ -11,8 +11,8 @@ import pyarrow.parquet as pq
 import pytest
 import yaml
 
-from eqasim_sa.adapters.application import init_from_inputs, main
-from eqasim_sa.adapters.project_init import init_from_project
+from eqasim_sa.adapters.application import main
+from eqasim_sa.adapters.project_init import init_from_inputs, init_from_project
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters.meta_config_defaults import DEFAULT_INVOCATION
 from eqasim_sa.cli import dispatch, parser

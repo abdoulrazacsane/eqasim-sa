@@ -10,6 +10,13 @@ eqasim folder, reads the project file `eqasim-sa.yml`, and names configurations
 as `uv run eqasim-sa plan 01-grid`. The Python parser and analysis code are authoritative. There is no backward compatibility:
 only the current formats are read, and nothing is migrated.
 
+## Public interface
+
+The command line and its JSON output, the YAML files (`eqasim-sa.yml`, the
+meta-configurations, the plans), and the published file formats (plans, run
+archives, analysis generations) are the public interface of `eqasim-sa`. The
+Python modules are internal and may change without notice.
+
 ## Command line
 
 0.5.0 changed the command line only; the meta-configurations, plans, run
@@ -129,7 +136,8 @@ excluded from FP/FF decision ranks.
 backend (the GitHub Actions CI workflow `.github/workflows/tests.yml` runs the
 test suite on Ubuntu,
 macOS, and Windows with Python 3.13 and 3.14, and no Windows or macOS result is
-claimed until CI has run); `slurm` is Linux only.
+claimed until CI has run); `slurm` is Linux only and has not been validated on
+a real cluster.
 Plans and their evidence use exactly the domains below:
 
 | Domain | Current |

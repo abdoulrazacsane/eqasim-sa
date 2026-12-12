@@ -435,14 +435,19 @@ analysis outputs. The output columns (`category`, `simulated`, `references`)
 and the indicators are read from the current meta-configuration, so they can be
 corrected after the runs. The [analysis scripts](analysis-scripts.md) read by
 indicators run here, on copies of the archived files, with a cache under
-`analyses-cache/`. JSON fields, the same on success and on failure: `status`, `outputs`, `runs`,
-`indicators`, `values`, `completionRate`, `expected`, `completed`, `missing`,
-`failed`, `sensitivityMethod`, `inferenceStatus`, `analyses`, `warnings`,
-`error`. `outputs` maps each published role to the absolute path of its file,
-for instance `{"indicators": "/…/indicators.parquet", "sensitivity": "/…/sobol-indices.parquet"}`.
-It lists the roles of `analysis-generation.json`, so a role that does not apply
-to the method, or that was not published, is absent. It is `{}` in a failed
-result, and `error` is `null` otherwise.
+`analyses-cache/`. JSON fields, the same on success and on failure: `status`,
+`outputs`, `runs`, `indicators`, `values`, `completionRate`, `expected`,
+`completed`, `missing`, `failed`, `sensitivityMethod`, `inferenceStatus`,
+`analyses`, `warnings`, `error`. `outputs` maps each published role to the
+absolute path of its file in `analysis/generations/<generationId>/` of the
+campaign; for instance, with an illustrative campaign folder `/data/campaign`,
+`{"indicators":
+"/data/campaign/analysis/generations/<id>/indicators.parquet", "sensitivity":
+"/data/campaign/analysis/generations/<id>/sobol-indices.parquet"}`, where `<id>`
+stands for the generation identifier. It lists the roles of
+`analysis-generation.json`, so a role that does not apply to the method, or
+that was not published, is absent. It is `{}` in a failed result, and `error`
+is `null` otherwise.
 `warnings` lists altered analysis cache entries that were removed and
 recomputed (empty otherwise). `analyses` maps each analysis read by an
 indicator to `{"computed": n, "cached": m}`: the number of runs whose result

@@ -12,6 +12,13 @@ eqasim-sa s'installe dans le dossier eqasim, lit le fichier de projet
 d'analyse font foi. Il n'y a aucune rétrocompatibilité : seuls les formats
 courants sont lus et rien n'est migré.
 
+## Interface publique
+
+La ligne de commande et sa sortie JSON, les fichiers YAML (`eqasim-sa.yml`, les
+méta-configurations, les plans) et les formats de fichiers publiés (plans,
+archives de run, générations d'analyse) forment l'interface publique
+d'`eqasim-sa`. Les modules Python sont internes et peuvent changer sans préavis.
+
 ## Ligne de commande
 
 La 0.5.0 ne change que la ligne de commande ; les méta-configurations, les
@@ -138,7 +145,8 @@ actionnable et exclue des rangs de décision FP/FF.
 backend `local` (le flux d'intégration continue GitHub Actions
 `.github/workflows/tests.yml` exécute la suite de tests sous Ubuntu, macOS et Windows avec
 Python 3.13 et 3.14, et aucun résultat Windows ou macOS n'est revendiqué tant que l'intégration continue n'a
-pas tourné) ; `slurm` est réservé à Linux. Les plans et leurs preuves utilisent exactement les domaines
+pas tourné) ; `slurm` est réservé à Linux et n'a pas été validé sur un vrai
+cluster. Les plans et leurs preuves utilisent exactement les domaines
 ci-dessous :
 
 | Domaine | Courant |

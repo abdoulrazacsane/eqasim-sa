@@ -17,11 +17,11 @@ from eqasim_sa.adapters.analysis_execution import AnalysisCache, environment_dig
 from eqasim_sa.adapters import checks
 from eqasim_sa.adapters.application import (
     analyze_from_meta_config,
-    init_from_inputs,
     plan_from_meta_config,
     run_from_meta_config,
 )
 from eqasim_sa.adapters.campaign_design import _design
+from eqasim_sa.adapters.project_init import init_from_inputs
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.indicators import analysis_identity
 from eqasim_sa.core.plan import load_run_specs

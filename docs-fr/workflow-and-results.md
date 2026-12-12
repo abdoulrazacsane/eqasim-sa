@@ -686,13 +686,15 @@ leases sont libérées : un nouveau `run` pourrait utiliser le même cache en m�
 temps. Sur la machine du `run` tué :
 
 ```bash
-ps -eo pid,pgid,args | grep -- '--working-directory .*[e]sa/<campaign>/'
+ps -eww -o pid,pgid,args | grep -- '--working-directory .*[e]sa/<campaign>/'
 kill -- -<PGID>
 ```
 
 La première commande liste les processus eqasim de la campagne ; si elle
-n'affiche rien, il n'y a rien à faire. Sinon, vérifiez qu'aucun autre `run` de
-cette campagne ne les possède, donnez leur deuxième colonne comme `<PGID>` à la
+n'affiche rien, il n'y a rien à faire. Sinon, vérifiez que le chemin affiché se
+trouve sous l'`execution.scratch` de cette campagne, car une campagne du même
+nom dans une autre étude correspond aussi, et qu'aucun autre `run` de cette
+campagne ne possède les processus. Donnez leur deuxième colonne comme `<PGID>` à la
 seconde commande, qui arrête tout le groupe de processus (`kill -9 -- -<PGID>`
 s'il reste), puis listez de nouveau. Sous Windows, ces processus se terminent
 avec le processus eqasim-sa. Relancez ensuite la même commande :

@@ -295,7 +295,7 @@ the [practical structured-configurations tutorial](docs/structured-configuration
 - [Workflow and results](docs/workflow-and-results.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Glossary](docs/glossary.md)
-- [Release compatibility](docs/compatibility.md)
+- [Release compatibility and public interface](docs/compatibility.md)
 - [Development guide](docs/development-guide.md)
 
 ## Contributing

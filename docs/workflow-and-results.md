@@ -677,13 +677,15 @@ released: a new `run` could use the same cache at the same time. On the machine
 of the killed `run`:
 
 ```bash
-ps -eo pid,pgid,args | grep -- '--working-directory .*[e]sa/<campaign>/'
+ps -eww -o pid,pgid,args | grep -- '--working-directory .*[e]sa/<campaign>/'
 kill -- -<PGID>
 ```
 
 The first command lists the eqasim processes of the campaign; nothing to do
-when it prints nothing. Otherwise, check that no other `run` of this campaign
-owns them, give their second column as `<PGID>` to the second command, which
+when it prints nothing. Otherwise, check that the printed path is under this
+campaign's `execution.scratch`, because a campaign of the same name in another
+study also matches, and that no other `run` of this campaign owns the
+processes. Give their second column as `<PGID>` to the second command, which
 stops the whole process group (`kill -9 -- -<PGID>` if it stays), and list
 again. On Windows, these processes end with the eqasim-sa process. Then run the
 same command again:
