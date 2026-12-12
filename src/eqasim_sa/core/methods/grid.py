@@ -48,11 +48,14 @@ class Grid:
 
     name = "grid"
     label = "Grid"
+    request_subject = "grid"
     domain = b"eqasim-sa:design:grid:v1\0"
     seed_role: str | None = None
     scientific = False
     requires_complete = False
     requires_indicator = False
+    distinct_levels = False
+    accepts_reordered_rows = False
     formula = "R*prod(L)"
 
     def validate_options(self, options: object) -> None:

@@ -145,8 +145,6 @@ def _unregistered_inputs(meta, method: str) -> dict | None:  # type: ignore[no-u
 
     if method == "canonical_morris":
         return {"D": len(meta.factors), "T": meta.trajectories, "R": len(meta.seeds)}
-    if method == "sobol":
-        return {"D": len(meta.factors) + 1, "N": meta.base_sample_size}
     if method == "multiscramble_sobol":
         return {
             "D": len(meta.factors) + 1,

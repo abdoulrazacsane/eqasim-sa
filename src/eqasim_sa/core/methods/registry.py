@@ -13,7 +13,8 @@ from types import MappingProxyType
 from eqasim_sa.core.methods.discrete_oat import DiscreteOAT
 from eqasim_sa.core.methods.grid import Grid
 from eqasim_sa.core.methods.method import Method
+from eqasim_sa.core.methods.sobol import Sobol
 
 METHODS: Mapping[str, Method] = MappingProxyType(
-    {method.name: method for method in (Grid(), DiscreteOAT())}
+    {method.name: method for method in (Grid(), DiscreteOAT(), Sobol())}
 )

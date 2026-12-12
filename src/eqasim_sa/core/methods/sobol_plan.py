@@ -1,12 +1,11 @@
 """Plan generation and validation for single-scramble Sobol designs."""
 
-from __future__ import annotations
-
 import math
-
-from scipy.stats import qmc
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 from eqasim_sa.core.methods.common import MAX_BOOTSTRAP_WORK_CELLS
+from eqasim_sa.core.methods.method import Position
 
 SOBOL_DOMAIN = b"eqasim-sa:design:sobol:v1\0"
 
@@ -24,46 +23,65 @@ def validate_sobol_bootstrap_work(
         )
 
 
-def _sobol_positions(design: SobolDesign, names: tuple[str, ...]):  # type: ignore[no-untyped-def]
-    domains = {**design.factors, "seed": list(design.seeds)}
-    definition = {
-        "baseSampleSize": design.base_sample_size,
-        "designSeed": design.design_seed,
-        "scramble": True,
-        "bits": 64,
-        "mapping": "equal-width-v1",
-        "factors": [{"name": name, "values": domains[name]} for name in names],
-    }
+@dataclass(frozen=True)
+class SobolDefinition:
+    """What draws the positions, and what their ``designId`` binds.
+
+    ``design`` is the sealed design without its ``structuredFactors``.
+    ``designId`` identifies a position among the labels and does not bind the
+    configurations behind them. The analysis compares those with the plan
+    metadata, and each one enters the ``runId`` of the runs that use its label.
+    """
+
+    design: dict
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The sorted factors, the special factor ``seed`` included."""
+
+        return tuple(factor["name"] for factor in self.design["factors"])
+
+
+def _sobol_positions(definition: SobolDefinition) -> Iterator[Position]:
+    """The A and B points of each row of the sample, and their hybrids. Planning
+    and analysis both draw them here."""
+
+    # Not at the top: the registry of the methods must not load scipy.
+    from scipy.stats import qmc
+
+    design, names = definition.design, definition.names
+    domains = [factor["values"] for factor in design["factors"]]
     sample = qmc.Sobol(
         d=2 * len(names),
         scramble=True,
         bits=64,
-        rng=design.design_seed,
+        rng=design["designSeed"],
         optimization=None,
-    ).random_base2(m=design.base_sample_size.bit_length() - 1)
-    indices = [
+    ).random_base2(m=design["baseSampleSize"].bit_length() - 1)
+    projected = [
         tuple(
-            math.floor(float(value) * len(domains[name]))
-            for name, value in zip(names * 2, row)
+            values[math.floor(float(value) * len(values))]
+            for values, value in zip(domains * 2, point)
         )
-        for row in sample
+        for point in sample
     ]
-    validate_sobol_effective_hybrid_contrasts(indices, names)
-    for row_index, point in enumerate(indices):
+    validate_sobol_effective_hybrid_contrasts(projected, names)
+    seed = names.index("seed")
+    for row, point in enumerate(projected):
         a, b = point[: len(names)], point[len(names) :]
-        positions = [(f"A:row:{row_index}", a), (f"B:row:{row_index}", b)]
+        positions = [(f"A:row:{row}", a), (f"B:row:{row}", b)]
         for index, name in enumerate(names):
-            ab, ba = list(a), list(b)
-            ab[index], ba[index] = b[index], a[index]
-            positions.extend(
-                (
-                    (f"AB:factor:{name}:row:{row_index}", tuple(ab)),
-                    (f"BA:factor:{name}:row:{row_index}", tuple(ba)),
-                )
+            ab = (*a[:index], b[index], *a[index + 1 :])
+            ba = (*b[:index], a[index], *b[index + 1 :])
+            positions.append((f"AB:factor:{name}:row:{row}", ab))
+            positions.append((f"BA:factor:{name}:row:{row}", ba))
+        for role, values in positions:
+            yield Position(
+                (*values[:seed], *values[seed + 1 :]),
+                values[seed],
+                role,
+                {"design": design, "role": role},
             )
-        for role, selected in positions:
-            values = tuple(domains[name][index] for name, index in zip(names, selected))
-            yield values, role, definition
 
 
 def validate_sobol_effective_hybrid_contrasts(points, names):  # type: ignore[no-untyped-def]

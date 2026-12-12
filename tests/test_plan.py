@@ -325,10 +325,7 @@ def test_sobol_rejects_int64_cardinality_before_qmc_allocation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        __import__(
-            "eqasim_sa.core.methods.sobol_plan", fromlist=["qmc"]
-        ).qmc,
-        "Sobol",
+        "scipy.stats.qmc.Sobol",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("QMC allocated")),
     )
     with pytest.raises(ValueError, match=r"N\(2D\+2\).*int64"):

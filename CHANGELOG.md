@@ -58,6 +58,14 @@ In detail:
 - When a `discrete_oat` design has several invalid factors, another one may be
   reported first: the levels of every factor are now checked before any factor
   name. The messages do not change, nor does what the command line reports.
+- When a `sobol` design has several mistakes, another one may be reported first:
+  a design without any factor is refused before its seeds, context and outputs
+  are checked, and a single seed after its context and outputs. The messages do
+  not change, nor does what the command line reports.
+- `analyze` counts the rows of a `sobol` plan before it draws the sample again.
+  A plan whose sealed sample size was changed is refused at once, always with
+  "Sobol plan cardinality is inconsistent"; some were refused for a factor
+  without effective contrast.
 
 ### Fixed
 

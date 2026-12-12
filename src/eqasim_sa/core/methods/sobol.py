@@ -1,35 +1,175 @@
-"""Validation and analysis for the single-scramble Sobol method."""
+"""The ``sobol`` method: variance-based indices from one scrambled sample."""
 
 import hashlib
 import json
 import math
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 import numpy as np
 import pyarrow as pa
-from scipy.stats import qmc
 
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
-from eqasim_sa.core.run import validate_model_document
 from eqasim_sa.core.methods.common import (
     MAX_BOOTSTRAP_WORK_CELLS,
     DegenerateOutput,
+    _json,
+    design_id,
     sobol_evaluations,
     validate_bootstrap_resamples,
 )
+from eqasim_sa.core.methods.design import SobolDesign
+from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
 from eqasim_sa.core.methods.sobol_plan import (
+    SOBOL_DOMAIN,
+    SobolDefinition,
+    _sobol_positions,
     validate_sobol_bootstrap_work,
-    validate_sobol_effective_hybrid_contrasts,
 )
 from eqasim_sa.core.methods.structured import (
+    FIXED,
     validate_structured_factor_supports,
     validate_structured_plan_metadata,
 )
 from eqasim_sa.utils.arrow import rows_to_table
 
 BOOTSTRAP_DOMAIN = b"eqasim-sa:bootstrap:sobol:v1\0"
-SOBOL_DOMAIN = b"eqasim-sa:design:sobol:v1\0"
+
+
+@dataclass(frozen=True)
+class _OpenedSobol:
+    plan: pa.Table
+    definition: SobolDefinition
+    design: bytes  # as sealed: the bootstrap draws from it
+    bootstrap_resamples: int
+    confidence_level: float
+    scientific_contract: None = None
+    numerical_engine: None = None
+    pilot: bool = False
+
+    def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
+        from eqasim_sa.core.methods import levels
+
+        indices, second_order, summary = _sobol_tables(self, observations)
+        outputs: dict[str, pa.Table | bytes] = {"sensitivity": indices}
+        if second_order is not None:
+            outputs["secondOrder"] = second_order
+        outputs["sobolSummary"] = summary
+        outputs["levelSummary"], outputs["varianceShare"] = levels.level_tables(
+            self.plan,
+            observations,
+            "sobol",
+            bootstrap_resamples=self.bootstrap_resamples,
+            confidence_level=self.confidence_level,
+        )
+        return MethodTables(outputs)
+
+
+class Sobol:
+    """The ``sobol`` method. The seed is always one of its factors."""
+
+    name = "sobol"
+    label = "Sobol"
+    request_subject = "Sobol"
+    domain = SOBOL_DOMAIN
+    seed_role: str | None = "factor"
+    scientific = False
+    requires_complete = True
+    requires_indicator = True
+    distinct_levels = True
+    accepts_reordered_rows = True
+    formula = "N(2D+2)"
+
+    def validate_options(self, options) -> None:  # type: ignore[no-untyped-def]
+        validate_bootstrap_resamples(
+            options.bootstrap_resamples, method="Sobol", minimum=1
+        )
+        if (
+            type(options.confidence_level) is not float
+            or not math.isfinite(options.confidence_level)
+            or not 0 < options.confidence_level < 1
+        ):
+            raise ValueError("Sobol confidence_level must be a finite float in (0,1)")
+
+    def check_factors(self, design: SobolDesign) -> None:
+        if "seed" in design.factors:
+            raise ValueError("SobolDesign factors must not contain the special factor seed")
+        if not design.factors:
+            raise ValueError("Sobol requires at least two factors including seed")
+
+    def check_settings(self, design: SobolDesign) -> None:
+        if len(design.seeds) < 2:
+            raise ValueError("Sobol seed requires at least two distinct values")
+        dimensions = len(design.factors) + 1
+        if dimensions > 10_600:
+            raise ValueError("Sobol supports at most 10600 factors")
+        if type(design.base_sample_size) is not int or design.base_sample_size < 2:
+            raise ValueError(
+                "base_sample_size must be an integer greater than or equal to 2"
+            )
+        if design.base_sample_size & (design.base_sample_size - 1):
+            raise ValueError("base_sample_size must be a power of two")
+        if design.base_sample_size * (2 * dimensions + 2) > 2**63 - 1:
+            raise ValueError("Sobol N(2D+2) must fit in signed int64")
+        if type(design.design_seed) is not int or not 0 <= design.design_seed < 2**64:
+            raise ValueError("design_seed must be an unsigned 64-bit integer")
+
+    def validate(self, design: SobolDesign) -> tuple[str, ...]:
+        return tuple(sorted((*design.factors, "seed")))
+
+    def cost(self, design: SobolDesign) -> Cost:
+        inputs = {"D": len(design.factors) + 1, "N": design.base_sample_size}
+        return Cost(inputs, inputs["N"] * (2 * inputs["D"] + 2))
+
+    def check_cost(self, cost: Cost) -> None:
+        inputs = cost.inputs
+        if (
+            not isinstance(inputs, dict)
+            or set(inputs) != {"D", "N"}
+            or any(type(value) is not int or value <= 0 for value in inputs.values())
+        ):
+            raise ValueError("Sobol formula inputs D and N must be positive integers")
+        if cost.positions != inputs["N"] * (2 * inputs["D"] + 2):
+            raise ValueError("Sobol designPositions must equal N*(2*D+2)")
+
+    def seal(self, design: SobolDesign, names: tuple[str, ...]) -> Sealed:
+        domains = {**design.factors, "seed": list(design.seeds)}
+        drawn = {
+            "baseSampleSize": design.base_sample_size,
+            "designSeed": design.design_seed,
+            "scramble": True,
+            "bits": 64,
+            "mapping": "equal-width-v1",
+            "factors": [{"name": name, "values": domains[name]} for name in names],
+        }
+        structured = design.structured_factors
+        sealed = {**drawn, "structuredFactors": structured} if structured else drawn
+        return Sealed(
+            b"3" if structured else b"1",
+            {b"sobolDesignVersion": b"1", b"sobolDesign": _json(sealed)},
+            SobolDefinition(drawn),
+        )
+
+    def positions(self, definition: SobolDefinition) -> Iterator[Position]:
+        return _sobol_positions(definition)
+
+    def open(self, plan: pa.Table, options) -> _OpenedSobol:  # type: ignore[no-untyped-def]
+        """Validate the metadata, then compare each row with its position.
+
+        The rows may be in any order: their roles identify them.
+        """
+
+        definition, context_hash = _sealed_definition(plan, options.bootstrap_resamples)
+        _validate_rows(plan, definition, context_hash)
+        return _OpenedSobol(
+            plan,
+            definition,
+            plan.schema.metadata[b"sobolDesign"],
+            options.bootstrap_resamples,
+            options.confidence_level,
+        )
 
 
 def _sobol_centered(f_a, f_b, f_ab, f_ba, indicator: str):  # type: ignore[no-untyped-def]
@@ -170,27 +310,13 @@ def _sobol_second_order_admitted(
     )
 
 
-def _sobol_ranking(
-    plan: pa.Table,
-    rows: list[tuple[str, str, float]],
-    bootstrap_resamples: int,
-    confidence_level: float,
-    structured: dict[str, dict[str, list[str]]] | None = None,
-) -> pa.Table:
-    return _sobol_tables(
-        plan, rows, bootstrap_resamples, confidence_level, structured
-    )[0]
+def _sealed_definition(
+    plan: pa.Table, bootstrap_resamples: int
+) -> tuple[SobolDefinition, str]:
+    """Validate the metadata, the columns and the number of rows; return the
+    definition and the context hash."""
 
-
-def _sobol_tables(
-    plan: pa.Table,
-    rows: list[tuple[str, str, float]],
-    bootstrap_resamples: int,
-    confidence_level: float,
-    structured: dict[str, dict[str, list[str]]] | None = None,
-) -> tuple[pa.Table, pa.Table | None, pa.Table]:
-    """Sobol indices, second-order indices (``None`` above the work cap) and
-    the sum of first-order indices, all from the same bootstrap resamples."""
+    from eqasim_sa.core.run import validate_model_document
 
     metadata = plan.schema.metadata or {}
     required = {
@@ -202,8 +328,7 @@ def _sobol_tables(
         b"sobolDesignVersion",
         b"sobolDesign",
     }
-    if structured is None:
-        structured = validate_structured_plan_metadata(dict(metadata))
+    structured = validate_structured_plan_metadata(dict(metadata))
     if structured:
         required |= {b"structuredFactorsVersion", b"structuredFactors"}
     if (
@@ -223,13 +348,7 @@ def _sobol_tables(
     except Exception as error:
         raise ValueError("Sobol metadata is invalid") from error
     try:
-        canonical = json.dumps(
-            design,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode()
+        canonical = _json(design)
     except (TypeError, ValueError) as error:
         raise ValueError("Sobol metadata contains non-canonical values") from error
     try:
@@ -319,24 +438,12 @@ def _sobol_tables(
     ):
         raise ValueError("Sobol sealed factors are invalid")
     validate_structured_factor_supports(structured, domains)
-    if n * (2 * len(names) + 2) > 2**63 - 1:
+    positions = n * (2 * len(names) + 2)
+    if positions > 2**63 - 1:
         raise ValueError("Sobol N(2D+2) must fit in signed int64")
-    validate_bootstrap_resamples(
-        bootstrap_resamples,
-        method="Sobol",
-        minimum=1,
-    )
     validate_sobol_bootstrap_work(bootstrap_resamples, n, len(names))
     columns = tuple(name for name in names if name != "seed")
-    if plan.column_names != [
-        "designId",
-        "method",
-        "role",
-        "runId",
-        "seed",
-        "contextHash",
-        *columns,
-    ]:
+    if plan.column_names != [*FIXED, *columns]:
         raise ValueError("Sobol plan columns do not match sealed domains")
     expected_schema = pa.schema(
         [
@@ -351,87 +458,66 @@ def _sobol_tables(
     )
     if not plan.schema.remove_metadata().equals(expected_schema):
         raise ValueError("Sobol plan Arrow schema types or nullability are invalid")
-    sample = qmc.Sobol(
-        d=2 * len(names), scramble=True, bits=64, rng=design_seed, optimization=None
-    ).random_base2(m=n.bit_length() - 1)
-    projected = [
-        tuple(
-            domains[name][math.floor(float(value) * len(domains[name]))]
-            for name, value in zip(names * 2, point)
-        )
-        for point in sample
-    ]
-    validate_sobol_effective_hybrid_contrasts(projected, names)
-    # ``designId`` identifies a position among the labels and does not bind the
-    # configurations behind them. Those are compared above with the plan
-    # metadata, and each one enters the ``runId`` of the runs that use its label.
-    hashed_design = {
-        key: value for key, value in design.items() if key != "structuredFactors"
-    }
-    expected = {}
-    for row_index, values in enumerate(projected):
-        a, b = values[: len(names)], values[len(names) :]
-        positions = [(f"A:row:{row_index}", a), (f"B:row:{row_index}", b)]
-        for index, name in enumerate(names):
-            ab, ba = list(a), list(b)
-            ab[index], ba[index] = b[index], a[index]
-            positions.extend(
-                (
-                    (f"AB:factor:{name}:row:{row_index}", tuple(ab)),
-                    (f"BA:factor:{name}:row:{row_index}", tuple(ba)),
-                )
-            )
-        for role, position in positions:
-            design_id = hashlib.sha256(
-                SOBOL_DOMAIN
-                + json.dumps(
-                    {"design": hashed_design, "role": role},
-                    sort_keys=True,
-                    separators=(",", ":"),
-                    ensure_ascii=False,
-                    allow_nan=False,
-                ).encode()
-            ).hexdigest()[:32]
-            expected[role] = position, design_id
-    if len(plan) != n * (2 * len(names) + 2):
+    # Before the drawing, which a changed sample size could make very long.
+    if len(plan) != positions:
         raise ValueError("Sobol plan cardinality is inconsistent")
-    observations = {(run_id, indicator): value for run_id, indicator, value in rows}
-    if len(observations) != len(rows):
-        raise ValueError("multiple indicator values for one Sobol runId")
-    indicators, locations, config_runs, run_configs = (
-        sorted({row[1] for row in rows}),
-        {},
-        {},
-        {},
-    )
-    context_hash = context_identity.sha256
-    for location in plan.to_pylist():
-        role = location["role"]
-        if role in locations or role not in expected:
-            raise ValueError(f"Sobol role is missing, duplicate or invalid: {role!r}")
-        position, design_id = expected[role]
-        actual = tuple(
-            location[name] if name != "seed" else location["seed"] for name in names
+    drawn = {key: value for key, value in design.items() if key != "structuredFactors"}
+    return SobolDefinition(drawn), context_identity.sha256
+
+
+def _validate_rows(
+    plan: pa.Table, definition: SobolDefinition, context_hash: str
+) -> None:
+    """Compare each row with its position."""
+
+    # Seed, other values and designId of each role that no row has used yet.
+    expected = {
+        position.role: (
+            position.seed, *position.values, design_id(SOBOL_DOMAIN, position.preimage)
         )
+        for position in _sobol_positions(definition)
+    }
+    columns = plan.column_names[len(FIXED) :]
+    config_runs: dict[tuple, str] = {}
+    run_configs: dict[str, tuple] = {}
+    rows = (row for batch in plan.to_batches(10_000) for row in batch.to_pylist())
+    for row in rows:
+        role, run_id = row["role"], row["runId"]
+        position = expected.pop(role, None)
+        if position is None:
+            raise ValueError(f"Sobol role is missing, duplicate or invalid: {role!r}")
+        configuration = (row["seed"], *(row[name] for name in columns))
         if (
-            actual != position
-            or location["designId"] != design_id
-            or location["method"] != "sobol"
-            or location["contextHash"] != context_hash
+            (*configuration, row["designId"]) != position
+            or row["method"] != "sobol"
+            or row["contextHash"] != context_hash
         ):
             raise ValueError(
                 "Sobol sealed role, designId, context or projected value is invalid"
             )
-        config = tuple(actual)
-        run_id = location["runId"]
         if (
-            config_runs.setdefault(config, run_id) != run_id
-            or run_configs.setdefault(run_id, config) != config
+            config_runs.setdefault(configuration, run_id) != run_id
+            or run_configs.setdefault(run_id, configuration) != configuration
         ):
             raise ValueError("Sobol runId relation is inconsistent")
-        locations[role] = location
-    if set(locations) != set(expected):
+    if expected:
         raise ValueError("Sobol roles are incomplete")
+
+
+def _sobol_tables(
+    opened: _OpenedSobol, rows: list[tuple[str, str, float]]
+) -> tuple[pa.Table, pa.Table | None, pa.Table]:
+    """Sobol indices, second-order indices (``None`` above the work cap) and
+    the sum of first-order indices, all from the same bootstrap resamples."""
+
+    names, n = opened.definition.names, opened.definition.design["baseSampleSize"]
+    bootstrap_resamples = opened.bootstrap_resamples
+    confidence_level = opened.confidence_level
+    observations = {(run_id, indicator): value for run_id, indicator, value in rows}
+    if len(observations) != len(rows):
+        raise ValueError("multiple indicator values for one Sobol runId")
+    indicators = sorted({row[1] for row in rows})
+    runs = dict(zip(opened.plan["role"].to_pylist(), opened.plan["runId"].to_pylist()))
     with_second_order = _sobol_second_order_admitted(
         len(names), n, bootstrap_resamples
     )
@@ -452,7 +538,7 @@ def _sobol_tables(
             try:
                 return np.array(
                     [
-                        observations[(locations[role]["runId"], indicator)]
+                        observations[(runs[role], indicator)]
                         for role in roles
                     ]
                 )
@@ -471,7 +557,7 @@ def _sobol_tables(
             f_ab,
             f_ba,
             bootstrap_resamples,
-            canonical,
+            opened.design,
             indicator,
             second_order=with_second_order,
         )

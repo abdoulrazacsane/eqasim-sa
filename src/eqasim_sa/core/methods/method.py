@@ -86,11 +86,16 @@ class Method(Protocol):
 
     name: str
     label: str  # in the message about the execution budget: "canonical Morris"
+    request_subject: str  # in the messages about the analysis request: "Sobol"
     domain: bytes
     seed_role: str | None  # ``None``: the analysis accepts both roles
     scientific: bool
     requires_complete: bool  # the completeness threshold must be 1.0
     requires_indicator: bool
+    distinct_levels: bool  # every factor has two or more values, all different
+    # In ``load_run_specs``, which compares a published plan with the one of its
+    # configuration. ``open`` may accept more.
+    accepts_reordered_rows: bool
     formula: str
 
     def validate_options(self, options: object) -> None:

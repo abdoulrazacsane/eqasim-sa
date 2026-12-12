@@ -47,11 +47,14 @@ class DiscreteOAT:
 
     name = "discrete_oat"
     label = "discrete OAT"
+    request_subject = "discrete_oat"
     domain = DISCRETE_OAT_DOMAIN
     seed_role: str | None = "replication"
     scientific = False
     requires_complete = True
     requires_indicator = True
+    distinct_levels = True
+    accepts_reordered_rows = False
     formula = "T(D+1)R"
 
     def validate_options(self, options: object) -> None:
@@ -375,8 +378,6 @@ def _effects(
         statistics_by_factor = []
         for factor in names:
             values = effects[indicator, factor]
-            if len(values) != trajectories * replications:
-                raise ValueError("Discrete OAT elementary effects are incomplete")
             mu, mu_star = statistics.fmean(values), statistics.fmean(map(abs, values))
             sigma = statistics.stdev(values) if len(values) > 1 else None
             seed_std = None

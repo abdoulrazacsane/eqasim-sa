@@ -60,10 +60,6 @@ from eqasim_sa.core.methods.multiscramble_sobol_plan import (
     validate_multiscramble_scientific_contract,
 )
 from eqasim_sa.core.methods.registry import METHODS
-from eqasim_sa.core.methods.sobol_plan import (
-    SOBOL_DOMAIN,
-    _sobol_positions,
-)
 from eqasim_sa.core.methods.structured import (
     FIXED,
     NAME,
@@ -197,23 +193,13 @@ def _unregistered_formula(
     """Formula and checked inputs of a method that is not in ``METHODS`` yet."""
 
     formulas = {
-        "sobol": "N(2D+2)",
         "canonical_morris": "T(D+1)R",
         "multiscramble_sobol": "S*N(2D+2)",
     }
     formula, inputs = (
         (formulas.get(method), formula_inputs) if method in formulas else (None, None)
     )
-    if method == "sobol":
-        if (
-            not isinstance(inputs, dict)
-            or set(inputs) != {"D", "N"}
-            or any(type(value) is not int or value <= 0 for value in inputs.values())
-        ):
-            raise ValueError("Sobol formula inputs D and N must be positive integers")
-        if design_positions != inputs["N"] * (2 * inputs["D"] + 2):
-            raise ValueError("Sobol designPositions must equal N*(2*D+2)")
-    elif method == "multiscramble_sobol":
+    if method == "multiscramble_sobol":
         if (
             not isinstance(inputs, dict)
             or set(inputs) != {"D", "N", "S"}
@@ -270,8 +256,6 @@ def _plan_positions(design: Design, names: tuple[str, ...]) -> int:
         return method.cost(design).positions
     if design.method == "canonical_morris":
         return design.trajectories * (len(names) + 1) * len(design.seeds)
-    if design.method == "sobol":
-        return design.base_sample_size * (2 * len(names) + 2)
     return (
         len(design.scramble_seeds)
         * design.base_sample_sizes[-1]
@@ -316,12 +300,11 @@ def _validate(design: Design) -> tuple[str, ...]:
         method.check_factors(design)
     if design.structured_factors and design.method == "canonical_morris":
         raise ValueError(f"{design.method} does not support structured factors")
-    if design.method == "sobol" and "seed" in design.factors:
-        raise ValueError("SobolDesign factors must not contain the special factor seed")
     if design.method == "multiscramble_sobol" and "seed" in design.factors:
         raise ValueError("MultiScrambleSobolDesign factors must not contain the special factor seed")
-    if not names and design.method != "sobol":
+    if not names:
         raise ValueError("at least one factor is required")
+    distinct_levels = method is None or method.distinct_levels
     for name in names:
         if (
             type(name) is not str
@@ -336,12 +319,9 @@ def _validate(design: Design) -> tuple[str, ...]:
             _scalar(name, value)
         if len({type(value) for value in values}) != 1:
             raise TypeError(f"factor {name!r} levels must have the same type")
-        if design.method in {"sobol", "canonical_morris", "multiscramble_sobol"} and len(values) < 2:
+        if distinct_levels and len(values) < 2:
             raise ValueError(f"factor {name!r} needs two or more values")
-        if (
-            design.method in {"sobol", "canonical_morris", "multiscramble_sobol"}
-            and len(set(values)) != len(values)
-        ):
+        if distinct_levels and len(set(values)) != len(values):
             raise ValueError(f"factor {name!r} values must be distinct")
         if name in design.structured_factors:
             configurations = design.structured_factors[name]
@@ -383,8 +363,6 @@ def _validate(design: Design) -> tuple[str, ...]:
         raise ValueError("seeds must be non-empty signed int64 values")
     if len(set(design.seeds)) != len(design.seeds):
         raise ValueError("seeds must be unique")
-    if design.method == "sobol" and len(design.seeds) < 2:
-        raise ValueError("Sobol seed requires at least two distinct values")
     if not HEX64.fullmatch(design.context_hash):
         raise ValueError(
             "context_hash must contain 64 lowercase hexadecimal characters"
@@ -516,23 +494,6 @@ def _validate(design: Design) -> tuple[str, ...]:
             design.scientific_contract["charter"]["stopping"],
             len(checkpoints),
         )
-    if design.method == "sobol":
-        if len(names) + 1 < 2:
-            raise ValueError("Sobol requires at least two factors including seed")
-        if len(names) + 1 > 10_600:
-            raise ValueError("Sobol supports at most 10600 factors")
-        if type(design.base_sample_size) is not int or design.base_sample_size < 2:
-            raise ValueError(
-                "base_sample_size must be an integer greater than or equal to 2"
-            )
-        if design.base_sample_size & (design.base_sample_size - 1):
-            raise ValueError("base_sample_size must be a power of two")
-        if design.base_sample_size * (2 * (len(names) + 1) + 2) > 2**63 - 1:
-            raise ValueError("Sobol N(2D+2) must fit in signed int64")
-        if type(design.design_seed) is not int or not 0 <= design.design_seed < 2**64:
-            raise ValueError("design_seed must be an unsigned 64-bit integer")
-        _validate_plan_allocation(design, tuple(sorted((*names, "seed"))))
-        return tuple(sorted((*names, "seed")))
     if design.method == "multiscramble_sobol":
         names = tuple(sorted((*names, "seed")))
         dimensions = len(names)
@@ -704,21 +665,6 @@ def _unregistered_plan(
         }
         domain = CANONICAL_MORRIS_DOMAIN
         positions = _canonical_morris_positions(design, names, canonical, selected)
-    elif design.method == "sobol":
-        domains = {**design.factors, "seed": list(design.seeds)}
-        sobol = {
-            "baseSampleSize": design.base_sample_size,
-            "designSeed": design.design_seed,
-            "scramble": True,
-            "bits": 64,
-            "mapping": "equal-width-v1",
-            "factors": [{"name": name, "values": domains[name]} for name in names],
-        }
-        if design.structured_factors:
-            sobol["structuredFactors"] = design.structured_factors
-        metadata = {b"sobolDesignVersion": b"1", b"sobolDesign": _json(sobol)}
-        domain = SOBOL_DOMAIN
-        positions = _sobol_positions(design, names)
     else:
         multiscramble = _multiscramble_definition(design, names)
         version = b"3" if design.structured_factors else b"2"
@@ -739,7 +685,7 @@ def _unregistered_positions(
     design: Design, names: tuple[str, ...], positions: Iterator[tuple]
 ) -> Iterator[Position]:
     for position in positions:
-        if design.method in {"sobol", "multiscramble_sobol"}:
+        if design.method == "multiscramble_sobol":
             all_values, role, definition = position
             logical = dict(zip(names, all_values))
             seed = logical.pop("seed")
@@ -863,10 +809,16 @@ def load_run_specs(
     if platform.is_link(path) or not path.is_file():
         raise ValueError("plan.parquet must be a regular non-symlink file")
     names = _validate(design)
+    method = METHODS.get(design.method)
+    accepts_reordered_rows = (
+        method.accepts_reordered_rows
+        if method is not None
+        else design.method == "multiscramble_sobol"
+    )
     actual = _read_published_plan(path)
     expected = _table(design, names)
     same = expected.equals(actual)
-    if design.method in {"sobol", "multiscramble_sobol"} and expected.schema.equals(
+    if accepts_reordered_rows and expected.schema.equals(
         actual.schema, check_metadata=True
     ):
         expected_rows = {row["designId"]: row for row in expected.to_pylist()}

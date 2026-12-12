@@ -34,7 +34,6 @@ from eqasim_sa.core.methods.multiscramble_sobol import (
     _multiscramble_sobol_tables,
 )
 from eqasim_sa.core.methods.registry import METHODS
-from eqasim_sa.core.methods.sobol import _sobol_ranking, _sobol_tables
 from eqasim_sa.core.methods.structured import (
     validate_structured_plan_metadata,
     validate_structured_plan_rows,
@@ -128,8 +127,7 @@ def _check_request(
     indicators: Sequence[Indicator],
     options: _AnalysisOptions,
 ) -> None:
-    # The methods whose seed is a factor are the Sobol ones.
-    subject = "Sobol" if method.seed_role == "factor" else method.name
+    subject = method.request_subject
     if method.seed_role is not None and seed_role != method.seed_role:
         raise ValueError(f"{subject} requires seed_role {method.seed_role}")
     if method.requires_indicator and not indicators:
@@ -149,22 +147,10 @@ def _check_unregistered_request(
         raise ValueError(f"{method} requires seed_role replication")
     if method == "canonical_morris" and not indicators:
         raise ValueError(f"{method} requires at least one indicator")
-    if method in {"sobol", "multiscramble_sobol"} and seed_role != "factor":
+    if method == "multiscramble_sobol" and seed_role != "factor":
         raise ValueError("Sobol requires seed_role factor")
-    if method in {"sobol", "multiscramble_sobol"} and not indicators:
+    if method == "multiscramble_sobol" and not indicators:
         raise ValueError("Sobol requires at least one indicator")
-    if method == "sobol":
-        validate_bootstrap_resamples(
-            options.bootstrap_resamples,
-            method="Sobol",
-            minimum=1,
-        )
-    if method == "sobol" and (
-        type(options.confidence_level) is not float
-        or not math.isfinite(options.confidence_level)
-        or not 0 < options.confidence_level < 1
-    ):
-        raise ValueError("Sobol confidence_level must be a finite float in (0,1)")
     if method == "canonical_morris":
         validate_bootstrap_resamples(
             options.bootstrap_resamples,
@@ -530,9 +516,7 @@ def _validate_scientific_indicator_definitions(
 
 
 # The methods that are not in ``METHODS`` yet, and what ``analyze`` does for them.
-_UNREGISTERED_METHODS = frozenset(
-    {"canonical_morris", "sobol", "multiscramble_sobol"}
-)
+_UNREGISTERED_METHODS = frozenset({"canonical_morris", "multiscramble_sobol"})
 
 
 def _open_unregistered(
@@ -558,14 +542,6 @@ def _open_unregistered(
         design = json.loads(plan.schema.metadata[b"canonicalMorrisDesign"])
         contract, engine = design["scientificContract"], design["numericalEngine"]
         pilot = contract["charter"]["stochastic"]["allocation"]["phase"] == "pilot"
-    elif method == "sobol":
-        _sobol_ranking(
-            plan,
-            [],
-            options.bootstrap_resamples,
-            options.confidence_level,
-            structured_factors,
-        )
     else:
         _multiscramble_sobol_tables(
             plan, [], options.confidence_level, structured_factors
@@ -615,39 +591,19 @@ class _UnregisteredPlan:
                     allow_nan=False,
                 ).encode()
             return MethodTables(outputs, ranking, convergence)
-        if self.method == "sobol":
-            indices, second_order, summary = _sobol_tables(
-                plan,
-                observations,
-                options.bootstrap_resamples,
-                options.confidence_level,
-                self.structured_factors,
-            )
-            outputs = {"sensitivity": indices}
-            if second_order is not None:
-                outputs["secondOrder"] = second_order
-            outputs["sobolSummary"] = summary
-            sensitivity = convergence = None
-            bootstrap = {
-                "bootstrap_resamples": options.bootstrap_resamples,
-                "confidence_level": options.confidence_level,
-            }
-        else:
-            indices, by_scramble, convergence, diagnostics = _multiscramble_sobol_tables(
-                plan, observations, options.confidence_level, self.structured_factors
-            )
-            outputs = {
-                "sensitivity": indices,
-                "byScramble": by_scramble,
-                "convergence": convergence,
-                "diagnostics": diagnostics,
-            }
-            sensitivity = indices
-            bootstrap = {}
-        outputs["levelSummary"], outputs["varianceShare"] = level_tables(
-            plan, observations, self.method, **bootstrap
+        indices, by_scramble, convergence, diagnostics = _multiscramble_sobol_tables(
+            plan, observations, options.confidence_level, self.structured_factors
         )
-        return MethodTables(outputs, sensitivity, convergence)
+        outputs = {
+            "sensitivity": indices,
+            "byScramble": by_scramble,
+            "convergence": convergence,
+            "diagnostics": diagnostics,
+        }
+        outputs["levelSummary"], outputs["varianceShare"] = level_tables(
+            plan, observations, self.method
+        )
+        return MethodTables(outputs, indices, convergence)
 
 
 def _failure_ids(campaign_root: Path, incomplete: set[str]) -> set[str]:

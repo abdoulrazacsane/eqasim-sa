@@ -25,6 +25,7 @@ from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analyze import (
+    _AnalysisOptions,
     _dispersion_table,
     analyze,
 )
@@ -37,7 +38,6 @@ from eqasim_sa.core.methods.sobol import (
     _sobol_bootstrap,
     _sobol_estimates,
     _sobol_interval,
-    _sobol_ranking,
     _sobol_resamples,
     _sobol_second_order,
 )
@@ -545,7 +545,8 @@ def test_sobol_tables_publish_second_order_and_sum_without_changing_indices(
         for row in pq.read_table(result.outputs["indicators"]).to_pylist()
     ]
     plan = pq.read_table(root / "plan.parquet")
-    assert indices.equals(_sobol_ranking(plan, rows, 7, 0.9))
+    opened = METHODS["sobol"].open(plan, _AnalysisOptions(7, 0.9, None, None))
+    assert indices.equals(opened.tables(rows).outputs["sensitivity"])
     second_path = _generation_output(root, "secondOrder")
     summary_path = _generation_output(root, "sobolSummary")
     assert second_path.name == "sobol-second-order.parquet"
@@ -866,7 +867,7 @@ def test_sobol_bootstrap_caps_precede_qmc_artifact_capture_and_indicators(
             "eqasim_sa.core.methods.sobol_plan.MAX_BOOTSTRAP_WORK_CELLS", 1
         )
         monkeypatch.setattr(
-            "eqasim_sa.core.methods.sobol.qmc.Sobol",
+            "scipy.stats.qmc.Sobol",
             lambda *args, **kwargs: (_ for _ in ()).throw(
                 AssertionError("QMC allocated")
             ),
@@ -1052,11 +1053,12 @@ def test_sobol_analysis_rejects_unplanned_degenerate_hybrid_contrasts(
         base_sample_size=2,
         design_seed=20260814,
     )
-    monkeypatch.setattr(
-        "eqasim_sa.core.methods.sobol_plan.validate_sobol_effective_hybrid_contrasts",
-        lambda *args: None,
-    )
-    build_plan(design)
+    with monkeypatch.context() as planning:
+        planning.setattr(
+            "eqasim_sa.core.methods.sobol_plan.validate_sobol_effective_hybrid_contrasts",
+            lambda *args: None,
+        )
+        build_plan(design)
     unique = {}
     for row in pq.read_table(root / "plan.parquet").to_pylist():
         unique.setdefault(row["runId"], row)
@@ -1096,8 +1098,6 @@ def test_sobol_sealed_cardinality_is_rejected_before_qmc_allocation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import eqasim_sa.core.methods.sobol as sobol_module
-
     root = _sobol_campaign(tmp_path)
     table = pq.read_table(root / "plan.parquet")
     metadata = dict(table.schema.metadata)
@@ -1108,12 +1108,11 @@ def test_sobol_sealed_cardinality_is_rejected_before_qmc_allocation(
     ).encode()
     table = table.replace_schema_metadata(metadata)
     monkeypatch.setattr(
-        sobol_module.qmc,
-        "Sobol",
+        "scipy.stats.qmc.Sobol",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("QMC allocated")),
     )
     with pytest.raises(ValueError, match=r"N\(2D\+2\).*int64"):
-        _sobol_ranking(table, [], 3, 0.95)
+        METHODS["sobol"].open(table, _AnalysisOptions(3, 0.95, None, None))
 
 
 @pytest.mark.parametrize(
@@ -1137,8 +1136,6 @@ def test_sobol_sealed_contract_rejects_schema_domain_name_and_context_damage_bef
     monkeypatch: pytest.MonkeyPatch,
     damage: str,
 ) -> None:
-    import eqasim_sa.core.methods.sobol as sobol_module
-
     root = _sobol_campaign(tmp_path)
     table = pq.read_table(root / "plan.parquet")
     metadata = dict(table.schema.metadata)
@@ -1180,12 +1177,11 @@ def test_sobol_sealed_contract_rejects_schema_domain_name_and_context_damage_bef
     ).encode()
     damaged = pa.Table.from_arrays(arrays, schema=pa.schema(fields, metadata=metadata))
     monkeypatch.setattr(
-        sobol_module.qmc,
-        "Sobol",
+        "scipy.stats.qmc.Sobol",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("QMC allocated")),
     )
     with pytest.raises((TypeError, ValueError), match="Sobol"):
-        _sobol_ranking(damaged, [], 3, 0.95)
+        METHODS["sobol"].open(damaged, _AnalysisOptions(3, 0.95, None, None))
 
 
 def test_sobol_constant_output_is_named_and_transaction_restores_stale_views(
