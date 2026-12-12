@@ -12,10 +12,10 @@ only the current formats are read, and nothing is migrated.
 
 ## Public interface
 
-The command line and its JSON output, the YAML files (`eqasim-sa.yml`, the
-meta-configurations, the plans), and the published file formats (plans, run
-archives, analysis generations) are the public interface of `eqasim-sa`. The
-Python modules are internal and may change without notice.
+The command line and its JSON output, the YAML files (`eqasim-sa.yml` and the
+meta-configurations), and the published file formats (plans, run archives,
+analysis generations) are the public interface of `eqasim-sa`. The Python
+modules are internal and may change without notice.
 
 ## Command line
 

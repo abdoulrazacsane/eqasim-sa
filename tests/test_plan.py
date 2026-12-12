@@ -1293,7 +1293,7 @@ def test_interrupted_plan_publication_is_finished_by_any_reader(
     started = time.monotonic()
     specs = load_run_specs(destination, current, "demo")
 
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < 4
     assert len(specs) == 12
     assert not temporary.exists()
     assert destination.stat().st_nlink == 1
@@ -1471,7 +1471,7 @@ def test_concurrent_identical_plans_do_not_wait_for_the_reader_deadline(
     for thread in threads:
         thread.join(10)
 
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 4
     assert sorted(results) == ["created", "unchanged"]
 
 

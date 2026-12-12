@@ -223,6 +223,9 @@ only `.eqasim-sa/` in it, is accepted too. `init` repairs none of this: run the
 interrupted command again (see
 [Idempotence and Recovery](workflow-and-results.md#idempotence-and-recovery)).
 A file with one of these names that has a hard link elsewhere is refused.
+Rerun `init` when no other command of the study is running: the files that such
+a command is writing can make it refuse for a moment, but nothing is lost and
+running it again works.
 
 The files that the macOS Finder and the Windows Explorer write into a folder
 you open are not content: `.DS_Store`, `._<name>` (written next to each file

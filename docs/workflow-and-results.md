@@ -769,7 +769,7 @@ command is running on the campaign.
 | `<execution.scratch>/esa/<campaign>/` (or all of `esa/`) | once the campaign's runs are finished, or after a failure | nothing is lost; the next run of that campaign rebuilds the synpp cache of each slot, so its first run per slot is slower. Keep the `execution.scratch` folder itself: it must exist |
 | `analyses-cache/` (whole, or one `analyses-cache/<analysis>/`) | at any time | nothing is lost; the next `analyze` reruns the scripts for every run |
 | `analysis/generations/<generationId>/` other than the current one | at any time | removes an old analysis result. Delete the whole directory, never part of it |
-| `.t<8 hex>` and `.b<8 hex>` files in `logs/`, `.staging-<32 hex>/` and `.retired-<32 hex>/` folders in `figures/` | at any time | nothing is lost: they are leftovers of interrupted commands. If `figures/<generationId>/` is missing, `plot` draws it again |
+| `.t<8 hex>` and `.b<8 hex>` files in `logs/`, `.staging-<32 hex>/` and `.retired-<32 hex>/` folders in `figures/` | those of `logs/` when no `run` is running, those of `figures/` when no `plot` is running | nothing is lost: they are leftovers of interrupted commands. If `figures/<generationId>/` is missing, `plot` draws it again |
 
 The current generation is the one named by `generationPath` in
 `analysis-generation.json`; never delete it. Each `analyze` whose result

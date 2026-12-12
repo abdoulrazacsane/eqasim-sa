@@ -223,7 +223,9 @@ interrompu, et qui ne contient que `.eqasim-sa/`, est acceptée aussi. `init` ne
 répare rien de cela : relancez la commande interrompue (voir
 [Idempotence et récupération](workflow-and-results.md#idempotence-et-récupération)).
 Un fichier portant l'un de ces noms et qui a un lien physique ailleurs est
-refusé.
+refusé. Relancez `init` quand aucune autre commande de l'étude ne tourne :
+les fichiers qu'une telle commande est en train d'écrire peuvent le faire
+refuser un instant, mais rien n'est perdu et il suffit de le relancer.
 
 Les fichiers que le Finder de macOS et l'Explorateur de Windows écrivent dans
 un dossier que vous ouvrez ne sont pas du contenu : `.DS_Store`, `._<nom>`

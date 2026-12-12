@@ -2,6 +2,57 @@
 
 ## Unreleased
 
+### Changed (breaking)
+
+When upgrading:
+
+- In a script that reads the JSON printed by `analyze`, read `outputs.<role>`
+  instead of `path` and the `<role>Path` keys.
+- Before you use `plot` or the Nantes protocol renderer on an analysis published
+  by an earlier version: for `grid`, `discrete_oat` and `sobol`, rerun `analyze`;
+  if the runs were made by eqasim-sa 0.5.0 or earlier, `analyze` refuses them:
+  make a new plan in a new `campaign_root`. A `canonical_morris` or
+  `multiscramble_sobol` campaign always needs a new plan, because its plan can
+  only be analyzed by the `eqasim-sa` that made it.
+- A constant indicator now stops `analyze` for `sobol` too. What to do is in
+  [Demonstration Sobol](docs/what-when-how-sobol.md#5-read-the-results-without-overinterpreting-them).
+
+In detail:
+
+- With `sobol`, `analyze` detects an indicator whose `A` and `B` outputs are
+  constant with an exact test, now shared with `multiscramble_sobol`, which
+  already detected it. It stops with an error that names the indicator and
+  publishes no table for any indicator. On a constant such as 0.1, rounding could
+  leave a tiny non-zero variance: `sobol` then published indices equal to 0, or
+  huge ones when only the hybrid outputs varied. To analyze the other indicators,
+  leave the constant one out of `indicators` and rerun `analyze`, without a new
+  plan or run; the primary indicator of a `multiscramble_sobol` campaign is
+  sealed and needs a new campaign.
+- A rerun of `init` refuses formats that nothing writes any more: result files
+  directly in a campaign folder (`indicators.parquet`,
+  `governed-report.json`...), `.eqasim-sa-plan-<hash>.lock` and
+  `.eqasim-sa-campaign-<hash>.lock` files in `campaigns/`, and
+  `.<runId>.parquet.<token>.tmp` and `.backup` files.
+- `analysis-generation.json` is version 9: each output is described once, under
+  `outputs.<role>` (`path`, `size`, `sha256`), and a role that was not published
+  is absent. The duplicate root fields `<role>Path` and `<role>Sha256`
+  (`indicators`, `dispersion`, `sensitivity`, `outputSummary`,
+  `convergenceEvidence`, `governedReport`, `convergence`, `rankReversals`,
+  `noiseFloor`, `replicationAllocation`, `byScramble`, `diagnostics`) are
+  removed, as are `rankingPath` and `rankingSha256`, which repeated
+  `sensitivity`. The published tables do not change. `plot` and the Nantes
+  protocol renderer refuse a version 8 manifest.
+- The JSON printed by `analyze` has one shape, on success and on failure:
+  `status`, `outputs`, `runs`, `indicators`, `values`, `completionRate`,
+  `expected`, `completed`, `missing`, `failed`, `sensitivityMethod`,
+  `inferenceStatus`, `analyses`, `warnings`, `error`. `outputs` maps each
+  published role to the absolute path of its file, and is `{}` on failure. It
+  replaces `path` (role `indicators`) and every `<role>Path` key
+  (`dispersion`, `sensitivity`, `convergence`, `rankReversals`, `byScramble`,
+  `diagnostics`, `noiseFloor`, `replicationAllocation`, `outputSummary`,
+  `convergenceEvidence`, `governedReport`); a role that does not apply is
+  absent instead of `null`.
+
 ### Fixed
 
 - What an interrupted `plan`, `run`, or `analyze` leaves in the campaign folder
@@ -23,61 +74,17 @@
 - `ci95_low` and `ci95_high` of `replication-dispersion.parquet` use the Student
   quantile with `n - 1` degrees of freedom instead of 1.96. For normally
   distributed values, the previous interval covered the mean in about 70, 81 and
-  88% of cases with 2, 3 or 5 seeds, instead of 95%; the new one is
-  6.5, 2.2 and 1.4 times as wide, also on the `grid-response` figure. The other columns do not change.
-- With `sobol`, `analyze` detects an indicator whose `A` and `B` outputs are
-  constant with an exact test, now shared with `multiscramble_sobol`, which
-  already detected it. It stops with an error that names the indicator and
-  publishes no table for any indicator. On a constant such as 0.1, rounding could
-  leave a tiny non-zero variance: `sobol` then published indices equal to 0, or
-  huge ones when only the hybrid outputs varied. To analyze the other indicators,
-  leave the constant one out of `indicators` and rerun `analyze`, without a new
-  plan or run; the primary indicator of a `multiscramble_sobol` campaign is
-  sealed and needs a new campaign.
-- The bootstrap of `sobol` skips every constant resample. Some were kept for
-  the same reason, with indices equal to 0 or huge, and distorted the intervals
-  of `sobol-indices.parquet`, `sobol-second-order.parquet` and
+  88% of cases with 2, 3 or 5 seeds, instead of 95%; the new one is 6.5, 2.2 and
+  1.4 times as wide, also on the `grid-response` figure. The other columns do
+  not change.
+- The bootstrap of `sobol` skips every constant resample. Because of rounding,
+  some were kept, with indices equal to 0 or huge, and distorted the intervals of
+  `sobol-indices.parquet`, `sobol-second-order.parquet` and
   `sobol-summary.parquet`. Results without a constant resample are unchanged.
   The intervals are therefore conditional on an output that varies: when
   `bootstrap_attempts` is well above `bootstrap_resamples` in
   `sobol-indices.parquet`, few rows carry the variation, and a narrow interval
   must not be read as precision.
-
-### Changed (breaking)
-
-- A rerun of `init` refuses formats that nothing writes any more: result files
-  directly in a campaign folder (`indicators.parquet`,
-  `governed-report.json`...), `.eqasim-sa-plan-<hash>.lock` and
-  `.eqasim-sa-campaign-<hash>.lock` files in `campaigns/`, and
-  `.<runId>.parquet.<token>.tmp` and `.backup` files.
-- `analysis-generation.json` is version 9: each output is described once, under
-  `outputs.<role>` (`path`, `size`, `sha256`), and a role that was not published
-  is absent. The duplicate root fields `<role>Path` and `<role>Sha256`
-  (`indicators`, `dispersion`, `sensitivity`, `outputSummary`,
-  `convergenceEvidence`, `governedReport`, `convergence`, `rankReversals`,
-  `noiseFloor`, `replicationAllocation`, `byScramble`, `diagnostics`) are
-  removed, as are `rankingPath` and `rankingSha256`, which repeated
-  `sensitivity`. The published tables do not change.
-- The JSON printed by `analyze` has one shape, on success and on failure:
-  `status`, `outputs`, `runs`, `indicators`, `values`, `completionRate`,
-  `expected`, `completed`, `missing`, `failed`, `sensitivityMethod`,
-  `inferenceStatus`, `analyses`, `warnings`, `error`. `outputs` maps each
-  published role to the absolute path of its file, and is `{}` on failure. It
-  replaces `path` (role `indicators`) and every `<role>Path` key
-  (`dispersion`, `sensitivity`, `convergence`, `rankReversals`, `byScramble`,
-  `diagnostics`, `noiseFloor`, `replicationAllocation`, `outputSummary`,
-  `convergenceEvidence`, `governedReport`); a role that does not apply is
-  absent instead of `null`. Read `outputs.<role>` where a script read one of
-  these keys.
-- `plot` and the Nantes protocol renderer refuse a version 8 manifest. For
-  `grid`, `discrete_oat` and `sobol`, rerun `analyze`; if the runs were made by
-  eqasim-sa 0.5.0 or earlier, `analyze` refuses them: make a new plan in a new
-  `campaign_root`. A `canonical_morris` or `multiscramble_sobol` campaign always
-  needs a new plan, because its plan can only be analyzed by the `eqasim-sa` that
-  made it.
-- In Python, `AnalyzeResult.outputs` maps each published role to its absolute
-  path. It replaces `path` and the `*_path` fields, and a role that was not
-  published is absent instead of `None`.
 
 ### Documentation
 

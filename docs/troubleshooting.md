@@ -365,6 +365,18 @@ campaign a new `campaign` name (with the default `campaign_root`, this also give
 it a new folder), or set a new `campaign_root`. Do not replace `plan.parquet`.
 Renaming a campaign also changes its default `design_seed`.
 
+## `plan publication remains visible without a proven commit`
+
+Cause: `plan.parquet` is in place, but another process, normally a `plan` of the
+same campaign, has not finished publishing it: it still holds `plan.lock` after
+the 5 seconds that your command waited. Publishing normally takes a fraction of
+a second, so that process is probably suspended (with Ctrl+Z, for example) or
+its disk is very slow. A `plan` that was killed does not cause this message: the
+operating system releases its lock, and the next command completes the plan.
+Remedy: find that process, let it finish (`fg` resumes a command suspended with
+Ctrl+Z) or stop it, then run your command again; if the plan is then missing,
+run `plan` again. Delete neither `plan.parquet` nor anything in `.eqasim-sa/`.
+
 ## `campaign_root contains durable state without a plan`
 
 Cause: residual state or unrelated content exists in the root. Remedy: identify

@@ -14,10 +14,10 @@ courants sont lus et rien n'est migré.
 
 ## Interface publique
 
-La ligne de commande et sa sortie JSON, les fichiers YAML (`eqasim-sa.yml`, les
-méta-configurations, les plans) et les formats de fichiers publiés (plans,
-archives de run, générations d'analyse) forment l'interface publique
-d'`eqasim-sa`. Les modules Python sont internes et peuvent changer sans préavis.
+La ligne de commande et sa sortie JSON, les fichiers YAML (`eqasim-sa.yml` et les
+méta-configurations) et les formats de fichiers publiés (plans, archives de run,
+générations d'analyse) forment l'interface publique d'`eqasim-sa`. Les modules
+Python sont internes et peuvent changer sans préavis.
 
 ## Ligne de commande
 
