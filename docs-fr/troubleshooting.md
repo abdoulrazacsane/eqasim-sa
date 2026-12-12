@@ -314,8 +314,8 @@ déplacez jamais ce dossier : voir la section suivante.
 ## `campaign technical directory contains foreign state: .eqasim-sa/...` ou `foreign content in init campaign ...: .eqasim-sa/...`
 
 Cause : le dossier caché `.eqasim-sa/` d'une campagne contient son état
-technique (les `locks/` de `run` et d'`analyze`, les `transactions/` de `plan`
-et le dossier `slurm/`), et il n'accepte rien d'autre, pas même les fichiers du
+technique (les `locks/` de `plan`, de `run` et d'`analyze`, les `transactions/`
+de `plan` et de `run` et le dossier `slurm/`), et il n'accepte rien d'autre, pas même les fichiers du
 Finder et de l'Explorateur. Quand les fichiers cachés sont affichés
 (Cmd+Maj+. dans le Finder de macOS), ouvrir `.eqasim-sa/` ou l'un de ses
 dossiers y écrit un `.DS_Store` (`Thumbs.db` ou `desktop.ini` avec
@@ -330,9 +330,34 @@ campaigns/<campagne>/.eqasim-sa/.DS_Store` (sous PowerShell, `Remove-Item
 -Force campaigns\<campagne>\.eqasim-sa\Thumbs.db`), puis relancez la commande.
 Ne déplacez, ne renommez et ne supprimez jamais le dossier `.eqasim-sa/`
 lui-même ni ses dossiers `locks/` et `transactions/` : ils contiennent l'état
-qui permet à un `run`, un `plan` ou un `analyze` interrompu de reprendre. Un
-fichier qui n'est pas l'un de ces fichiers de métadonnées y a été placé par
-quelqu'un d'autre : identifiez-le avant de le supprimer.
+qui permet à un `run`, un `plan` ou un `analyze` interrompu de reprendre. Les
+fichiers `.t<8 hex>` de `transactions/` sont des restes sans danger de commandes
+interrompues : laissez-les. Tout autre fichier qui n'est pas l'un de ces
+fichiers de métadonnées y a été placé par quelqu'un d'autre : identifiez-le
+avant de le supprimer.
+
+## Une commande a été tuée ou interrompue
+
+Cause : le terminal a été fermé, le processus a été tué, ou un job SLURM a
+atteint sa limite de temps. Remède : relancez la même commande ; `plan`, `run`,
+`analyze`, `plot` et `init` réparent ou ignorent ce qu'ils ont laissé (voir
+[Idempotence et récupération](workflow-and-results.md#idempotence-et-récupération)).
+Trois messages demandent votre intervention :
+
+- `analysis staging must be empty before publication: analysis/staging/<entrée>
+  was not written by analyze` : le fichier ou dossier nommé n'est pas un reste
+  d'`analyze`, qui n'y a pas touché. Sortez-le de la campagne, puis relancez
+  `analyze`.
+- `a SLURM submission started without a recoverable job journal; inspect the
+  scheduler before removing the submission intent` : vérifiez dans
+  l'ordonnanceur qu'aucun job de cette campagne n'est en attente ou en cours,
+  puis supprimez `.eqasim-sa/slurm/submission-intent.json` et relancez `run`.
+- `foreign content in init campaign <campagne>: archives/.b<8 hex>` (ou
+  `.s<8 hex>`) : eqasim-sa 0.6.0 ou une version antérieure a été interrompu
+  pendant l'archivage d'un run. Ces dossiers ne nomment pas leur run et ne sont
+  pas réparés. Les autres commandes les ignorent. Un dossier `.b<8 hex>/` peut
+  contenir la seule copie de l'archive d'un run : regardez-le avant de le sortir
+  de la campagne.
 
 ## `plan differs; choose a new campaign_root`
 
@@ -850,6 +875,12 @@ volumes FAT/exFAT et les partages SMB ne sont pas pris en charge pour les
 campagnes (verrous et publication atomique non garantis). Ils ne sont pas non
 plus détectés : eqasim-sa ne les refuse pas, vérifiez donc où se trouvent ces
 chemins.
+
+Une campagne utilisée par plusieurs nœuds, avec le backend SLURM ou à la main,
+exige un système de fichiers partagé dont les verrous de fichiers sont partagés
+entre les nœuds ; demandez aux administrateurs du cluster. Sinon, une commande
+peut supprimer le travail d'une commande active sur un autre nœud, qu'elle prend
+pour un reste. eqasim-sa ne détecte pas non plus ce cas.
 
 ## Avertissements de sécurité
 

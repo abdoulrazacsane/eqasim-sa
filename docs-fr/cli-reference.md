@@ -189,8 +189,8 @@ données. Avant d'écrire quoi que ce soit, la commande vérifie le projet :
   (`<projet>-calibration`, `<projet>-grid`, `<projet>-discrete_oat` et
   `<projet>-sobol`), ne peuvent contenir que ce qu'y écrivent `plan`, `run`,
   `analyze` et `plot` : `plan.parquet`, `runs/`, `archives/`, `logs/`,
-  `.eqasim-sa/`, `analysis/`, `analyses-cache/`, `figures/` et les fichiers de
-  résultats publiés. Tout autre dossier, comme la campagne d'une de vos
+  `.eqasim-sa/`, `analysis/`, `analyses-cache/`, `figures/` et
+  `analysis-generation.json`. Tout autre dossier, comme la campagne d'une de vos
   configurations (`<projet>-grid-spy`), est accepté tel quel : `init` n'y lit
   ni n'y écrit rien, et `plan`, `run` et `analyze` le vérifient au regard de
   sa configuration ;
@@ -210,6 +210,20 @@ folder)`). Les fichiers de départ sont comparés avant les dossiers de campagne
 `campaign` renommée est donc signalée par `init inputs changed: campaign in
 ...`. Relancer `init` n'est jamais nécessaire pour continuer : `plan`, `run`,
 `check`, `estimate` et `analyze` n'en dépendent pas.
+
+Ce que laisse une commande interrompue n'est pas un contenu étranger. La
+relance l'accepte et le garde : les fichiers `.t<8 hex>` du dossier de l'étude,
+de `configs/` et, comme les fichiers `.b<8 hex>`, de `logs/`,
+`.eqasim-sa/transactions/` et `analysis/staging/` dans les campagnes des
+fichiers de départ ; les dossiers `.s<runId>-<8 hex>/` et
+`.b<runId>-<8 hex>/` d'`archives/` ; les dossiers `<32 hex>/`
+d'`analysis/staging/` ; et les restes cachés de `figures/` et
+d'`analyses-cache/`. Une campagne de départ dont le premier `plan` a été
+interrompu, et qui ne contient que `.eqasim-sa/`, est acceptée aussi. `init` ne
+répare rien de cela : relancez la commande interrompue (voir
+[Idempotence et récupération](workflow-and-results.md#idempotence-et-récupération)).
+Un fichier portant l'un de ces noms et qui a un lien physique ailleurs est
+refusé.
 
 Les fichiers que le Finder de macOS et l'Explorateur de Windows écrivent dans
 un dossier que vous ouvrez ne sont pas du contenu : `.DS_Store`, `._<nom>`

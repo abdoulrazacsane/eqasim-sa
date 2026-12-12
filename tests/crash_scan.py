@@ -10,7 +10,8 @@ interruption point::
 A value of ``then`` is ``"ok"`` or ``"<Type>: <message>"``. ``same_result`` tells
 whether the command, run again, ends with the result of a run nobody stopped.
 
-Each step is a forked child: an audit hook counts its filesystem changes and
+The points are shared between worker processes, each with its own copy of the
+study. Each step is a forked child: an audit hook counts its filesystem changes and
 sends it SIGKILL just before the chosen one. POSIX only. What PyArrow writes by
 itself is not audited, but it only fills a file that the command created before.
 
@@ -19,12 +20,14 @@ To add a command, write its functions and one entry of ``COMMANDS``.
 
 import hashlib
 import json
+import multiprocessing
 import os
 import shutil
 import signal
 import sys
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,10 +36,20 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 from eqasim_sa.adapters.project_init import _durable_preflight, init_from_inputs
 from eqasim_sa.core import ledger
-from eqasim_sa.core.campaign_folder import PLAN_FILE, TECHNICAL_DIRECTORY, is_temporary
+from eqasim_sa.core.analyze import analyze
+from eqasim_sa.core.campaign_folder import (
+    ANALYSIS_DIRECTORY,
+    GENERATION_MANIFEST,
+    PLAN_FILE,
+    STAGING_DIRECTORY,
+    TECHNICAL_DIRECTORY,
+    is_temporary,
+)
+from eqasim_sa.core.figures.plot import FIGURES_DIRECTORY, INDEX_NAME, plot_campaign
 from eqasim_sa.core.plan import GridDesign, build_plan, load_run_specs
 from eqasim_sa.core.run import RunSpec, compute_run_id, execute_run
 from eqasim_sa.ports.simulator import Artifact, Manifest, SimulationError
+from tests.provenance_helpers import scientific_indicator
 from tests.test_init import inputs, invocation
 from tests.test_plan import design
 
@@ -45,9 +58,11 @@ CHANGES = frozenset(
 )
 WRITING = os.O_CREAT | os.O_WRONLY | os.O_RDWR
 CHILD_SECONDS = 40
+WORKERS = min(8, os.cpu_count() or 1)
 CAMPAIGN = "demo"
 OLD_ARCHIVE = b"age\nold\n"
-NEW_ARCHIVE = b"age\nnew\n"
+# What ``analyze`` reads: a class, its synthetic count and its reference.
+NEW_ARCHIVE = b"class,synthetic,reference\nx,2,1\ny,1,1\n"
 
 
 def campaign_root(work: Path) -> Path:
@@ -231,6 +246,72 @@ def old_archives_kept(work: Path) -> tuple[list[bool], list[str]]:
     )
 
 
+def completed_study(work: Path) -> None:
+    planned_study(work)
+    execute(work)
+
+
+def publish_analysis(work: Path, indicators: tuple = (scientific_indicator("age"),)) -> None:
+    analyze(
+        campaign_root(work),
+        indicators,
+        campaign=CAMPAIGN,
+        completeness_threshold=1.0,
+    )
+
+
+def analyzed_study(work: Path) -> None:
+    completed_study(work)
+    publish_analysis(work)
+
+
+def analyzed_otherwise(work: Path) -> None:
+    """A study whose published analysis is replaced by a different one."""
+
+    completed_study(work)
+    publish_analysis(work, ())
+
+
+def analysis_state(work: Path) -> tuple[str, int, list[str]] | None:
+    """The published ``generationId``, the number of links of its manifest and
+    what is left in ``analysis/staging``; None without a manifest."""
+
+    root = campaign_root(work)
+    manifest = root / GENERATION_MANIFEST
+    if not manifest.exists():
+        return None
+    return (
+        json.loads(manifest.read_bytes())["generationId"],
+        manifest.stat().st_nlink,
+        os.listdir(root / ANALYSIS_DIRECTORY / STAGING_DIRECTORY),
+    )
+
+
+def plot(work: Path) -> None:
+    plot_campaign(campaign_root(work), ())
+
+
+def plotted_study(work: Path) -> None:
+    analyzed_study(work)
+    plot(work)
+
+
+def published_figures(work: Path) -> list[tuple[str, list[str], list[str]]]:
+    """Each folder of figures, the figures that its index names, and its files."""
+
+    return [
+        (
+            directory.name,
+            [
+                figure["file"]
+                for figure in json.loads((directory / INDEX_NAME).read_bytes())["figures"]
+            ],
+            sorted(os.listdir(directory)),
+        )
+        for directory in (campaign_root(work) / FIGURES_DIRECTORY).glob("[0-9a-f]*")
+    ]
+
+
 COMMANDS = {
     "plan": Command(empty_study, plan),
     "init": Command(
@@ -242,6 +323,10 @@ COMMANDS = {
     "rollback": Command(
         unmarked_archives, execute_without_marker, result=old_archives_kept
     ),
+    "analyze": Command(completed_study, publish_analysis, result=analysis_state),
+    "reanalyze": Command(analyzed_otherwise, publish_analysis, result=analysis_state),
+    "plot": Command(analyzed_study, plot, result=published_figures),
+    "replot": Command(plotted_study, plot, result=published_figures),
 }
 
 
@@ -304,10 +389,12 @@ def child(
     return outcome, operations
 
 
-def scan(command: Command, folder: Path) -> list[dict]:
-    """Interrupt ``command`` before each of its changes, always at the same path."""
+def scan_share(name: str, folder: Path, share: int) -> list[dict]:
+    """Interrupt a command before one in ``WORKERS`` of its changes, always at
+    the same path."""
 
-    start, work = folder / "start", folder / "work"
+    command = COMMANDS[name]
+    start, work = folder / str(share) / "start", folder / str(share) / "work"
 
     def step(function: Callable[[Path], object]) -> str:
         return child(function, work)[0]
@@ -322,7 +409,7 @@ def scan(command: Command, folder: Path) -> list[dict]:
         raise RuntimeError(f"the command fails without interruption: {outcome}")
     expected = command.result(work)
     points = []
-    for point, operation in enumerate(operations, 1):
+    for point in range(1 + share, len(operations) + 1, WORKERS):
         shutil.rmtree(work)
         shutil.copytree(start, work)
         outcome, _ = child(command.run, work, point)
@@ -336,19 +423,31 @@ def scan(command: Command, folder: Path) -> list[dict]:
         points.append(
             {
                 "point": point,
-                "operation": operation,
+                "operation": operations[point - 1],
                 "then": then,
                 "same_result": command.result(work) == expected,
             }
         )
-    shutil.rmtree(work)
-    shutil.rmtree(start)
+    shutil.rmtree(folder / str(share))
+    return points
+
+
+def scan(name: str, folder: Path) -> list[dict]:
+    """Interrupt a command before each of its changes."""
+
+    context = multiprocessing.get_context("fork")
+    with ProcessPoolExecutor(WORKERS, context) as pool:
+        shares = [pool.submit(scan_share, name, folder, k) for k in range(WORKERS)]
+        points = [point for share in shares for point in share.result()]
+    points.sort(key=lambda point: point["point"])
+    if [point["point"] for point in points] != list(range(1, len(points) + 1)):
+        raise RuntimeError("the command does not always make the same changes")
     return points
 
 
 def main() -> None:
     name, folder = sys.argv[1:]
-    print(json.dumps(scan(COMMANDS[name], Path(folder).resolve()), indent=2))
+    print(json.dumps(scan(name, Path(folder).resolve()), indent=2))
 
 
 if __name__ == "__main__":

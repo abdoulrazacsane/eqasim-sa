@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- An interrupted `plan`, `run`, or `analyze` (killed process, closed terminal,
+  SLURM time limit) no longer blocks the campaign: run the same command again.
+  `plan` completes a plan that was already visible, under the new lease
+  `.eqasim-sa/locks/plan.lock`; `run` deletes the unfinished archive folders of
+  its runs and puts a set-aside archive back when it is the only copy;
+  `analyze` removes the work of interrupted analyses from `analysis/staging/`,
+  which every later `analyze` refused before. What `analyze` did not write
+  there is still refused and left untouched, and the message now names it.
+- An archive is never destroyed before its replacement is published with its
+  completion marker, even when a signal arrives in the middle. The folders used
+  meanwhile in `archives/` now name their run: `.s<runId>-<8 hex>/` and
+  `.b<runId>-<8 hex>/`.
+- A rerun of `init` accepts what interrupted commands leave in the study and in
+  the starters' campaigns, and names the entry when it refuses one.
+
+### Changed (breaking)
+
+- A rerun of `init` refuses formats that nothing writes any more: result files
+  directly in a campaign folder (`indicators.parquet`,
+  `governed-report.json`...), `.eqasim-sa-plan-<hash>.lock` and
+  `.eqasim-sa-campaign-<hash>.lock` files in `campaigns/`, and
+  `.<runId>.parquet.<token>.tmp` and `.backup` files.
+
+### Limits
+
+- Archive folders left by an interrupted run of 0.6.0 or earlier
+  (`archives/.s<8 hex>/` and `archives/.b<8 hex>/`) are not repaired, and a
+  rerun of `init` refuses them.
+- The recovery does not cover a power loss, nor a network filesystem whose
+  locks are not shared between the nodes that use the campaign. A SLURM
+  submission intent without a job journal still needs a person.
+
 ## 0.6.0 - 2026-12-07
 
 ### Added

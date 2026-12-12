@@ -51,3 +51,13 @@ def test_run_recovers_from_every_interruption(
     tmp_path: Path, command: str, minimum: int
 ) -> None:
     assert_recovers(scan(command, tmp_path), minimum)
+
+
+@pytest.mark.parametrize(
+    "command, minimum",
+    [("analyze", 73), ("reanalyze", 75), ("plot", 23), ("replot", 29)],
+)
+def test_analysis_recovers_from_every_interruption(
+    tmp_path: Path, command: str, minimum: int
+) -> None:
+    assert_recovers(scan(command, tmp_path), minimum)

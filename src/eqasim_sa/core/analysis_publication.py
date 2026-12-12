@@ -34,6 +34,11 @@ from eqasim_sa.utils.filesystem import (
     write_parquet_exclusive,
 )
 from eqasim_sa.core.analysis_outputs import OUTPUT_FILENAMES
+from eqasim_sa.core.campaign_folder import (
+    is_staging_entry,
+    is_temporary,
+    staging_intruder,
+)
 from eqasim_sa.core.indicators import ArtifactSet
 from eqasim_sa.utils.names import is_os_metadata_file
 from eqasim_sa.core.software_identity import (
@@ -177,9 +182,20 @@ def _validate_generation_inventory(generations: Path) -> None:
                 )
 
 
-def _validate_analysis_state(
-    state: Path, *, allow_active_staging: bool = False
-) -> None:
+def _foreign_staging(entry: Path) -> ValueError:
+    return ValueError(
+        "analysis staging must be empty before publication: "
+        f"analysis/staging/{entry.name} was not written by analyze"
+    )
+
+
+def _validate_analysis_state(state: Path) -> None:
+    """Refuse an analysis folder holding what ``analyze`` does not write.
+
+    Nothing is deleted, and the work of another analysis is accepted in
+    ``staging``, whether it is running or was interrupted.
+    """
+
     if not state.exists() and not platform.is_link(state):
         return
     secure_directory(state, create=False)
@@ -194,17 +210,34 @@ def _validate_analysis_state(
     if existing_staging is not None:
         secure_directory(existing_staging, create=False)
         for entry in _entries(existing_staging):
-            if (
-                not allow_active_staging
-                or platform.is_link(entry)
-                or not entry.is_dir()
-                or re.fullmatch(r"[0-9a-f]{32}", entry.name) is None
-            ):
-                raise ValueError("analysis staging must be empty before publication")
+            # An entry that has just vanished belonged to a live analysis.
+            if not is_staging_entry(entry) and os.path.lexists(entry):
+                raise _foreign_staging(entry)
     existing_generations = children.get("generations")
     if existing_generations is not None:
         secure_directory(existing_generations, create=False)
         _validate_generation_inventory(existing_generations)
+
+
+def _remove_analysis_leftovers(staging: Path) -> None:
+    """Remove what interrupted analyses left in ``staging``.
+
+    Call it under ``analysis.lock``: no live analysis owns an entry then. Nothing
+    is removed when one entry is foreign. A leftover that cannot be removed
+    waits for the next analysis.
+    """
+
+    intruder = staging_intruder(staging)
+    if intruder is not None:
+        raise _foreign_staging(intruder)
+    for entry in _entries(staging):
+        try:
+            if is_temporary(entry.name):
+                platform.remove_file(entry)
+            else:
+                platform.remove_tree(entry)
+        except OSError:
+            pass
 
 
 def validate_scientific_execution_evidence(
@@ -303,10 +336,7 @@ class AnalysisPublication:
 
     def __init__(self, campaign_root: Path) -> None:
         self.campaign_root = campaign_root
-        _validate_analysis_state(
-            campaign_root / ANALYSIS_STATE_DIRECTORY,
-            allow_active_staging=True,
-        )
+        _validate_analysis_state(campaign_root / ANALYSIS_STATE_DIRECTORY)
         technical = secure_directory(campaign_root / ".eqasim-sa", create=True)
         locks = secure_directory(technical / "locks", create=True)
         fsync_directory(campaign_root)
@@ -336,6 +366,7 @@ class AnalysisPublication:
         _validate_analysis_state(self.state)
         fsync_directory(self.campaign_root)
         self.staging = secure_directory(self.state / "staging", create=True)
+        _remove_analysis_leftovers(self.staging)
         self.generations = secure_directory(self.state / "generations", create=True)
         fsync_directory(self.state)
         self.work = self.staging / uuid.uuid4().hex

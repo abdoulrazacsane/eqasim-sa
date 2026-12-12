@@ -18,6 +18,8 @@ import pyarrow.parquet as pq
 import pytest
 from scipy.stats import sobol_indices, t as student_t
 
+from eqasim_sa.core import analysis_publication
+from eqasim_sa.core.analysis_publication import AnalysisPublication
 from eqasim_sa.core.methods.common import MAX_BOOTSTRAP_RESAMPLES
 from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
@@ -38,6 +40,7 @@ from eqasim_sa.core.methods.sobol import (
     _sobol_second_order,
 )
 from eqasim_sa.core.indicators import ArtifactSet, TotalVariationIndicator
+from eqasim_sa.utils import platform
 from eqasim_sa.utils.filesystem import PublicationOutcomeUnknown, write_parquet_atomic
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
 from eqasim_sa.core.ledger import RunRecord
@@ -1584,6 +1587,136 @@ def test_analyze_rejects_nonempty_analysis_staging_before_creating_generations(
 
     assert _tree_snapshot(root) == before
     assert not (root / "analysis/generations").exists()
+
+
+WORK_FOLDER = "0123456789abcdef" * 2
+
+
+def _interrupted_staging(root: Path) -> tuple[Path, set[str]]:
+    """``analysis/staging`` with the three kinds of leftovers of a killed
+    ``analyze``, and their names. The campaign has a published analysis."""
+
+    staging = root / "analysis/staging"
+    capture = staging / WORK_FOLDER / "capture"
+    capture.mkdir(parents=True)
+    (capture / "x").write_text("captured\n")
+    (staging / ".t01234567").write_text("half a manifest")
+    os.link(root / "analysis-generation.json", staging / ".b01234567")
+    return staging, {WORK_FOLDER, ".t01234567", ".b01234567"}
+
+
+def test_analysis_removes_its_own_leftovers(tmp_path: Path) -> None:
+    root, _ = _campaign(tmp_path)
+    first = _analyze(root, (_age_indicator(),))
+    staging, _ = _interrupted_staging(root)
+
+    again = _analyze(root, (_age_indicator(),))
+
+    assert again.path == first.path
+    assert list(staging.iterdir()) == []
+    assert (root / "analysis-generation.json").stat().st_nlink == 1
+
+
+@pytest.mark.parametrize(
+    "kind, name",
+    [
+        ("symlink", ".t01234568"),
+        ("symlink to a folder", "f" * 32),
+        ("folder", ".t01234568"),
+        ("file", "f" * 32),
+        ("linked elsewhere", ".t01234568"),
+        ("holds a file linked elsewhere", "f" * 32),
+        ("holds a symlink", "f" * 32),
+    ],
+)
+def test_analyze_refuses_and_keeps_foreign_staging_content(
+    tmp_path: Path, kind: str, name: str
+) -> None:
+    """Content that only looks like a leftover: nothing at all is removed."""
+
+    root, _ = _campaign(tmp_path)
+    _analyze(root, (_age_indicator(),))
+    staging, _ = _interrupted_staging(root)
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "notes.txt").write_text("do not adopt\n")
+    entry = staging / name
+    if kind == "symlink":
+        make_symlink(entry, mine / "notes.txt")
+    elif kind == "symlink to a folder":
+        make_symlink(entry, mine, target_is_directory=True)
+    elif kind == "file":
+        entry.write_text("do not adopt\n")
+    elif kind == "linked elsewhere":
+        os.link(mine / "notes.txt", entry)
+    else:
+        entry.mkdir()
+        if kind == "holds a file linked elsewhere":
+            os.link(mine / "notes.txt", entry / "notes.txt")
+        elif kind == "holds a symlink":
+            make_symlink(entry / "notes.txt", mine / "notes.txt")
+    before = _tree_snapshot(root)
+
+    with pytest.raises(ValueError, match=f"staging must be empty .*/{re.escape(name)} "):
+        _analyze(root, (_age_indicator(),))
+
+    assert _tree_snapshot(root) == before
+    assert (mine / "notes.txt").read_text() == "do not adopt\n"
+
+
+def test_analysis_staging_is_only_checked_before_the_lease(tmp_path: Path) -> None:
+    """Until the lease is held, every entry may belong to a live analysis."""
+
+    root, _ = _campaign(tmp_path)
+    _analyze(root, (_age_indicator(),))
+    with AnalysisPublication(root) as live:
+        staging, names = _interrupted_staging(root)
+
+        AnalysisPublication(root)
+
+        assert {entry.name for entry in staging.iterdir()} == {live.work.name, *names}
+
+
+def test_staging_entry_of_a_live_analysis_may_vanish_during_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _ = _campaign(tmp_path)
+    _analyze(root, (_age_indicator(),))
+    vanished = root / "analysis/staging" / WORK_FOLDER
+    entries = analysis_publication._entries
+    monkeypatch.setattr(
+        analysis_publication,
+        "_entries",
+        lambda path: entries(path) + ((vanished,) if path == vanished.parent else ()),
+    )
+
+    AnalysisPublication(root)
+
+
+@pytest.mark.parametrize("name", [WORK_FOLDER, ".t01234567", ".b01234567"])
+def test_undeletable_staging_leftover_does_not_fail_the_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    root, _ = _campaign(tmp_path)
+    _analyze(root, (_age_indicator(),))
+    staging, _ = _interrupted_staging(root)
+
+    def refusing(remove):  # type: ignore[no-untyped-def]
+        def call(path: Path) -> None:
+            if path.name == name:
+                raise PermissionError(f"in use: {path}")
+            remove(path)
+
+        return call
+
+    with monkeypatch.context() as patch:
+        for function in ("remove_file", "remove_tree"):
+            patch.setattr(platform, function, refusing(getattr(platform, function)))
+        _analyze(root, (_age_indicator(),))
+        assert [entry.name for entry in staging.iterdir()] == [name]
+
+    _analyze(root, (_age_indicator(),))
+    assert list(staging.iterdir()) == []
 
 
 def test_analyze_preflights_existing_analysis_children_before_creating_missing_ones(

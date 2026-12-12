@@ -315,15 +315,39 @@ def _technical(directory: Path, run_ids: set[str], inodes: set):
             yield entry
 
 
+def is_staging_entry(path: Path) -> bool:
+    """Whether ``path`` has the name, the type and the owner of what ``analyze``
+    writes in ``analysis/staging``. Its links are not read: a live analysis may
+    be changing them (see ``staging_intruder``)."""
+
+    if is_temporary(path.name):
+        return owned_regular(path)
+    return _STAGING_ENTRY.fullmatch(path.name) is not None and owned_directory(path)
+
+
+def _staging(directory: Path, inodes: set):
+    for entry in _entries(directory):
+        if not is_staging_entry(entry) or not (
+            _leftover(entry, inodes)
+            if is_temporary(entry.name)
+            else _owned_tree(entry)
+        ):
+            yield entry
+
+
+def staging_intruder(staging: Path) -> Path | None:
+    """The first entry of a campaign's ``analysis/staging`` that an interrupted
+    ``analyze`` cannot have left, or None. Call it under ``analysis.lock``."""
+
+    inodes: set = set()
+    _published(staging.parent.parent / GENERATION_MANIFEST, staging, inodes)
+    return next(_staging(staging, inodes), None)
+
+
 def _analysis(directory: Path, inodes: set):
     for entry in _entries(directory):
         if entry.name == STAGING_DIRECTORY and owned_directory(entry):
-            for item in _entries(entry):
-                if is_temporary(item.name):
-                    if not _leftover(item, inodes):
-                        yield item
-                elif not (_STAGING_ENTRY.fullmatch(item.name) and _owned_tree(item)):
-                    yield item
+            yield from _staging(entry, inodes)
         elif entry.name == GENERATIONS_DIRECTORY and owned_directory(entry):
             for generation in _entries(entry):
                 outputs = _entries(generation) if owned_directory(generation) else []

@@ -302,8 +302,8 @@ accepted: they never need to move. When the named entry starts with
 ## `campaign technical directory contains foreign state: .eqasim-sa/...` or `foreign content in init campaign ...: .eqasim-sa/...`
 
 Cause: the hidden `.eqasim-sa/` folder of a campaign holds its technical state
-(the `locks/` of `run` and `analyze`, the `transactions/` of `plan`, and the
-`slurm/` folder), and it accepts nothing else, not even the files of Finder and
+(the `locks/` of `plan`, `run`, and `analyze`, the `transactions/` of `plan` and
+`run`, and the `slurm/` folder), and it accepts nothing else, not even the files of Finder and
 Explorer. With hidden files shown (Cmd+Shift+. in the macOS Finder), opening
 `.eqasim-sa/` or one of its folders writes a `.DS_Store` there (`Thumbs.db` or
 `desktop.ini` with the Windows Explorer, `._<name>` on a volume that is neither
@@ -316,9 +316,32 @@ named file, for example `rm campaigns/<campaign>/.eqasim-sa/.DS_Store` (in
 PowerShell, `Remove-Item -Force campaigns\<campaign>\.eqasim-sa\Thumbs.db`),
 then run the command again. Never move, rename, or delete the `.eqasim-sa/`
 folder itself or its `locks/` and `transactions/` folders: they hold the state
-that lets an interrupted `run`, `plan`, or `analyze` recover. A file that is not
-one of these metadata files was put there by someone else: identify it before
-deleting it.
+that lets an interrupted `run`, `plan`, or `analyze` recover. The `.t<8 hex>`
+files of `transactions/` are harmless leftovers of interrupted commands: leave
+them there. Any other file that is not one of these metadata files was put
+there by someone else: identify it before deleting it.
+
+## A command was killed or interrupted
+
+Cause: the terminal was closed, the process was killed, or a SLURM job reached
+its time limit. Remedy: run the same command again; `plan`, `run`, `analyze`,
+`plot`, and `init` repair or ignore what they left (see
+[Idempotence and Recovery](workflow-and-results.md#idempotence-and-recovery)).
+Three messages need you:
+
+- `analysis staging must be empty before publication: analysis/staging/<entry>
+  was not written by analyze`: the named file or folder is not a leftover of
+  `analyze`, which has not touched it. Move it out of the campaign, then run
+  `analyze` again.
+- `a SLURM submission started without a recoverable job journal; inspect the
+  scheduler before removing the submission intent`: check in the scheduler that
+  no job of this campaign is pending or running, then delete
+  `.eqasim-sa/slurm/submission-intent.json` and run `run` again.
+- `foreign content in init campaign <campaign>: archives/.b<8 hex>` (or
+  `.s<8 hex>`): eqasim-sa 0.6.0 or earlier was interrupted while archiving a
+  run. These folders do not name their run and are not repaired. The other
+  commands ignore them. A `.b<8 hex>/` folder can hold the only copy of a run's
+  archive: look at it before moving it out of the campaign.
 
 ## `plan differs; choose a new campaign_root`
 
@@ -808,6 +831,12 @@ ext4, or xfs disk, or on the cluster's shared filesystem. FAT/exFAT volumes and 
 shares are not supported for campaigns (locks and atomic publication are not
 guaranteed). They are not detected either: eqasim-sa does not refuse them, so
 verify where these paths live.
+
+A campaign that several nodes use, with the SLURM backend or by hand, needs a
+shared filesystem whose file locks are shared between the nodes; ask the
+cluster's administrators. Without them, a command can delete the work of a live
+command on another node, which it takes for a leftover. eqasim-sa does not
+detect this either.
 
 ## Safety warnings
 
