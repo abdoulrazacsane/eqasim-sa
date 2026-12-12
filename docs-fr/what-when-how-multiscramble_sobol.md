@@ -260,6 +260,29 @@ uv run eqasim-sa plot multiscramble-fp
 
 Valides pour `multiscramble_sobol` : `output-summary` (une ligne par indicateur : médiane, q05 à q95 et min à max sur les positions du plan, jamais une incertitude du modèle) ; `multiscramble-indices` (moyennes des ordres 1 et total avec leur IC au dernier point de contrôle, avec le rang de chaque facteur actionnable selon la règle de classement de l'objectif) ; `multiscramble-convergence` (largeur d'IC selon la taille de base N ; exige la table de convergence et le rapport gouverné) ; et `multiscramble-by-scramble` (un point par scramble et par facteur au dernier point de contrôle) ; et `by-level` (une boîte par niveau de chaque facteur, avec l'eta carré publié dans le titre du panneau). Chacune porte la ligne de pied avec `claimAuthorized` (aujourd'hui toujours `false`) : aucune n'autorise une conclusion finale. Voir [Figures](workflow-and-results.md#figures).
 
+### Comment l'indice de premier ordre est calculé
+
+Dans chaque scramble, l'indice de premier ordre du facteur `i` est la moyenne de
+deux estimations SALib, A→B et B→A :
+
+```text
+S1[i] = ( mean((B − m1)·(AB_i − A)) + mean((A − m2)·(BA_i − B)) ) / (2V)
+```
+
+`A`, `B`, `AB_i` et `BA_i` sont les sorties aux positions correspondantes, et
+`V` est la variance de `A` et `B` réunis. Chaque forme est l'estimateur de
+Saltelli et al. (2010) avec le centrage de SALib (`SALib.analyze.sobol`), la
+moyenne de toutes les sorties qu'il reçoit : `m1` est la moyenne de `A`, `B` et
+des `AB` de tous les facteurs, `m2` celle de `A`, `B` et des `BA` de tous les
+facteurs.
+[Sobol de démonstration](what-when-how-sobol.md#5-lire-les-résultats-sans-les-surinterpréter)
+suit SciPy, qui centre sur la moyenne de `A` et `B` seulement : sur les mêmes
+sorties, les deux `S1` peuvent différer quand `N` est petit. L'indice d'ordre
+total ne dépend pas du centrage.
+
+Un indicateur dont les sorties `A` et `B` sont toutes égales dans un scramble à
+un point de contrôle n'a aucune variance à répartir : `analyze` le refuse.
+
 ## Variante FF : tester si un facteur peut être fixé
 
 FF doit être une autre campagne, avec l'objectif `ff` et une tolérance déclarée

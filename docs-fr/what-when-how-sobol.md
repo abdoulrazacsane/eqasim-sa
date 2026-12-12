@@ -160,6 +160,24 @@ Les estimations brutes peuvent même sortir de `[0, 1]` avec un échantillon fin
 Cela ne doit pas être masqué ou tronqué : c'est un signal diagnostique de
 l'instabilité de l'estimation.
 
+L'indice de premier ordre du facteur `i` est la moyenne des formes A→B et B→A :
+
+```text
+S1[i] = ( mean((B − m)·(AB_i − A)) + mean((A − m)·(BA_i − B)) ) / (2V)
+```
+
+`A`, `B`, `AB_i` et `BA_i` sont les sorties aux positions correspondantes, `m`
+est la moyenne de `A` et `B` réunis, et `V` leur variance. Chaque forme est
+l'estimateur de Saltelli et al. (2010) avec le centrage de SciPy
+(`scipy.stats.sobol_indices`). [Sobol multi-scramble](what-when-how-multiscramble_sobol.md#comment-lindice-de-premier-ordre-est-calculé)
+suit SALib, qui centre autrement : sur les mêmes sorties, les deux `S1` peuvent
+différer quand `N` est petit. L'indice d'ordre total ne dépend pas du centrage.
+
+Un indicateur dont les sorties `A` et `B` sont toutes égales n'a aucune variance
+à répartir : `analyze` le refuse. Un rééchantillonnage bootstrap dans ce cas est
+sauté et un autre est tiré ; `bootstrap_attempts` compte tous les tirages, y
+compris ceux qui sont sautés.
+
 Le problème central est l'incertitude : les intervalles proviennent du
 rééchantillonnage des lignes d'un seul scramble. Ils ne montrent pas comment les
 indices changeraient entre plusieurs séquences Sobol randomisées indépendamment.

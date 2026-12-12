@@ -35,6 +35,7 @@ from eqasim_sa.core.methods.multiscramble_sobol import (
 from eqasim_sa.core.methods.sobol import (
     _sobol_bootstrap,
     _sobol_estimates,
+    _sobol_interval,
     _sobol_ranking,
     _sobol_resamples,
     _sobol_second_order,
@@ -453,6 +454,70 @@ def test_sobol_second_order_and_sum_skip_the_same_degenerate_resamples(
         assert second[position] == pytest.approx(
             expected_second[np.triu_indices(3, k=1)]
         )
+
+
+def test_constant_resamples_are_skipped() -> None:
+    # Only row 0 varies: a resample without it is constant at 0.1, where
+    # rounding leaves a tiny non-zero variance.
+    f_a, f_b = np.full(32, 0.1), np.full(32, 0.1)
+    f_ab, f_ba = np.full((2, 32), 0.1), np.full((2, 32), 0.1)
+    f_a[0] = f_ab[1, 0] = f_ba[0, 0] = 0.2
+    first, total = _sobol_estimates(f_a, f_b, f_ab, f_ba, "x")
+    assert first == pytest.approx([64 / 63, 0])
+    assert total == pytest.approx([64 / 63, 0])
+    first_ci, total_ci, attempts = _sobol_bootstrap(
+        f_a, f_b, f_ab, f_ba, 999, 0.95, b"d", "x"
+    )
+    assert attempts == 1553
+    assert first_ci.max() < 1.1 and total_ci.max() < 1.1
+    # Both lower bounds were 0 when constant resamples were kept.
+    assert first_ci[0, 0] > 1 and total_ci[0, 0] > 1
+
+
+def test_non_degenerate_bootstrap_is_unchanged() -> None:
+    # Bounds recorded before constant resamples were detected exactly. They
+    # involve no BLAS call, so they are compared bit for bit.
+    rng = np.random.default_rng(7)
+    f_a, f_b = rng.normal(size=32), rng.normal(size=32)
+    f_ab, f_ba = rng.normal(size=(2, 32)), rng.normal(size=(2, 32))
+    first_ci, total_ci, attempts = _sobol_bootstrap(
+        f_a, f_b, f_ab, f_ba, 999, 0.95, b"d", "x"
+    )
+    assert attempts == 999
+    assert first_ci.tolist() == [
+        [-0.3104281760874519, -0.27693279926799796],
+        [0.4601417626519336, 0.3607388095472074],
+    ]
+    assert total_ci.tolist() == [
+        [0.7613337351492568, 0.5837582241444969],
+        [1.4309472321412222, 1.0966271719419531],
+    ]
+    first, _, second, attempts = _sobol_resamples(
+        f_a, f_b, f_ab, f_ba, 999, b"d", "x", second_order=True
+    )
+    assert attempts == 999
+    assert _sobol_interval(second, 0.95).tolist() == [
+        [-0.333028284419777],
+        [0.49224896742651586],
+    ]
+    assert _sobol_interval(first.sum(axis=1), 0.95).tolist() == [
+        -0.5060981283875704,
+        0.7363534624159311,
+    ]
+
+
+def test_bootstrap_refuses_an_output_whose_resamples_are_all_constant() -> None:
+    a, hybrids = np.full(32, 0.1), np.full((2, 32), 0.1)
+    with pytest.raises(ValueError, match="'x' has degenerate bootstrap resamples"):
+        _sobol_resamples(a, a, hybrids, hybrids, 5, b"d", "x")
+
+
+def test_bootstrap_skips_only_degenerate_resamples() -> None:
+    # The indicator name must not make another error look like a degenerate one.
+    f_a, f_b = np.arange(8.0), np.arange(8.0)[::-1]
+    hybrids = np.full((2, 8), np.nan)
+    with pytest.raises(ValueError, match="contains a non-finite value"):
+        _sobol_resamples(f_a, f_b, hybrids, hybrids, 5, b"d", "variance")
 
 
 def _generation_output(root: Path, role: str) -> Path:

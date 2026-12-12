@@ -20,6 +20,15 @@
   `.b<runId>-<8 hex>/`.
 - A rerun of `init` accepts what interrupted commands leave in the study and in
   the starters' campaigns, and names the entry when it refuses one.
+- `sobol` refuses an indicator whose `A` and `B` outputs are constant with an
+  exact test, now shared with `multiscramble_sobol`, which already refused it.
+  On a constant such as 0.1, rounding could leave a tiny non-zero variance:
+  `sobol` then published indices equal to 0, or huge ones when only the hybrid
+  outputs varied.
+- The bootstrap of `sobol` skips every constant resample. Some were kept for
+  the same reason, with indices equal to 0 or huge, and distorted the intervals
+  of `sobol-indices.parquet`, `sobol-second-order.parquet` and
+  `sobol-summary.parquet`. Results without a constant resample are unchanged.
 
 ### Changed (breaking)
 

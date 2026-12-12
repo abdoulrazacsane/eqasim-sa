@@ -156,6 +156,23 @@ squared). The same demonstration caveats apply to all of them.
 Raw estimates may even fall outside `[0, 1]` with a finite sample. Do not hide or
 truncate them: they are a diagnostic sign of estimation instability.
 
+The first-order index of factor `i` is the mean of the A→B and B→A forms:
+
+```text
+S1[i] = ( mean((B − m)·(AB_i − A)) + mean((A − m)·(BA_i − B)) ) / (2V)
+```
+
+`A`, `B`, `AB_i` and `BA_i` are the outputs at the corresponding positions, `m`
+is the mean of `A` and `B` together, and `V` their variance. Each form is the
+Saltelli et al. (2010) estimator with the centring of SciPy
+(`scipy.stats.sobol_indices`). [Multi-scramble Sobol](what-when-how-multiscramble_sobol.md#how-the-first-order-index-is-calculated)
+follows SALib, which centres differently: on the same outputs, the two `S1` can
+differ when `N` is small. The total-order index does not depend on the centring.
+
+An indicator whose `A` and `B` outputs are all equal has no variance to share:
+`analyze` refuses it. A bootstrap resample in that case is skipped and another
+one is drawn; `bootstrap_attempts` counts every draw, skipped ones included.
+
 The central problem is uncertainty: the intervals come from resampling rows of
 one scramble. They do not show how the indices would vary across several
 independently randomized Sobol sequences.

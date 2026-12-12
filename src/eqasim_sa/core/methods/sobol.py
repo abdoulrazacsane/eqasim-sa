@@ -14,6 +14,8 @@ from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.run import validate_model_document
 from eqasim_sa.core.methods.common import (
     MAX_BOOTSTRAP_WORK_CELLS,
+    DegenerateOutput,
+    sobol_evaluations,
     validate_bootstrap_resamples,
 )
 from eqasim_sa.core.methods.sobol_plan import (
@@ -31,17 +33,12 @@ SOBOL_DOMAIN = b"eqasim-sa:design:sobol:v1\0"
 
 
 def _sobol_centered(f_a, f_b, f_ab, f_ba, indicator: str):  # type: ignore[no-untyped-def]
-    arrays = tuple(
-        np.asarray(value, dtype=np.float64) for value in (f_a, f_b, f_ab, f_ba)
-    )
-    if any(not np.all(np.isfinite(value)) for value in arrays):
-        raise ValueError(f"Sobol indicator {indicator!r} contains a non-finite value")
-    f_a, f_b, f_ab, f_ba = arrays
+    f_a, f_b, f_ab, f_ba = sobol_evaluations(f_a, f_b, f_ab, f_ba, indicator)
     mean = np.mean(np.concatenate((f_a, f_b)))
     a, b, ab, ba = f_a - mean, f_b - mean, f_ab - mean, f_ba - mean
     variance = np.mean(np.concatenate((a, b)) ** 2)
     if not np.isfinite(variance) or variance <= 0:
-        raise ValueError(
+        raise DegenerateOutput(
             f"Sobol indicator {indicator!r} has constant or invalid variance"
         )
     return a, b, ab, ba, variance
@@ -123,10 +120,8 @@ def _sobol_resamples(
         arrays = (f_a[indices], f_b[indices], f_ab[:, indices], f_ba[:, indices])
         try:
             values = _sobol_estimates(*arrays, indicator)
-        except ValueError as error:
-            if "variance" in str(error):
-                continue
-            raise
+        except DegenerateOutput:
+            continue
         first.append(values[0])
         total.append(values[1])
         if second_order:
