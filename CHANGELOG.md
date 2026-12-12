@@ -21,10 +21,10 @@
 - A rerun of `init` accepts what interrupted commands leave in the study and in
   the starters' campaigns, and names the entry when it refuses one.
 - `ci95_low` and `ci95_high` of `replication-dispersion.parquet` use the Student
-  quantile with `n - 1` degrees of freedom instead of 1.96. With 2, 3 or 5 seeds
-  the previous interval covered the mean in about 70, 81 and 88% of cases instead
-  of 95%; the new one is 6.5, 2.2 and 1.4 times wider, also on the
-  `grid-response` figure. The other columns do not change.
+  quantile with `n - 1` degrees of freedom instead of 1.96. For normally
+  distributed values, the previous interval covered the mean in about 70, 81 and
+  88% of cases with 2, 3 or 5 seeds, instead of 95%; the new one is
+  6.5, 2.2 and 1.4 times as wide, also on the `grid-response` figure. The other columns do not change.
 - With `sobol`, `analyze` detects an indicator whose `A` and `B` outputs are
   constant with an exact test, now shared with `multiscramble_sobol`, which
   already detected it. It stops with an error that names the indicator and

@@ -283,19 +283,27 @@ total ne dépend pas du centrage.
 Un indicateur dont les sorties `A` et `B` sont toutes égales dans un scramble à
 un point de contrôle n'a aucune variance à répartir. `analyze` s'arrête alors avec
 une erreur qui nomme l'indicateur, et ne publie aucune table, pour aucun
-indicateur ; une analyse précédente reste en place. Ce que vous pouvez faire
-dépend de l'indicateur :
+indicateur ; une analyse précédente reste en place.
 
-- **Indicateur secondaire** : n'écrivez dans
-  [`indicators`](yaml-reference.md#choisir-les-indicateurs) que ceux que vous gardez
-  (ajoutez le bloc si la configuration n'en a pas) et relancez `analyze`. Le plan
-  ne scelle que l'indicateur principal, il ne faut donc ni nouveau plan ni nouveau
-  run. Ne changez pas le bloc `outputs`, que le plan scelle, et signalez que
-  l'indicateur retiré était constant.
-- **Indicateur principal** : le plan le scelle avec la charte, il ne peut donc
-  être ni retiré ni remplacé dans cette campagne. Un autre indicateur principal
-  est une autre question : déclarez-la dans une nouvelle campagne, avec un nouveau
-  `campaign_root`, un nouveau plan et de nouveaux runs.
+Vérifiez d'abord que l'indicateur lit la bonne colonne : `category`, `simulated`
+et `references` dans [`outputs`](yaml-reference.md#outputs), ou `column` pour un
+indicateur `value`. Ce que vous pouvez faire ensuite dépend de l'indicateur :
+
+- **Indicateur secondaire** : corrigez sa colonne ou, si elle est la bonne,
+  n'écrivez dans [`indicators`](yaml-reference.md#choisir-les-indicateurs) que les
+  indicateurs que vous gardez (ajoutez le bloc si la configuration n'en a pas) ;
+  puis relancez `analyze`. Le plan ne scelle que l'indicateur principal, il ne
+  faut donc ni nouveau plan ni nouveau run. N'ajoutez, ne retirez et ne renommez
+  aucune sortie, et ne changez ni son `file` ni son `separator` : le plan les
+  scelle. Signalez que vous avez retiré l'indicateur parce que ses sorties `A` et
+  `B` ne variaient pas dans au moins un scramble à un point de contrôle.
+- **Indicateur principal** : le plan le scelle avec la charte, colonnes comprises,
+  il ne peut donc être ni corrigé, ni retiré, ni remplacé dans cette campagne.
+  Faites une nouvelle campagne, avec un nouveau `campaign_root`, un nouveau plan
+  et de nouveaux runs. Si la colonne est la bonne, gardez le même indicateur avec
+  un premier point de contrôle plus grand dans `base_sample_sizes`, ce qui n'aide
+  que si l'indicateur varie bien sur le plan. Un autre indicateur principal est
+  une autre question, à déclarer comme telle.
 
 Dans les deux cas, `analyze --descriptive-only` publie les valeurs de tous les
 indicateurs, y compris constants, sans indices de Sobol.

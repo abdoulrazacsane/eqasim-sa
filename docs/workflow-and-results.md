@@ -355,8 +355,8 @@ the 0.975 quantile of the Student distribution with `n − 1` degrees of freedom
 12.71 for 2 seeds, 4.30 for 3, 2.78 for 5. The 95% coverage assumes that the
 values are normally distributed between replications and that the seeds are
 independent; a few seeds are not enough to check normality. The interval says how
-well the mean over seeds is known, not how much the runs differ: that spread is
-`std`, which does not shrink when seeds are added.
+precisely the observed mean estimates the expected value over seeds, not how much
+the runs differ: that spread is `std`, which does not shrink when seeds are added.
 
 With a single observation there is no interval: the dispersion statistics
 `std`, `cv`, `ci95_low`, and `ci95_high` are null; `n` is 1 and `mean` retains

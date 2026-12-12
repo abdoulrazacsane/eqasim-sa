@@ -363,9 +363,9 @@ le quantile 0,975 de la loi de Student à `n − 1` degrés de liberté : 12,71 
 2 seeds, 4,30 pour 3, 2,78 pour 5. La couverture de 95 % suppose que les valeurs
 suivent une loi normale entre réplications et que les seeds sont indépendantes ;
 quelques seeds ne suffisent pas à vérifier la normalité. L'intervalle dit avec
-quelle précision la moyenne sur les seeds est connue, pas combien les runs
-diffèrent : cette dispersion est `std`, qui ne diminue pas quand on ajoute des
-seeds.
+quelle précision la moyenne observée estime l'espérance sur les seeds, pas
+combien les runs diffèrent : cette dispersion est `std`, qui ne diminue pas quand
+on ajoute des seeds.
 
 Avec une seule observation, il n'y a pas d'intervalle : les statistiques de
 dispersion `std`, `cv`, `ci95_low` et `ci95_high` sont nulles; `n` vaut 1 et
