@@ -1,0 +1,118 @@
+"""What a sensitivity method provides to planning, estimation and analysis."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import NamedTuple, Protocol
+
+import pyarrow as pa
+
+
+class Position(NamedTuple):
+    """One row of a plan."""
+
+    values: tuple[object, ...]  # in the order of the sorted factors, without the seed
+    seed: int
+    role: str
+    preimage: dict  # hashed after the domain of the method: the designId
+
+
+@dataclass(frozen=True)
+class Sealed:
+    """What a method adds to the metadata of its plan.
+
+    ``schema_version`` is 3 when the design has structured factors, whatever the
+    method. The common code seals the structured factors themselves.
+    """
+
+    schema_version: bytes
+    metadata: dict[bytes, bytes]
+    definition: object  # only the method reads it
+
+
+@dataclass(frozen=True)
+class Cost:
+    """The size of a design: the inputs of the formula, and its result."""
+
+    inputs: dict  # ``formulaInputs`` of ``estimate``
+    positions: int
+
+
+@dataclass(frozen=True)
+class MethodTables:
+    """What a method publishes, by output role.
+
+    ``sensitivity`` and ``convergence`` repeat the tables that the governed
+    report reads. Only scientific methods set them.
+    """
+
+    outputs: dict[str, pa.Table | bytes]
+    sensitivity: pa.Table | None = None
+    convergence: pa.Table | None = None
+
+
+class OpenedPlan(Protocol):
+    """A sealed plan, read again and validated. Its attributes are read-only."""
+
+    @property
+    def definition(self) -> object:
+        """What ``positions`` reads, or ``None`` when the plan does not seal it."""
+
+    @property
+    def scientific_contract(self) -> dict | None:
+        """The sealed contract: ``None`` unless the method is scientific."""
+
+    @property
+    def numerical_engine(self) -> dict | None:
+        """The sealed versions of the numerical libraries, if any."""
+
+    @property
+    def pilot(self) -> bool:
+        """Whether the results only serve to size the real campaign."""
+
+    def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
+        """The statistics of ``(runId, indicator, value)`` observations."""
+
+
+class Method(Protocol):
+    """One sensitivity method. ``plan.py`` and ``analyze.py`` hold what is common.
+
+    Planning calls, after the checks common to every method, ``check_settings``,
+    ``cost`` for the caps on positions and cells, ``validate``, ``seal`` and
+    ``positions``. ``cost`` must then only rely on ``check_settings``, and
+    ``validate`` may be expensive. Analysis calls ``validate_options``, then
+    ``open`` once the common code has checked the plan file, its structured
+    factors and its method.
+    """
+
+    name: str
+    label: str  # in the message about the execution budget: "canonical Morris"
+    domain: bytes
+    seed_role: str | None  # ``None``: the analysis accepts both roles
+    scientific: bool
+    requires_complete: bool  # the completeness threshold must be 1.0
+    requires_indicator: bool
+    formula: str
+
+    def validate_options(self, options: object) -> None:
+        """Check the analysis settings, before the plan is read."""
+
+    def check_settings(self, design) -> None:  # type: ignore[no-untyped-def]
+        """Check the types and bounds of the experiment settings."""
+
+    def validate(self, design) -> tuple[str, ...]:  # type: ignore[no-untyped-def]
+        """Check the other rules of the method; return the sorted factor names."""
+
+    def cost(self, design) -> Cost:  # type: ignore[no-untyped-def]
+        """The size of the design."""
+
+    def check_cost(self, cost: Cost) -> None:
+        """Refuse inputs that are not those of ``formula``, or another result."""
+
+    def seal(self, design, names: tuple[str, ...]) -> Sealed:  # type: ignore[no-untyped-def]
+        """The metadata of the plan, and the definition of its positions."""
+
+    def positions(self, definition) -> Iterator[Position]:  # type: ignore[no-untyped-def]
+        """The rows of the plan, generated one at a time."""
+
+    def open(self, plan: pa.Table, options: object) -> OpenedPlan:
+        """Validate a sealed plan, its rows included, without any observation."""

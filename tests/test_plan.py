@@ -21,6 +21,7 @@ from eqasim_sa.adapters.eqasim.source_fingerprint import model_source_sha256
 from eqasim_sa.adapters.eqasim.simulator import EqasimSimulator
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
 from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.plan import GridDesign, build_plan
 from eqasim_sa.core.run import compute_run_id
 from eqasim_sa.core.plan import load_run_specs
@@ -1079,7 +1080,7 @@ def test_design_id_collision_prevents_publication(
     monkeypatch.setattr(
         plan_module.hashlib,
         "sha256",
-        lambda data: Collision() if data.startswith(plan_module.DOMAIN) else real(data),
+        lambda data: Collision() if data.startswith(METHODS["grid"].domain) else real(data),
     )
     with pytest.raises(RuntimeError, match="collision"):
         build_plan(design(tmp_path / "campaign", factors={"a": [1, 2]}, seeds=(1,)))

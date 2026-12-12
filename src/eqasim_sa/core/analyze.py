@@ -3,7 +3,6 @@
 import json
 import math
 import os
-import re
 import stat
 import statistics
 from dataclasses import dataclass
@@ -19,13 +18,10 @@ from eqasim_sa.core.analysis_publication import (
     validate_scientific_execution_evidence,
 )
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot, DerivedOutputs
-from eqasim_sa.core.context_identity import ExecutionContextIdentity
-from eqasim_sa.core.run import validate_model_document
 from eqasim_sa.core.indicators import (
     Indicator,
     analysis_identity,
     indicator_definition_sha256,
-    validate_outputs_declaration,
 )
 from eqasim_sa.core.methods.canonical_morris import (
     _canonical_morris_tables,
@@ -34,9 +30,11 @@ from eqasim_sa.core.methods.canonical_morris import (
 from eqasim_sa.core.methods.common import validate_bootstrap_resamples
 from eqasim_sa.core.methods.discrete_oat import _discrete_oat_effects
 from eqasim_sa.core.methods.levels import level_tables
+from eqasim_sa.core.methods.method import Method, MethodTables, OpenedPlan
 from eqasim_sa.core.methods.multiscramble_sobol import (
     _multiscramble_sobol_tables,
 )
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.methods.sobol import _sobol_ranking, _sobol_tables
 from eqasim_sa.core.methods.structured import (
     validate_structured_plan_metadata,
@@ -115,6 +113,97 @@ def analyze(
     )
 
 
+@dataclass(frozen=True)
+class _AnalysisOptions:
+    """Settings of the analysis methods; each method reads its own."""
+
+    bootstrap_resamples: int | None
+    confidence_level: float | None
+    convergence_checkpoints: tuple[int, ...] | None
+    screening_top_k: int | None
+
+
+def _check_request(
+    method: Method,
+    seed_role: str,
+    indicators: Sequence[Indicator],
+    options: _AnalysisOptions,
+) -> None:
+    # The methods whose seed is a factor are the Sobol ones.
+    subject = "Sobol" if method.seed_role == "factor" else method.name
+    if method.seed_role is not None and seed_role != method.seed_role:
+        raise ValueError(f"{subject} requires seed_role {method.seed_role}")
+    if method.requires_indicator and not indicators:
+        raise ValueError(f"{subject} requires at least one indicator")
+    method.validate_options(options)
+
+
+def _check_unregistered_request(
+    method: str,
+    seed_role: str,
+    indicators: Sequence[Indicator],
+    options: _AnalysisOptions,
+) -> None:
+    """``_check_request`` for a method that is not in ``METHODS`` yet."""
+
+    oat_methods = {"discrete_oat", "canonical_morris"}
+    if method in oat_methods and seed_role != "replication":
+        raise ValueError(f"{method} requires seed_role replication")
+    if method in oat_methods and not indicators:
+        raise ValueError(f"{method} requires at least one indicator")
+    if method in {"sobol", "multiscramble_sobol"} and seed_role != "factor":
+        raise ValueError("Sobol requires seed_role factor")
+    if method in {"sobol", "multiscramble_sobol"} and not indicators:
+        raise ValueError("Sobol requires at least one indicator")
+    if method == "sobol":
+        validate_bootstrap_resamples(
+            options.bootstrap_resamples,
+            method="Sobol",
+            minimum=1,
+        )
+    if method == "sobol" and (
+        type(options.confidence_level) is not float
+        or not math.isfinite(options.confidence_level)
+        or not 0 < options.confidence_level < 1
+    ):
+        raise ValueError("Sobol confidence_level must be a finite float in (0,1)")
+    if method == "canonical_morris":
+        validate_bootstrap_resamples(
+            options.bootstrap_resamples,
+            method="canonical_morris",
+            minimum=100,
+        )
+        if (
+            type(options.confidence_level) is not float
+            or not math.isfinite(options.confidence_level)
+            or not 0 < options.confidence_level < 1
+        ):
+            raise ValueError(
+                "canonical_morris confidence_level must be a finite float in (0,1)"
+            )
+        if (
+            not isinstance(options.convergence_checkpoints, tuple)
+            or not options.convergence_checkpoints
+            or any(
+                type(value) is not int or value < 2
+                for value in options.convergence_checkpoints
+            )
+            or tuple(sorted(set(options.convergence_checkpoints)))
+            != options.convergence_checkpoints
+        ):
+            raise ValueError(
+                "canonical_morris convergence_checkpoints must be sorted unique integers at least 2"
+            )
+        if type(options.screening_top_k) is not int or options.screening_top_k <= 0:
+            raise ValueError("canonical_morris screening_top_k must be positive")
+    if method == "multiscramble_sobol" and (
+        type(options.confidence_level) is not float
+        or not math.isfinite(options.confidence_level)
+        or not 0 < options.confidence_level < 1
+    ):
+        raise ValueError("multiscramble_sobol confidence_level must be a finite float in (0,1)")
+
+
 def _analyze_campaign(
     campaign_root: Path,
     indicators: Sequence[Indicator],
@@ -133,62 +222,14 @@ def _analyze_campaign(
 ) -> AnalyzeResult:
     if type(descriptive_only) is not bool:
         raise ValueError("descriptive_only must be boolean")
-    oat_methods = {"discrete_oat", "canonical_morris"}
-    if method in oat_methods and seed_role != "replication":
-        raise ValueError(f"{method} requires seed_role replication")
-    if method in oat_methods and not indicators:
-        raise ValueError(f"{method} requires at least one indicator")
-    if method in {"sobol", "multiscramble_sobol"} and seed_role != "factor":
-        raise ValueError("Sobol requires seed_role factor")
-    if method in {"sobol", "multiscramble_sobol"} and not indicators:
-        raise ValueError("Sobol requires at least one indicator")
-    if method == "sobol":
-        validate_bootstrap_resamples(
-            bootstrap_resamples,
-            method="Sobol",
-            minimum=1,
-        )
-    if method == "sobol" and (
-        type(confidence_level) is not float
-        or not math.isfinite(confidence_level)
-        or not 0 < confidence_level < 1
-    ):
-        raise ValueError("Sobol confidence_level must be a finite float in (0,1)")
-    if method == "canonical_morris":
-        validate_bootstrap_resamples(
-            bootstrap_resamples,
-            method="canonical_morris",
-            minimum=100,
-        )
-        if (
-            type(confidence_level) is not float
-            or not math.isfinite(confidence_level)
-            or not 0 < confidence_level < 1
-        ):
-            raise ValueError(
-                "canonical_morris confidence_level must be a finite float in (0,1)"
-            )
-        if (
-            not isinstance(convergence_checkpoints, tuple)
-            or not convergence_checkpoints
-            or any(
-                type(value) is not int or value < 2
-                for value in convergence_checkpoints
-            )
-            or tuple(sorted(set(convergence_checkpoints)))
-            != convergence_checkpoints
-        ):
-            raise ValueError(
-                "canonical_morris convergence_checkpoints must be sorted unique integers at least 2"
-            )
-        if type(screening_top_k) is not int or screening_top_k <= 0:
-            raise ValueError("canonical_morris screening_top_k must be positive")
-    if method == "multiscramble_sobol" and (
-        type(confidence_level) is not float
-        or not math.isfinite(confidence_level)
-        or not 0 < confidence_level < 1
-    ):
-        raise ValueError("multiscramble_sobol confidence_level must be a finite float in (0,1)")
+    options = _AnalysisOptions(
+        bootstrap_resamples, confidence_level, convergence_checkpoints, screening_top_k
+    )
+    registered = METHODS.get(method)
+    if registered is not None:
+        _check_request(registered, seed_role, indicators, options)
+    else:
+        _check_unregistered_request(method, seed_role, indicators, options)
     if seed_role not in {"replication", "factor"}:
         raise ValueError("seed_role must be replication or factor")
     if (
@@ -216,38 +257,23 @@ def _analyze_campaign(
     )
     if (
         len(methods) != 1
-        or method
-        not in {
-            "grid",
-            "discrete_oat",
-            "canonical_morris",
-            "sobol",
-            "multiscramble_sobol",
-        }
+        or (registered is None and method not in _UNREGISTERED_METHODS)
         or methods != {method}
     ):
         actual = next(iter(methods), "missing") if len(methods) <= 1 else "mixed"
         raise ValueError(
             f"plan method {actual} is incompatible with requested method {method}"
         )
-    if method in {
-        "discrete_oat",
-        "canonical_morris",
-        "sobol",
-        "multiscramble_sobol",
-    } and completeness_threshold != 1.0:
+    if (
+        registered is None or registered.requires_complete
+    ) and completeness_threshold != 1.0:
         raise ValueError(f"{method.title()} completeness_threshold must equal 1.0")
-    sealed_scientific_contract = _validate_frozen_plan(
-        plan_table,
-        method,
-        bootstrap_resamples,
-        confidence_level,
-        convergence_checkpoints,
-        screening_top_k,
-        structured_factors,
-        descriptive_only,
+    opened: OpenedPlan = (
+        registered.open(plan_table, options)
+        if registered is not None
+        else _open_unregistered(plan_table, method, options, structured_factors)
     )
-    numerical_engine = _current_numerical_engine(plan_table, method)
+    sealed_scientific_contract = opened.scientific_contract
     indicator_identities = tuple(_current_indicator_identities(indicators))
     analysis_software = read_software_identity()
     if sealed_scientific_contract is not None:
@@ -356,93 +382,12 @@ def _analyze_campaign(
             sensitivity_table = None
             convergence_table = None
             if not descriptive_only:
-                if method == "discrete_oat":
-                    outputs["sensitivity"] = _discrete_oat_effects(plan_table, rows)
-                elif method == "canonical_morris":
-                    (
-                        ranking_table,
-                        convergence_table,
-                        reversal_table,
-                        noise_table,
-                    ) = _canonical_morris_tables(
-                        plan_table,
-                        rows,
-                        bootstrap_resamples,
-                        confidence_level,
-                        convergence_checkpoints,
-                        screening_top_k,
-                        include_noise_floor=True,
-                    )
-                    sensitivity_table = ranking_table
-                    outputs["sensitivity"] = ranking_table
-                    outputs["convergence"] = convergence_table
-                    outputs["rankReversals"] = reversal_table
-                    outputs["noiseFloor"] = noise_table
-                    sealed = json.loads(
-                        (plan_table.schema.metadata or {})[b"canonicalMorrisDesign"]
-                    )
-                    allocation = sealed["scientificContract"]["charter"][
-                        "stochastic"
-                    ]["allocation"]
-                    inference_status = (
-                        "pilot_only" if allocation["phase"] == "pilot" else None
-                    )
-                    if allocation["phase"] == "pilot":
-                        recommendation = _replication_allocation(sealed, noise_table)
-                        outputs["replicationAllocation"] = json.dumps(
-                            recommendation,
-                            sort_keys=True,
-                            separators=(",", ":"),
-                            allow_nan=False,
-                        ).encode()
-                elif method == "sobol":
-                    (
-                        indices_table,
-                        second_order_table,
-                        summary_table,
-                    ) = _sobol_tables(
-                        plan_table,
-                        rows,
-                        bootstrap_resamples,
-                        confidence_level,
-                        structured_factors,
-                    )
-                    outputs["sensitivity"] = indices_table
-                    if second_order_table is not None:
-                        outputs["secondOrder"] = second_order_table
-                    outputs["sobolSummary"] = summary_table
-                elif method == "multiscramble_sobol":
-                    (
-                        indices_table,
-                        by_scramble_table,
-                        convergence_table,
-                        diagnostics_table,
-                    ) = _multiscramble_sobol_tables(
-                        plan_table, rows, confidence_level, structured_factors
-                    )
-                    sensitivity_table = indices_table
-                    outputs["sensitivity"] = indices_table
-                    outputs["byScramble"] = by_scramble_table
-                    outputs["convergence"] = convergence_table
-                    outputs["diagnostics"] = diagnostics_table
-            if not descriptive_only and method in {
-                "grid",
-                "sobol",
-                "multiscramble_sobol",
-            }:
-                summary_table, share_table = level_tables(
-                    plan_table,
-                    rows,
-                    method,
-                    bootstrap_resamples=(
-                        bootstrap_resamples if method == "sobol" else None
-                    ),
-                    confidence_level=(
-                        confidence_level if method == "sobol" else None
-                    ),
-                )
-                outputs["levelSummary"] = summary_table
-                outputs["varianceShare"] = share_table
+                tables = opened.tables(rows)
+                outputs.update(tables.outputs)
+                sensitivity_table = tables.sensitivity
+                convergence_table = tables.convergence
+                if opened.pilot:
+                    inference_status = "pilot_only"
             complete = (
                 len(completed_ids) == len(expected_ids)
                 and not missing_ids
@@ -452,7 +397,7 @@ def _analyze_campaign(
                 inference_status = "incomplete_noninferential"
             elif descriptive_only:
                 inference_status = "descriptive_noninferential"
-            elif method not in {"canonical_morris", "multiscramble_sobol"}:
+            elif scientific_contract is None:
                 inference_status = "demonstration_noninferential"
             criterion_reports = []
             converged = False
@@ -523,7 +468,7 @@ def _analyze_campaign(
                     "screeningTopK": screening_top_k,
                     "descriptiveOnly": descriptive_only,
                 },
-                numerical_engine=numerical_engine,
+                numerical_engine=opened.numerical_engine,
                 plan=plan_capture,
                 runs=run_capture,
                 indicator_identities=indicator_identities,
@@ -586,150 +531,131 @@ def _validate_scientific_indicator_definitions(
         )
 
 
-def _validate_frozen_plan(
+# The methods that are not in ``METHODS`` yet, and what ``analyze`` does for them.
+_UNREGISTERED_METHODS = frozenset(
+    {"discrete_oat", "canonical_morris", "sobol", "multiscramble_sobol"}
+)
+
+
+def _open_unregistered(
     plan: pa.Table,
     method: str,
-    bootstrap_resamples: int | None,
-    confidence_level: float | None,
-    convergence_checkpoints: tuple[int, ...] | None,
-    screening_top_k: int | None,
+    options: _AnalysisOptions,
     structured_factors: dict[str, dict[str, list[str]]],
-    descriptive_only: bool,
-) -> dict | None:
+) -> OpenedPlan:
     """Validate every sealed row before run-state or indicator access."""
-    if method == "grid":
-        _validate_grid_plan(plan, structured_factors)
-        return None
+
+    contract = engine = None
+    pilot = False
     if method == "discrete_oat":
         _discrete_oat_effects(plan, [])
-        return None
-    if method == "canonical_morris":
+    elif method == "canonical_morris":
         _canonical_morris_tables(
             plan,
             [],
-            bootstrap_resamples,
-            confidence_level,
-            convergence_checkpoints,
-            screening_top_k,
+            options.bootstrap_resamples,
+            options.confidence_level,
+            options.convergence_checkpoints,
+            options.screening_top_k,
             include_noise_floor=False,
         )
-        return json.loads(
-            (plan.schema.metadata or {})[b"canonicalMorrisDesign"]
-        )["scientificContract"]
-    if method == "sobol":
+        design = json.loads(plan.schema.metadata[b"canonicalMorrisDesign"])
+        contract, engine = design["scientificContract"], design["numericalEngine"]
+        pilot = contract["charter"]["stochastic"]["allocation"]["phase"] == "pilot"
+    elif method == "sobol":
         _sobol_ranking(
             plan,
             [],
-            bootstrap_resamples,
-            confidence_level,
+            options.bootstrap_resamples,
+            options.confidence_level,
             structured_factors,
         )
-        return None
-    _multiscramble_sobol_tables(
-        plan,
-        [],
-        confidence_level,
-        structured_factors,
+    else:
+        _multiscramble_sobol_tables(
+            plan, [], options.confidence_level, structured_factors
+        )
+        design = json.loads(plan.schema.metadata[b"multiScrambleSobolDesign"])
+        contract, engine = design["scientificContract"], design["numericalEngine"]
+    return _UnregisteredPlan(
+        contract, engine, pilot, plan, method, options, structured_factors
     )
-    return json.loads(
-        (plan.schema.metadata or {})[b"multiScrambleSobolDesign"]
-    )["scientificContract"]
 
 
-def _current_numerical_engine(plan: pa.Table, method: str) -> dict | None:
-    metadata = plan.schema.metadata or {}
-    if (
-        method == "canonical_morris"
-        and metadata.get(b"canonicalMorrisDesignVersion") == b"3"
-    ):
-        return json.loads(metadata[b"canonicalMorrisDesign"])["numericalEngine"]
-    if (
-        method == "multiscramble_sobol"
-        and metadata.get(b"multiScrambleSobolDesignVersion") == b"3"
-    ):
-        return json.loads(metadata[b"multiScrambleSobolDesign"])["numericalEngine"]
-    return None
+@dataclass(frozen=True)
+class _UnregisteredPlan:
+    scientific_contract: dict | None
+    numerical_engine: dict | None
+    pilot: bool
+    plan: pa.Table
+    method: str
+    options: _AnalysisOptions
+    structured_factors: dict[str, dict[str, list[str]]]
+    definition: None = None
 
-
-def _validate_grid_plan(
-    plan: pa.Table, structured: dict[str, dict[str, list[str]]]
-) -> None:
-    fixed = ["designId", "method", "role", "runId", "seed", "contextHash"]
-    if plan.column_names[: len(fixed)] != fixed or any(
-        column.null_count for column in plan.columns
-    ):
-        raise ValueError("Grid plan schema, column order, or null values are invalid")
-    expected_types = [pa.string()] * 4 + [pa.int64(), pa.string()]
-    if any(
-        plan.schema.field(name).type != kind
-        for name, kind in zip(fixed, expected_types)
-    ):
-        raise ValueError("Grid fixed plan schema types are invalid")
-    metadata = dict(plan.schema.metadata or {})
-    required = {
-        b"planSchemaVersion",
-        b"canonicalizationVersion",
-        b"contextDescriptor",
-        b"outputsDeclaration",
-        b"modelDocument",
-    }
-    if structured:
-        required |= {b"structuredFactorsVersion", b"structuredFactors"}
-    if (
-        set(metadata) != required
-        or metadata.get(b"canonicalizationVersion") != b"1"
-        or metadata.get(b"planSchemaVersion")
-        != (b"3" if structured else b"1")
-    ):
-        raise ValueError("Grid plan metadata is missing or unsupported")
-    validate_outputs_declaration(metadata[b"outputsDeclaration"])
-    validate_model_document(metadata[b"modelDocument"])
-    try:
-        descriptor = json.loads(metadata[b"contextDescriptor"])
-    except Exception as error:
-        raise ValueError("Grid contextDescriptor metadata is invalid") from error
-    try:
-        context_identity = ExecutionContextIdentity.from_descriptor(descriptor)
-    except ValueError as error:
-        raise ValueError(
-            "Grid contextDescriptor must contain exactly four string keys"
-        ) from error
-    if metadata[b"contextDescriptor"] != context_identity.canonical_bytes:
-        raise ValueError("Grid contextDescriptor metadata is not canonical")
-    expected_context = context_identity.sha256
-    design_ids = set()
-    contexts = set()
-    for row in plan.to_pylist():
-        design_id = row["designId"]
-        run_id = row["runId"]
-        context_hash = row["contextHash"]
-        if (
-            re.fullmatch(r"[0-9a-f]{32}", design_id or "") is None
-            or design_id in design_ids
-        ):
-            raise ValueError("Grid designId must be unique lowercase hexadecimal")
-        design_ids.add(design_id)
-        if (
-            row["method"] != "grid"
-            or row["role"] != "point"
-            or re.fullmatch(r"[0-9a-f]{32}", run_id or "") is None
-            or type(row["seed"]) is not int
-            or not -(2**63) <= row["seed"] < 2**63
-            or type(context_hash) is not str
-            or not context_hash
-        ):
-            raise ValueError("Grid frozen row identity is invalid")
-        if context_hash != expected_context:
-            raise ValueError("Grid contextHash does not match sealed contextDescriptor")
-        contexts.add(context_hash)
-        for name in plan.column_names[len(fixed) :]:
-            value = row[name]
-            if type(value) not in (int, float, str) or (
-                type(value) is float and not math.isfinite(value)
-            ):
-                raise ValueError(f"Grid factor {name!r} contains an invalid scalar")
-    if len(contexts) != 1:
-        raise ValueError("Grid plan contextHash values are inconsistent")
+    def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
+        plan, options = self.plan, self.options
+        if self.method == "discrete_oat":
+            return MethodTables(
+                {"sensitivity": _discrete_oat_effects(plan, observations)}
+            )
+        if self.method == "canonical_morris":
+            ranking, convergence, reversals, noise = _canonical_morris_tables(
+                plan,
+                observations,
+                options.bootstrap_resamples,
+                options.confidence_level,
+                options.convergence_checkpoints,
+                options.screening_top_k,
+                include_noise_floor=True,
+            )
+            outputs: dict[str, pa.Table | bytes] = {
+                "sensitivity": ranking,
+                "convergence": convergence,
+                "rankReversals": reversals,
+                "noiseFloor": noise,
+            }
+            if self.pilot:
+                sealed = json.loads(plan.schema.metadata[b"canonicalMorrisDesign"])
+                outputs["replicationAllocation"] = json.dumps(
+                    _replication_allocation(sealed, noise),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                ).encode()
+            return MethodTables(outputs, ranking, convergence)
+        if self.method == "sobol":
+            indices, second_order, summary = _sobol_tables(
+                plan,
+                observations,
+                options.bootstrap_resamples,
+                options.confidence_level,
+                self.structured_factors,
+            )
+            outputs = {"sensitivity": indices}
+            if second_order is not None:
+                outputs["secondOrder"] = second_order
+            outputs["sobolSummary"] = summary
+            sensitivity = convergence = None
+            bootstrap = {
+                "bootstrap_resamples": options.bootstrap_resamples,
+                "confidence_level": options.confidence_level,
+            }
+        else:
+            indices, by_scramble, convergence, diagnostics = _multiscramble_sobol_tables(
+                plan, observations, options.confidence_level, self.structured_factors
+            )
+            outputs = {
+                "sensitivity": indices,
+                "byScramble": by_scramble,
+                "convergence": convergence,
+                "diagnostics": diagnostics,
+            }
+            sensitivity = indices
+            bootstrap = {}
+        outputs["levelSummary"], outputs["varianceShare"] = level_tables(
+            plan, observations, self.method, **bootstrap
+        )
+        return MethodTables(outputs, sensitivity, convergence)
 
 
 def _failure_ids(campaign_root: Path, incomplete: set[str]) -> set[str]:

@@ -7,6 +7,7 @@ from pathlib import Path
 from eqasim_sa.adapters.campaign_design import _design
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.plan import estimate_plan, load_run_specs, settle_plan
 from eqasim_sa.core.run import compute_run_id
 from eqasim_sa.utils.filesystem import path_state
@@ -44,6 +45,7 @@ def _estimate_state(
     )
     require_plan(target)
     target_root = target.campaign_root.resolve(strict=True)
+    target_design = None
     target_specs = ()
     target_plan_state = None
     design_positions = 0
@@ -72,7 +74,8 @@ def _estimate_state(
         try:
             plan_snapshot = CampaignSnapshot.inspect_plan(plan)
             plan_state = plan_snapshot.source.state
-            specs = load_run_specs(plan, _design(meta), meta.campaign)
+            design = _design(meta)
+            specs = load_run_specs(plan, design, meta.campaign)
             _remaining(deadline)
             campaign_snapshot = CampaignSnapshot.capture(
                 root,
@@ -88,7 +91,8 @@ def _estimate_state(
             ) from error
         positions = len(campaign_snapshot.plan_table)
         if root == target_root:
-            target_specs, target_plan_state, design_positions = (
+            target_design, target_specs, target_plan_state, design_positions = (
+                design,
                 specs,
                 plan_state,
                 positions,
@@ -118,35 +122,38 @@ def _estimate_state(
             )
             + " first"
         )
+    method = getattr(target, "method", "grid")
     payload = estimate_plan(
         design_positions,
         tuple(compute_run_id(spec.resolved_config, spec.seed) for spec in target_specs),
         target_plan_state.size,
         tuple(observations),
         target.execution.workers,
-        getattr(target, "method", "grid"),
+        method,
         (
-            {
-                "R": len(target.seeds),
-                "L": {name: len(levels) for name, levels in target.factors.items()},
-            }
-            if getattr(target, "method", "grid") == "grid"
-            else {"D": len(target.factors), "T": target.trajectories, "R": len(target.seeds)}
-            if getattr(target, "method", "grid")
-            in {"discrete_oat", "canonical_morris"}
-            else {"D": len(target.factors) + 1, "N": target.base_sample_size}
-            if getattr(target, "method", "grid") == "sobol"
-            else {
-                "D": len(target.factors) + 1,
-                "N": target.base_sample_sizes[-1],
-                "S": len(target.scramble_seeds),
-            }
-            if getattr(target, "method", "grid") == "multiscramble_sobol"
-            else None
+            METHODS[method].cost(target_design).inputs
+            if method in METHODS
+            else _unregistered_inputs(target, method)
         ),
     )
     durable = target_plan_state.size + target_durable
     return payload, target, target_specs, durable
+
+
+def _unregistered_inputs(meta, method: str) -> dict | None:  # type: ignore[no-untyped-def]
+    """Formula inputs of a method that is not in ``METHODS`` yet."""
+
+    if method in {"discrete_oat", "canonical_morris"}:
+        return {"D": len(meta.factors), "T": meta.trajectories, "R": len(meta.seeds)}
+    if method == "sobol":
+        return {"D": len(meta.factors) + 1, "N": meta.base_sample_size}
+    if method == "multiscramble_sobol":
+        return {
+            "D": len(meta.factors) + 1,
+            "N": meta.base_sample_sizes[-1],
+            "S": len(meta.scramble_seeds),
+        }
+    return None
 
 
 def estimate_from_meta_config(path: Path, calibration_paths: tuple[Path, ...]) -> dict:
