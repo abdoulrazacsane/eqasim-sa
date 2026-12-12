@@ -181,7 +181,7 @@ def _tree_files(path: Path, files: list[Path]) -> bool:
     return owned_regular(path)
 
 
-def _owned_tree(path: Path) -> bool:
+def owned_tree(path: Path) -> bool:
     """An owned tree in which every link of every file is inside the tree."""
 
     files: list[Path] = []
@@ -285,7 +285,7 @@ def _analysis(directory: Path, inodes: set):
                 if is_temporary(item.name):
                     if not _leftover(item, inodes):
                         yield item
-                elif not (_STAGING_ENTRY.fullmatch(item.name) and _owned_tree(item)):
+                elif not (_STAGING_ENTRY.fullmatch(item.name) and owned_tree(item)):
                     yield item
         elif entry.name == GENERATIONS_DIRECTORY and owned_directory(entry):
             for generation in _entries(entry):

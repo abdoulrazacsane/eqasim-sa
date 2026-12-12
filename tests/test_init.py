@@ -11,13 +11,11 @@ import pyarrow.parquet as pq
 import pytest
 import yaml
 
-import eqasim_sa.adapters.project_init as project_init_module
 from eqasim_sa.adapters.application import init_from_inputs, main
 from eqasim_sa.adapters.project_init import init_from_project
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters.meta_config_defaults import DEFAULT_INVOCATION
 from eqasim_sa.cli import dispatch, parser
-from eqasim_sa.utils import platform
 from tests.conftest import cli_project, make_symlink
 
 
@@ -322,12 +320,9 @@ def test_init_rerun_accepts_user_created_campaign_state(
     archive.mkdir(parents=True)
     pq.write_table(pa.table({"runId": [run_id]}), runs / f"{run_id}.parquet")
     marker = runs / f"{run_id}.parquet"
-    backup = runs / f".{run_id}.parquet.safe.backup"
-    os.link(marker, backup)
     # Archive files are the outputs the starters declare, named <name><suffix>.
     for name in ("age", "distance", "nbr_vehicle"):
         (archive / f"{name}.csv").write_bytes(b"owned")
-    pq.write_table(pa.table({"value": [1.0]}), campaign / "indicators.parquet")
     (campaign / "analysis-generation.json").write_text("{}\n")
     analysis_state = campaign / analysis_state_name
     (analysis_state / "staging").mkdir(parents=True)
@@ -344,9 +339,6 @@ def test_init_rerun_accepts_user_created_campaign_state(
     run_lock = run_locks / f"{run_id}.lock"
     run_lock.write_bytes(b"")
     run_lock.chmod(0o600)
-    transaction = transactions / f".{run_id}.parquet.safe.tmp"
-    transaction.write_bytes(b"recoverable")
-    transaction.chmod(0o600)
     staged = transactions / (".t" + "c" * 8)
     staged.write_bytes(b"staged")
     staged.chmod(0o600)
@@ -357,10 +349,8 @@ def test_init_rerun_accepts_user_created_campaign_state(
         for path in (
             campaign / "plan.parquet",
             marker,
-            backup,
             generation / "indicators.parquet",
             run_lock,
-            transaction,
             staged,
         )
     }
@@ -374,6 +364,94 @@ def test_init_rerun_accepts_user_created_campaign_state(
         path: (path.read_bytes(), path.stat().st_mtime_ns, path.stat().st_nlink)
         for path in protected
     } == protected
+
+
+def _campaign_after_first_plan(tmp_path: Path, planned: bool = True):
+    """An init project whose grid campaign is where an interrupted first
+    ``plan`` leaves it: the lock and a transaction leftover, and a plan only
+    if ``planned``."""
+
+    _, root, model, data = initialize(tmp_path, "project")
+    campaign = root / "campaigns/project-grid"
+    technical = campaign / ".eqasim-sa"
+    (technical / "locks").mkdir(parents=True)
+    (technical / "transactions").mkdir()
+    lock = technical / "locks" / "plan.lock"
+    lock.write_bytes(b"")
+    lock.chmod(0o600)
+    (technical / "transactions" / ".t01234567").write_bytes(b"half a plan")
+    if planned:
+        pq.write_table(pa.table({"runId": ["a" * 32]}), campaign / "plan.parquet")
+    return root, model, data, campaign
+
+
+def test_init_accepts_a_campaign_whose_first_plan_was_interrupted(
+    tmp_path: Path,
+) -> None:
+    root, model, data, campaign = _campaign_after_first_plan(tmp_path, planned=False)
+    before = sorted(path.relative_to(campaign) for path in campaign.rglob("*"))
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert result["status"] == "unchanged"
+    assert sorted(path.relative_to(campaign) for path in campaign.rglob("*")) == before
+
+
+def test_init_refuses_results_without_a_plan(tmp_path: Path) -> None:
+    root, model, data, campaign = _campaign_after_first_plan(tmp_path, planned=False)
+    (campaign / "archives").mkdir()
+
+    with pytest.raises(FileExistsError, match="has state without a plan"):
+        init_from_inputs("project", root, model, data, None, invocation())
+
+    assert (campaign / "archives").is_dir()
+
+
+def test_init_accepts_its_own_interrupted_files(tmp_path: Path) -> None:
+    _, root, model, data = initialize(tmp_path, "project")
+    # publish_bytes links its temporary to the document, then removes it.
+    os.link(root / "README.md", root / ".t01234567")
+    (root / "configs" / ".t01234567").write_bytes(b"half a starter")
+    (root / "configs" / ".b89abcdef").write_bytes(b"a replaced file")
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert (result["status"], result["restored"], result["kept"]) == ("unchanged", [], [])
+    assert (root / ".t01234567").stat().st_nlink == 2
+    assert (root / "configs" / ".t01234567").read_bytes() == b"half a starter"
+    assert (root / "configs" / ".b89abcdef").read_bytes() == b"a replaced file"
+
+
+def test_init_accepts_a_failure_log_linked_three_times(tmp_path: Path) -> None:
+    root, model, data, campaign = _campaign_after_first_plan(tmp_path)
+    (campaign / "logs").mkdir()
+    log = campaign / "logs" / f"{'a' * 32}.log"
+    log.write_text("failed\n")
+    log.chmod(0o600)
+    os.link(log, campaign / "logs" / ".b00000001")
+    os.link(log, campaign / "logs" / ".b00000002")
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert result["status"] == "unchanged"
+    assert log.stat().st_nlink == 3
+
+
+def test_init_accepts_an_interrupted_slurm_document(tmp_path: Path) -> None:
+    root, model, data, campaign = _campaign_after_first_plan(tmp_path)
+    folder = campaign / ".eqasim-sa" / "slurm"
+    folder.mkdir()
+    document = folder / "job.json"
+    document.write_bytes(b"{}")
+    os.link(document, folder / ".t01234567")
+
+    result = init_from_inputs("project", root, model, data, None, invocation())
+
+    assert result["status"] == "unchanged"
+    assert document.stat().st_nlink == 2
+    os.link(document, tmp_path / "outside")
+    with pytest.raises(FileExistsError, match="project-grid: .eqasim-sa/slurm"):
+        init_from_inputs("project", root, model, data, None, invocation())
 
 
 def _campaign_with_figures(tmp_path: Path):
@@ -447,43 +525,6 @@ def test_init_rerun_rejects_symlinked_figures(tmp_path: Path) -> None:
         init_from_inputs("project", root, model, data, None, invocation())
 
 
-@pytest.mark.parametrize(
-    "windows",
-    [
-        # The POSIX private-mode refusal can only be exercised on a POSIX host:
-        # forcing IS_WINDOWS=False on Windows would run the filesystem layer with
-        # POSIX uid and ctime semantics that do not exist there. The True case
-        # covers the Windows branch on every host.
-        pytest.param(False, marks=pytest.mark.posix_only),
-        True,
-    ],
-)
-def test_init_rerun_private_mode_check_is_posix_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
-) -> None:
-    # Windows reports 0o666 (or 0o444) for every regular file, so the POSIX
-    # "private file" mode test cannot apply there, like the owner check.
-    _, root, model, data = initialize(tmp_path, "project")
-    campaign = root / "campaigns/project-grid"
-    campaign.mkdir()
-    run_id = "a" * 32
-    pq.write_table(pa.table({"runId": [run_id]}), campaign / "plan.parquet")
-    run_locks = campaign / ".eqasim-sa" / "locks" / "runs"
-    run_locks.mkdir(parents=True)
-    run_lock = run_locks / f"{run_id}.lock"
-    run_lock.write_bytes(b"")
-    run_lock.chmod(0o666)
-    monkeypatch.setattr(platform, "IS_WINDOWS", windows)
-
-    if windows:
-        result = init_from_inputs("project", root, model, data, None, invocation())
-        assert result["status"] == "unchanged"
-    else:
-        with pytest.raises(FileExistsError, match="locks/runs/"):
-            init_from_inputs("project", root, model, data, None, invocation())
-    assert run_lock.is_file()
-
-
 @pytest.mark.parametrize("analysis_state_name", ["analysis"])
 def test_init_reports_the_inspected_analysis_state_name(
     tmp_path: Path, analysis_state_name: str,
@@ -506,41 +547,6 @@ def test_init_reports_the_inspected_analysis_state_name(
         init_from_inputs("project", root, model, data, None, invocation())
 
     assert (state / "foreign.txt").read_text() == "not owned\n"
-
-
-@pytest.mark.parametrize(
-    "relative",
-    [Path("."), Path("locks"), Path("locks/runs"), Path("transactions"), Path("slurm")],
-)
-def test_init_technical_inventory_rejects_symlinked_runtime_directories(
-    tmp_path: Path, relative: Path
-) -> None:
-    technical = tmp_path / ".eqasim-sa"
-    (technical / "locks/runs").mkdir(parents=True)
-    (technical / "transactions").mkdir()
-    (technical / "slurm").mkdir()
-    target = technical if relative == Path(".") else technical / relative
-    external = tmp_path / f"external-{relative.as_posix().replace('/', '-')}"
-    external.mkdir()
-    shutil.rmtree(target)
-    make_symlink(target, external, target_is_directory=True)
-
-    with pytest.raises(FileExistsError, match="foreign content"):
-        project_init_module._technical_state_allowed(technical, set(), "grid")
-
-
-def test_init_technical_inventory_requires_runtime_directory_ownership(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    technical = tmp_path / ".eqasim-sa"
-    technical.mkdir()
-    uid = technical.stat().st_uid
-    # The product reads the current user only through platform.current_uid, so
-    # this exercises the ownership refusal on every OS (st_uid is 0 on Windows).
-    monkeypatch.setattr(platform, "current_uid", lambda: uid + 1)
-
-    with pytest.raises(FileExistsError, match="foreign content"):
-        project_init_module._technical_state_allowed(technical, set(), "grid")
 
 
 def test_init_rejects_unsafe_or_foreign_state_without_publication(tmp_path: Path) -> None:

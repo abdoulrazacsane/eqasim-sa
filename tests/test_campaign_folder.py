@@ -1,6 +1,7 @@
 """Names and inventory of a campaign folder, with interruption leftovers."""
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,9 @@ from eqasim_sa.core.campaign_folder import (
     foreign_entry,
     is_temporary,
     links_are_ours,
+    owned_tree,
 )
+from eqasim_sa.utils import platform
 from tests.conftest import make_symlink
 
 RUN = "a" * 32
@@ -221,3 +224,79 @@ def test_archived_file_is_foreign_without_declared_outputs(tmp_path: Path) -> No
     (root / "archives" / RUN).mkdir()
     (root / "archives" / RUN / "indicators.parquet").write_bytes(b"x")
     assert foreign_entry(root, {RUN}, None) == f"archives/{RUN}"
+
+
+@pytest.mark.parametrize(
+    "windows",
+    [
+        # The POSIX private-mode refusal can only be exercised on a POSIX host:
+        # forcing IS_WINDOWS=False on Windows would run the filesystem layer with
+        # POSIX uid and ctime semantics that do not exist there. The True case
+        # covers the Windows branch on every host.
+        pytest.param(False, marks=pytest.mark.posix_only),
+        True,
+    ],
+)
+def test_private_mode_of_a_run_lock_is_posix_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    # Windows reports 0o666 (or 0o444) for every regular file, so the POSIX
+    # "private file" mode test cannot apply there, like the owner check.
+    root = campaign(tmp_path)
+    lock = root / ".eqasim-sa" / "locks" / "runs" / f"{RUN}.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_bytes(b"")
+    lock.chmod(0o666)
+    monkeypatch.setattr(platform, "IS_WINDOWS", windows)
+
+    expected = None if windows else f".eqasim-sa/locks/runs/{RUN}.lock"
+    assert foreign(root) == expected
+    assert lock.is_file()
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [".", "locks", "locks/runs", "transactions", "slurm"],
+)
+def test_symbolic_link_in_the_technical_folder_is_foreign(
+    tmp_path: Path, relative: str
+) -> None:
+    root = campaign(tmp_path)
+    technical = root / ".eqasim-sa"
+    (technical / "locks" / "runs").mkdir(parents=True)
+    (technical / "transactions").mkdir()
+    (technical / "slurm").mkdir()
+    target = technical if relative == "." else technical / relative
+    external = tmp_path / "external"
+    external.mkdir()
+    shutil.rmtree(target)
+    make_symlink(target, external, target_is_directory=True)
+
+    assert foreign(root) is not None
+    assert foreign(root).startswith(".eqasim-sa")
+
+
+def test_technical_folder_of_another_user_is_foreign(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = campaign(tmp_path)
+    technical = root / ".eqasim-sa"
+    technical.mkdir()
+    uid = technical.stat().st_uid
+    # The product reads the current user only through platform.current_uid, so
+    # this exercises the ownership refusal on every OS (st_uid is 0 on Windows).
+    monkeypatch.setattr(platform, "current_uid", lambda: uid + 1)
+
+    assert foreign(root) is not None
+
+
+def test_owned_tree_accepts_links_inside_itself_only(tmp_path: Path) -> None:
+    tree = tmp_path / "slurm"
+    (tree / "submitit").mkdir(parents=True)
+    document = tree / "submitit" / "job.sh"
+    document.write_bytes(b"x")
+    assert owned_tree(tree)
+    os.link(document, tree / ".t01234567")
+    assert owned_tree(tree)
+    os.link(document, tmp_path / "outside")
+    assert not owned_tree(tree)
