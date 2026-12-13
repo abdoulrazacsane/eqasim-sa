@@ -9,6 +9,7 @@ Never regenerate it to make a test pass.
 it runs in. Only durations, sizes, digests, random names and folders are masked.
 """
 
+import importlib.metadata
 import io
 import json
 import os
@@ -29,6 +30,10 @@ from tests.test_charter import _scientific
 
 REFERENCE = Path(__file__).with_name("fixtures") / "command-outputs.json"
 SPY = Path(__file__).with_name("eqasim_spy.py")
+# The version recorded when the reference was frozen. It enters the campaign
+# context, hence the run identifiers in file names, so a release must not
+# change it.
+VERSION = "0.6.0"
 
 MEASURES = re.compile(r'("\w*(?:Seconds|Bytes|Hours)\w*": )-?[0-9.e+-]+')
 # The longest first: a digest contains shorter hexadecimal words.
@@ -337,7 +342,13 @@ SITUATIONS: dict[str, Callable[[Project], None]] = {
 def outputs(situation: str, root: Path) -> list[dict]:
     """What the commands of one situation show, run in the empty ``root``."""
 
+    real_version = importlib.metadata.version
+
+    def frozen_version(name: str) -> str:
+        return VERSION if name == "eqasim-sa" else real_version(name)
+
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(importlib.metadata, "version", frozen_version)
         project = Project(root.resolve(), patch)
         SITUATIONS[situation](project)
     return project.record

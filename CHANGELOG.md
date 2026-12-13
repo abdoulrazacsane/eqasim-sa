@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-13
 
 ### Changed (breaking)
 
@@ -62,20 +62,7 @@ In detail:
   depended on its `design_seed` ("SALib Morris sample is not on the declared
   level grid"), and very large values stopped with a memory or index error that
   did not name `levels`. At 1024 levels, the rounding stays about ten times
-  below the tolerance of that check. `analyze` refuses a plan that seals more
-  than 1024 levels, with "canonical Morris candidate definition is invalid".
-- `analyze` counts the rows of a `sobol` plan before it draws the sample again.
-  A plan whose sealed sample size was changed to another power of two is
-  refused at once with "Sobol plan cardinality is inconsistent", unless the new
-  size breaks a cap: it is then refused with "Sobol N(2D+2) must fit in signed
-  int64" or for the bootstrap work cap. A size that is not a power of two at
-  least 2 is still refused with "Sobol sealed design settings are invalid".
-  Before, some of them were refused for a factor without effective contrast.
-- `analyze` checks the columns of a `canonical_morris` plan and counts its rows
-  before it selects the trajectories again, which may be long. A plan that has
-  wrong columns or a wrong number of rows as well as wrong trajectories is now
-  always refused for its columns, then for its number of rows; it was refused for
-  its trajectories. The messages do not change.
+  below the tolerance of that check.
 - `run` now refuses at once, with "meta-config changed while preparing
   execution", a configuration that was changed while it was read and then changed
   back. With SLURM, the job was submitted, then refused by its worker.
@@ -84,6 +71,25 @@ In detail:
 
 The Python modules are internal and may change without notice.
 
+The command line refuses the edited plans below earlier, because they no longer
+match the plan rebuilt from the configuration ("plan schema, metadata, context,
+designId, factors, seed, or runId mismatch"). Only a direct call to the core
+analysis reaches these checks:
+
+- `analyze` refuses a `canonical_morris` plan that seals more than 1024 levels,
+  with "canonical Morris candidate definition is invalid".
+- `analyze` counts the rows of a `sobol` plan before it draws the sample again.
+  A plan whose sealed sample size was changed to another power of two is
+  refused at once with "Sobol plan cardinality is inconsistent", unless the new
+  size breaks a cap: it is then refused with "Sobol N(2D+2) must fit in signed
+  int64" or for the bootstrap work cap. A size that is not a power of two of
+  at least 2 is still refused with "Sobol sealed design settings are invalid".
+  Before, some of them were refused for a factor without effective contrast.
+- `analyze` checks the columns of a `canonical_morris` plan and counts its rows
+  before it selects the trajectories again, which may be long. A plan that has
+  wrong columns or a wrong number of rows as well as wrong trajectories is now
+  always refused for its columns, then for its number of rows; it was refused for
+  its trajectories. The messages do not change.
 - The settings of each method, their limits and their reading from a
   configuration are now next to the method. The command line keeps its messages,
   and the published analyses keep their identifiers. The Python modules do

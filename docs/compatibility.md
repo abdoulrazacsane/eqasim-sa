@@ -2,7 +2,7 @@
 
 **English** | [Français](../docs-fr/compatibility.md)
 
-This page describes `eqasim-sa` 0.6.0; the [changelog](../CHANGELOG.md) lists
+This page describes `eqasim-sa` 0.7.0; the [changelog](../CHANGELOG.md) lists
 its changes since 0.3.0, among them structured factors,
 an eqasim model identified without Git, analysis scripts, `show-config`,
 `plot`, and, in 0.5.0, the synpp-style use: eqasim-sa is installed in the
@@ -45,6 +45,14 @@ campaign planned with 0.5.0 is not resumed by 0.5.1; plan a new campaign.
 figure; existing tables and columns are unchanged. It keeps the command line and
 the plan and run formats; as the eqasim-sa version is part of the context, a
 campaign planned with 0.5.1 is not resumed by 0.6.0.
+
+0.7.0 publishes analysis manifest v9, in which every output is declared once;
+the JSON printed by `analyze` names outputs by role (`outputs.<role>`). It
+refuses a constant `sobol` indicator, analyzes `sobol` campaigns with a
+structured factor, and refuses more than 1024 `canonical_morris` levels. It
+keeps the plan and run formats; as the eqasim-sa version is part of the
+context, a campaign planned with 0.6.0 is not resumed by 0.7.0. The release
+matrix below says when to rerun `analyze` or make a new plan.
 
 ## Plan and method matrix
 
@@ -205,7 +213,7 @@ Nantes protocol has been planned or executed.
 
 | Release | Python | Plan schemas read/written | Analysis manifest | Migration |
 | --- | --- | --- | --- | --- |
-| Unreleased | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v9 | rerun `analyze`; new plan if the runs were made by 0.5.0 or earlier, and always for `canonical_morris` and `multiscramble_sobol` |
+| 0.7.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v9 | rerun `analyze`; new plan if the runs were made by 0.5.0 or earlier, and always for `canonical_morris` and `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.1 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |

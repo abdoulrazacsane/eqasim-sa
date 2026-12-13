@@ -308,8 +308,8 @@ n'apparaît nulle part ailleurs dans `src/` (voir Architecture) :
 - `core/methods/registry.py` : une instance dans `METHODS`, dans l'ordre où les
   utilisateurs lisent les méthodes.
 - `adapters/method_config/<nom>.py` : les clés, la lecture et les vérifications
-  de ses réglages dans une configuration (le protocole `MethodSettings`),
-  inscrit dans `METHOD_CONFIGS` de `adapters/method_config/__init__.py`.
+  de ses réglages dans une configuration (le protocole `MethodSettings`) ;
+  la classe est inscrite dans `METHOD_CONFIGS` de `adapters/method_config/__init__.py`.
 - `core/analysis_outputs.py` : le nom du fichier de chaque rôle qu'elle publie.
 - `core/figures/catalogue.py` : ses figures, chacune avec une fonction de rendu
   inscrite dans `RENDERERS` de `core/figures/plot.py`.
