@@ -650,7 +650,7 @@ experiment:
   scramble_seeds: [101, 202, 303, 404]
 ```
 
-`base_sample_sizes` is non-empty, sorted, starts at a power of two at least 2,
+`base_sample_sizes` is non-empty, sorted, starts at a power of two of at least 2,
 and each value exactly doubles its predecessor. `scramble_seeds` contains at
 least four unique unsigned 64-bit integers. `design_seed` is not allowed. The
 maximum planned size is the last checkpoint.
