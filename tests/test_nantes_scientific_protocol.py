@@ -9,7 +9,7 @@ import pytest
 import pyarrow.parquet as pq
 import yaml
 
-from eqasim_sa.adapters.application import _design
+from eqasim_sa.adapters.campaign_design import _design
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.plan import build_plan
 from tests.test_init import initialize

@@ -22,10 +22,10 @@ from eqasim_sa.core.plan import (
 )
 from eqasim_sa.core.sensitivity import multiscramble_engine_descriptor, sobol_unit_positions
 from eqasim_sa.adapters.application import (
-    _design,
     analyze_from_meta_config,
     plan_from_meta_config,
 )
+from eqasim_sa.adapters.campaign_design import _design
 from eqasim_sa.adapters.meta_config import load_meta_config
 from tests.test_charter import _scientific
 from tests.test_plan import base, meta_fixture

@@ -9,7 +9,6 @@ import time
 import uuid
 from pathlib import Path
 
-from eqasim_sa.adapters.campaign_design import _design
 from eqasim_sa.adapters.eqasim.artifacts import DEFAULT_OUTPUT_PREFIX
 from eqasim_sa.adapters.eqasim.execution import (
     EqasimBatchExecutor,
@@ -17,16 +16,16 @@ from eqasim_sa.adapters.eqasim.execution import (
 )
 from eqasim_sa.adapters.eqasim.simulator import probe_environment
 from eqasim_sa.adapters.eqasim.workspace import workspace_prefix_length
-from eqasim_sa.adapters.estimate import _estimate_state, _remaining, require_plan
-from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.adapters.estimate import _estimate_state, _remaining
+from eqasim_sa.adapters.meta_config import Execution
+from eqasim_sa.adapters.planned_campaign import PlannedCampaign, Use
 from eqasim_sa.adapters.worker import ordered_results, worker_batches
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
 from eqasim_sa.core.indicators import ArtifactSet, DerivedOutput
 from eqasim_sa.core.ledger import archive_file_name
 from eqasim_sa.core.methods.registry import METHODS
-from eqasim_sa.core.plan import load_run_specs, unique_config_seed_pairs
-from eqasim_sa.adapters.execution_seal import current_machine_identity
-from eqasim_sa.core.run import RunSpec, require_same_machine
+from eqasim_sa.core.plan import unique_config_seed_pairs
+from eqasim_sa.core.run import RunSpec
 from eqasim_sa.core.software_identity import verify_software_source_states
 from eqasim_sa.utils.filesystem import path_state, resolve_root
 from eqasim_sa.utils import platform
@@ -89,10 +88,10 @@ def _host_platform() -> str:
     return "win32" if platform.IS_WINDOWS else sys.platform
 
 
-def _path_length_item(meta) -> dict:  # type: ignore[no-untyped-def]
-    item = {"name": "path_length", "status": "passed", "error": None}
+def _path_length_item(execution: Execution, campaign: str) -> dict:
+    item: dict[str, str | None] = {"name": "path_length", "status": "passed", "error": None}
     try:
-        length = estimate_max_path_length(meta.execution.scratch, meta.campaign)
+        length = estimate_max_path_length(execution.scratch, campaign)
     except Exception as error:
         return {"name": "path_length", "status": "failed", "error": _safe_error(error)}
     host = _host_platform()
@@ -109,7 +108,7 @@ def _path_length_item(meta) -> dict:  # type: ignore[no-untyped-def]
             )
             return item
         item["status"] = "failed"
-        item["error"] = _windows_path_length_error(length, meta.campaign)
+        item["error"] = _windows_path_length_error(length, campaign)
         return item
     limit = DARWIN_PATH_LIMIT if host == "darwin" else POSIX_PATH_LIMIT
     if length <= limit:
@@ -123,8 +122,8 @@ def _path_length_item(meta) -> dict:  # type: ignore[no-untyped-def]
     return item
 
 
-def _backend_item(meta) -> dict:  # type: ignore[no-untyped-def]
-    if getattr(meta.execution, "backend", "local") == "slurm" and _host_platform() != "linux":
+def _backend_item(execution: Execution) -> dict:
+    if execution.backend == "slurm" and _host_platform() != "linux":
         return {
             "name": "backend",
             "status": "failed",
@@ -138,22 +137,19 @@ def _skipped(name: str, note: str) -> dict:
     return {"name": name, "status": "skipped", "error": None, "note": note}
 
 
-def _same_machine_item(meta, specs, deadline=None) -> dict:  # type: ignore[no-untyped-def]
-    name = "same_machine"
-    if not specs:
+def _same_machine_item(campaign: PlannedCampaign) -> dict:
+    name, execution = "same_machine", campaign.meta.execution
+    if not campaign.specs():
         return _skipped(name, "no runs in the plan")
-    if getattr(meta.execution, "backend", "local") == "slurm":
+    if execution is not None and execution.backend == "slurm":
         return _skipped(
             name, "slurm runs are compared on the compute node when the job starts"
         )
     try:
-        existing = CampaignSnapshot.completed_evidence(meta.campaign_root, specs)
-        if not any(evidence is not None for evidence in existing.values()):
+        if not campaign.evidence:
             return _skipped(name, "no completed runs with execution evidence")
         # Read-only: never hashes the data tree and never runs eqasim.
-        require_same_machine(
-            existing, current_machine_identity(meta, deadline=deadline)
-        )
+        campaign.require_same_machine()
     except Exception as error:
         return {"name": name, "status": "failed", "error": _safe_error(error)}
     return {"name": name, "status": "passed", "error": None}
@@ -173,32 +169,34 @@ def _safe_error(error: BaseException) -> str:
 
 def _static_check(path: Path, calibrations: tuple[Path, ...]):  # type: ignore[no-untyped-def]
     started = time.monotonic()
-    checks, meta, design, specs = [], None, None, ()
+    checks, campaign, specs = [], None, ()
     try:
         deadline = started + 55
-        meta = load_meta_config(path, validate_factors=False, deadline=deadline)
+        campaign = PlannedCampaign.open(path, Use.INSPECT, deadline)
         calibrations = tuple(
-            dict.fromkeys((*calibrations, *meta.calibration_meta_configs))
+            dict.fromkeys((*calibrations, *campaign.meta.calibration_meta_configs))
         )
-        unknown = sorted(set(meta.factors) - set(meta.model_document["config"]))
+        unknown = sorted(
+            set(campaign.meta.factors) - set(campaign.meta.model_document["config"])
+        )
         if unknown:
             raise ValueError(f"unknown factors: {unknown}")
-        design = _design(meta)
+        design = campaign.design
         item = {"name": "metaConfig", "status": "passed", "error": None}
     except Exception as error:
         item = {"name": "metaConfig", "status": "failed", "error": _safe_error(error)}
-        meta = None
+        campaign = None
     checks.append(item)
+    meta = None if campaign is None else campaign.meta
+    execution = None if meta is None else meta.execution
     dependency = lambda: (_ for _ in ()).throw(ValueError("meta-config unavailable"))
     def sealed_plan():  # type: ignore[no-untyped-def]
-        if meta is None:
+        if campaign is None:
             raise ValueError("meta-config unavailable")
-        require_plan(meta)
-        verify_software_source_states(meta.software_identity)
-        loaded = load_run_specs(
-            meta.campaign_root / "plan.parquet", design, meta.campaign
-        )
-        verify_software_source_states(meta.software_identity)
+        campaign.require_plan()
+        verify_software_source_states(campaign.meta.software_identity)
+        loaded = campaign.specs()
+        verify_software_source_states(campaign.meta.software_identity)
         return loaded
 
     item, specs = _check("sealedPlan", sealed_plan if meta else dependency)
@@ -237,13 +235,19 @@ def _static_check(path: Path, calibrations: tuple[Path, ...]):  # type: ignore[n
     checks.append(item)
 
     def disk():  # type: ignore[no-untyped-def]
-        if meta is None:
+        if campaign is None:
             raise ValueError("meta-config unavailable")
-        require_plan(meta)
+        meta = campaign.meta
+        campaign.require_plan()
         snapshot = []
         captured = []
-        estimate, _, _, durable = _estimate_state(
-            path, calibrations, meta, deadline, snapshot, captured
+        # Another object: the plan may have changed since ``sealed_plan`` read it.
+        estimate, durable = _estimate_state(
+            PlannedCampaign(meta, path, deadline),
+            calibrations,
+            deadline,
+            snapshot,
+            captured,
         )
         ancestor = meta.campaign_root
         while not ancestor.exists():
@@ -279,11 +283,11 @@ def _static_check(path: Path, calibrations: tuple[Path, ...]):  # type: ignore[n
             scratch_missing,
         )
 
-    for build in (_backend_item, _path_length_item):
-        if meta is not None and meta.execution is not None:
-            checks.append(build(meta))
-    if meta is not None and meta.execution is not None and sealed_valid:
-        checks.append(_same_machine_item(meta, specs, deadline))
+    if campaign is not None and execution is not None:
+        checks.append(_backend_item(execution))
+        checks.append(_path_length_item(execution, campaign.meta.campaign))
+        if sealed_valid:
+            checks.append(_same_machine_item(campaign))
 
     try:
         disk_values = disk()
@@ -342,9 +346,7 @@ def _smoke(meta, specs) -> None:  # type: ignore[no-untyped-def]
         or "sampling_rate" not in specs[0].resolved_config.get("config", {})
     ):
         raise ValueError("smoke requires sampling_rate and two distinct explicit seeds")
-    specs = _apply_execution_overrides(
-        tuple(specs), getattr(meta.execution, "overrides", {})
-    )
+    specs = _apply_execution_overrides(tuple(specs), meta.execution.overrides)
     # Below execution.scratch so that the path_length estimate covers it.
     configured_scratch = resolve_root(meta.execution.scratch, "execution.scratch")
     owned = configured_scratch / f"{_SMOKE_DIRECTORY_PREFIX}{uuid.uuid4().hex[:8]}"
@@ -429,7 +431,7 @@ def _smoke_in(meta, seeds, specs, owned: Path) -> None:  # type: ignore[no-untyp
                     f"{result.run_id}: {message}"
                 )
             artifacts = ArtifactSet({expected[item.name]: item for item in entries})
-            for indicator in getattr(meta, "indicators", ()):
+            for indicator in meta.indicators:
                 # Analysis outputs come from scripts run by analyze, not eqasim.
                 source = getattr(indicator, "source", None) or getattr(
                     getattr(indicator, "artifact", None), "source", None

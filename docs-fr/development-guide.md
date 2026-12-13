@@ -35,6 +35,7 @@ eqasim-sa/
 │   │   ├── meta_config.py
 │   │   ├── meta_config_defaults.py
 │   │   ├── method_config/    # réglages de chaque méthode
+│   │   ├── planned_campaign.py  # configuration, design, plan scellé, runs
 │   │   ├── project_init.py
 │   │   ├── checks.py
 │   │   ├── estimate.py
@@ -78,10 +79,24 @@ sont dans `core/methods/` (`experiment_limits`, `option_limits`) : la
 configuration ajoute seulement le chemin YAML devant leurs messages. Ailleurs,
 utilisez le registre `core/methods/registry.py` et les attributs de la méthode.
 
+`adapters/planned_campaign.py` ouvre une campagne pour `plan`, `run`, `check`,
+`estimate`, `analyze`, `plot` et le worker SLURM : `PlannedCampaign.open(path,
+Use...)` lit la configuration avec les options de cet usage, puis `design`,
+`specs()`, `pending()` et `require_same_machine()` lisent le reste quand une
+commande le demande. Un objet lit le plan scellé une seule fois : ouvrez-en un
+autre quand le plan a pu changer. Aucun module d'`adapters/` n'importe
+`application.py`, un test le vérifie. Dans un test, `tests/meta_config_factory.py`
+fournit un vrai `MetaConfig` sans aucun fichier. `tests/fixtures/command-outputs.json`
+contient ce que chaque commande affichait avant ce module ; ne le régénérez
+jamais pour faire passer un test.
+
 ```mermaid
 flowchart TD
     CLI[cli.py] --> APP[adapters/application.py]
-    APP --> META[adapters/meta_config.py]
+    APP --> OPEN[adapters/planned_campaign.py]
+    SLURM --> OPEN
+    OPEN --> META[adapters/meta_config.py]
+    OPEN --> CORE
     META --> MC[adapters/method_config]
     MC --> CORE
     APP --> CORE[core plan/run/analyze/ledger]

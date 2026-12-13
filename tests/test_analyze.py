@@ -23,7 +23,6 @@ from eqasim_sa.core.analysis_publication import AnalysisPublication
 from eqasim_sa.core.methods.common import MAX_BOOTSTRAP_RESAMPLES
 from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
-from eqasim_sa.adapters.method_config.common import MethodConfig
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analyze import (
     _dispersion_table,
@@ -57,6 +56,7 @@ from eqasim_sa.core.run import execute_run
 from eqasim_sa.core.sensitivity import multiscramble_engine_descriptor, sobol_symmetric_indices
 from tests.test_canonical_morris_plan import canonical_design, discrete_design
 from tests.test_multiscramble_sobol_plan import multiscramble_design
+from tests.meta_config_factory import loads, meta_config
 from tests.provenance_helpers import write_csv
 from tests.provenance_helpers import (
     GRID_CONTEXT_HASH,
@@ -2925,26 +2925,17 @@ def test_adapter_preflights_current_plan_and_uses_committed_generation_paths(
 ) -> None:
     root, _ = _campaign(tmp_path)
     plan_before = (root / "plan.parquet").read_bytes()
-    meta = type(
-        "Meta",
-        (),
-        {
-            "campaign_root": root,
-            "campaign": "test",
-            "indicators": (_age_indicator(),),
-            "seed_role": "replication",
-            "method": "grid",
-            "method_config": MethodConfig(None, GridOptions()),
-            "completeness_threshold": 0.0,
-        },
-    )()
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_meta_config", lambda path, **kwargs: meta
+    meta = meta_config(
+        campaign_root=root,
+        campaign="test",
+        indicators=(_age_indicator(),),
+        completeness_threshold=0.0,
     )
+    loads(monkeypatch, meta)
     design, validated = object(), []
-    monkeypatch.setattr("eqasim_sa.adapters.application._design", lambda current: design)
+    monkeypatch.setattr("eqasim_sa.adapters.planned_campaign._design", lambda current: design)
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_run_specs",
+        "eqasim_sa.adapters.planned_campaign.load_run_specs",
         lambda *args: validated.append(args),
     )
     payload = analyze_from_meta_config(tmp_path / "changed-meta.yml")
@@ -3289,14 +3280,9 @@ def test_analyze_adapter_passes_requested_method_and_exposes_sensitivity(
 ) -> None:
     root = tmp_path / "campaign"
     seen = {}
-    meta = SimpleNamespace(
+    meta = meta_config(
         campaign_root=root,
-        indicators=(),
-        campaign="demo",
-        completeness_threshold=1.0,
-        seed_role="replication",
         method="discrete_oat",
-        method_config=MethodConfig(None, DiscreteOATOptions()),
     )
     result = SimpleNamespace(
         outputs={
@@ -3314,12 +3300,10 @@ def test_analyze_adapter_passes_requested_method_and_exposes_sensitivity(
         missing=0,
         failed=0,
     )
+    loads(monkeypatch, meta)
+    monkeypatch.setattr("eqasim_sa.adapters.planned_campaign._design", lambda current: object())
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_meta_config", lambda path, **kwargs: meta
-    )
-    monkeypatch.setattr("eqasim_sa.adapters.application._design", lambda current: object())
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_run_specs", lambda *args: ()
+        "eqasim_sa.adapters.planned_campaign.load_run_specs", lambda *args: ()
     )
 
     def capture(*args, **kwargs):  # type: ignore[no-untyped-def]
@@ -3345,14 +3329,9 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     root, seen = tmp_path / "campaign", {}
-    meta = SimpleNamespace(
+    meta = meta_config(
         campaign_root=root,
-        indicators=(),
-        campaign="demo",
-        completeness_threshold=1.0,
-        seed_role="factor",
         method="sobol",
-        method_config=MethodConfig(None, SobolOptions(999, 0.95)),
     )
     result = SimpleNamespace(
         outputs={
@@ -3369,12 +3348,10 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
         missing=0,
         failed=0,
     )
+    loads(monkeypatch, meta)
+    monkeypatch.setattr("eqasim_sa.adapters.planned_campaign._design", lambda current: object())
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_meta_config", lambda path, **kwargs: meta
-    )
-    monkeypatch.setattr("eqasim_sa.adapters.application._design", lambda current: object())
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_run_specs", lambda *args: ()
+        "eqasim_sa.adapters.planned_campaign.load_run_specs", lambda *args: ()
     )
     monkeypatch.setattr(
         "eqasim_sa.adapters.application.analyze",

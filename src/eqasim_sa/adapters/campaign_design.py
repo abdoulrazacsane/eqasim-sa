@@ -1,20 +1,23 @@
 """Translate a validated meta-configuration into a campaign design."""
 
+from typing import cast
+
+from eqasim_sa.adapters.meta_config import MetaConfig
 from eqasim_sa.adapters.method_config import METHOD_CONFIGS
-from eqasim_sa.core.charter import serialize_scientific_contract
+from eqasim_sa.core.charter import ScientificCharter, serialize_scientific_contract
 from eqasim_sa.core.methods.registry import METHODS
+from eqasim_sa.core.plan import Design
 
 
-def _validate_scientific_method(meta) -> None:  # type: ignore[no-untyped-def]
-    status = getattr(getattr(meta, "charter", None), "status", "demonstration")
-    if status == "scientific" and not METHODS[meta.method].scientific:
+def _validate_scientific_method(meta: MetaConfig) -> None:
+    if meta.charter.status == "scientific" and not METHODS[meta.method].scientific:
         raise ValueError(
             "no current method satisfies the scientific contract; "
             f"{meta.method} is demonstration-only"
         )
 
 
-def _design(meta):  # type: ignore[no-untyped-def]
+def _design(meta: MetaConfig) -> Design:
     """Build the design whose base config carries the eqasim ``run:`` list as is.
 
     A meta-config loaded against its sealed plan (analysis) uses the sealed
@@ -22,8 +25,7 @@ def _design(meta):  # type: ignore[no-untyped-def]
     """
 
     _validate_scientific_method(meta)
-    sealed = getattr(meta, "sealed", None)
-    inputs = meta if sealed is None else sealed
+    inputs = meta if meta.sealed is None else meta.sealed
     common = {
         "base_config": inputs.model_document,
         "factors": meta.factors,
@@ -31,7 +33,7 @@ def _design(meta):  # type: ignore[no-untyped-def]
         "context_hash": inputs.context_hash,
         "context_descriptor": inputs.context_descriptor,
         "campaign_root": meta.campaign_root,
-        "structured_factors": getattr(meta, "structured_factors", {}),
+        "structured_factors": meta.structured_factors,
         "outputs": dict(meta.outputs),
     }
     method = METHODS[meta.method]
@@ -45,7 +47,8 @@ def _design(meta):  # type: ignore[no-untyped-def]
             for name, distribution in meta.distributions.items()
         }
         common["scientific_contract"] = serialize_scientific_contract(
-            meta.charter,
+            # The loader refuses a scientific method without this charter.
+            cast(ScientificCharter, meta.charter),
             {**meta.factors, "seed": list(meta.seeds)}
             if method.seed_role == "factor"
             else meta.factors,

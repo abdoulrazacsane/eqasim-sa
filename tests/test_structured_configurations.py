@@ -23,6 +23,7 @@ from eqasim_sa.adapters import checks as check_service
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters import application
 from eqasim_sa.adapters.application import analyze_from_meta_config, plan_from_meta_config
+from eqasim_sa.adapters.planned_campaign import PlannedCampaign
 from eqasim_sa.adapters.worker import Indexed, WorkerBatch
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.methods.registry import METHODS
@@ -34,6 +35,7 @@ from eqasim_sa.core.run import RunResult, RunSpec, compute_run_id
 from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import SimulationError
 from eqasim_sa.utils.arrow import read_parquet
+from tests.meta_config_factory import execution, loads, meta_config
 from tests.test_multiscramble_sobol_plan import multiscramble_meta_document
 from tests.test_multiscramble_sobol_plan import multiscramble_design
 from tests.test_plan import meta_fixture
@@ -1101,27 +1103,24 @@ def test_slurm_callable_preserves_structured_snapshot_without_list_cli(
             "reduced": ["sex"],
         }
     }
-    meta = SimpleNamespace(
+    meta = meta_config(
         context_descriptor=descriptor,
         context_hash=context_hash,
-        execution=SimpleNamespace(
+        execution=execution(
             backend="slurm",
             invocation=("ignored",),
             scratch=tmp_path / "node-scratch",
         ),
         model_config=tmp_path / "model" / "config.yml",
         model_root=tmp_path / "model",
-        campaign="demo",
         model_document=base,
         model_bytes=(tmp_path / "model" / "config.yml").read_bytes(),
         campaign_root=campaign,
         structured_factors=mapping,
-        outputs={"persons": OutputDeclaration("{prefix}persons.csv", ";")},
         software_identity=software_identity,
-        eqasim_sa_sha256=software_identity.sha256,
     )
     meta.execution.scratch.mkdir()
-    monkeypatch.setattr(slurm, "load_meta_config", lambda path: meta)
+    loads(monkeypatch, meta)
     observed: list[tuple[list[str], dict]] = []
 
     def construct(*args, **kwargs):  # type: ignore[no-untyped-def]
@@ -1141,9 +1140,7 @@ def test_slurm_callable_preserves_structured_snapshot_without_list_cli(
     resolved = copy.deepcopy(base)
     resolved["config"]["matching_attributes"] = ["sex"]
     resolved["config"]["random_seed"] = 41
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.enforce_same_machine", lambda *args: None
-    )
+    monkeypatch.setattr(PlannedCampaign, "require_same_machine", lambda self: None)
     spec = RunSpec("demo", resolved, 41, context_hash, {"matching_attributes": "reduced"})
     digest = hashlib.sha256(meta_path.read_bytes()).hexdigest()
 
@@ -1174,23 +1171,19 @@ def test_public_smoke_check_preserves_structured_snapshot_without_list_cli(
             "reduced": ["sex"],
         }
     }
-    software_identity = read_software_identity()
-    meta = SimpleNamespace(
+    meta = meta_config(
         seeds=(41, 42),
         model_config=tmp_path / "model" / "config.yml",
         campaign_root=campaign,
         model_root=tmp_path / "model",
-        execution=SimpleNamespace(invocation=("ignored",), scratch=scratch),
+        execution=execution(invocation=("ignored",), scratch=scratch),
         model_document=base,
         model_bytes=(tmp_path / "model" / "config.yml").read_bytes(),
         structured_factors=mapping,
-        outputs={"persons": OutputDeclaration("{prefix}persons.csv", ";")},
-        software_identity=software_identity,
-        context_hash="c" * 64,
     )
     resolved = copy.deepcopy(base)
     resolved["config"]["matching_attributes"] = ["sex"]
-    spec = RunSpec("demo", resolved, 41, "c" * 64, {"matching_attributes": "reduced"})
+    spec = RunSpec("demo", resolved, 41, meta.context_hash, {"matching_attributes": "reduced"})
     payload = {"status": "valid", "checks": []}
     monkeypatch.setattr(
         check_service,

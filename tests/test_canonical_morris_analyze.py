@@ -14,7 +14,6 @@ import numpy as np
 
 from eqasim_sa.adapters.application import analyze_from_meta_config, plan_from_meta_config
 from eqasim_sa.adapters.meta_config import load_meta_config
-from eqasim_sa.adapters.method_config.common import MethodConfig
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.methods.canonical_morris import _replication_allocation, CanonicalMorrisOptions
 from eqasim_sa.core.methods.registry import METHODS
@@ -30,6 +29,7 @@ from tests.test_analyze import (
     root_relative,
 )
 from tests.test_canonical_morris_plan import canonical_design, canonical_meta, discrete_design
+from tests.meta_config_factory import loads
 from tests.provenance_helpers import write_csv
 from tests.provenance_helpers import (
     context_hash,
@@ -885,16 +885,11 @@ def test_application_passes_sealed_canonical_analysis_and_exposes_extra_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root, seen = tmp_path / "campaign", {}
-    meta = SimpleNamespace(
+    meta = replace(
+        load_meta_config(canonical_meta(tmp_path / "source")),
         campaign_root=root,
-        indicators=(),
         campaign="scientific",
-        completeness_threshold=1.0,
-        seed_role="replication",
-        method="canonical_morris",
-        method_config=MethodConfig(None, CanonicalMorrisOptions(101, 0.95, (2, 3), 2)),
         meta_config_sha256="a" * 64,
-        charter=SimpleNamespace(status="scientific"),
     )
     result = SimpleNamespace(
         outputs={
@@ -920,16 +915,14 @@ def test_application_passes_sealed_canonical_analysis_and_exposes_extra_paths(
         missing=0,
         failed=0,
     )
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_meta_config", lambda path, **kwargs: meta
-    )
+    loads(monkeypatch, meta)
     sealed_design = object()
     validation = {}
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application._design", lambda current: sealed_design
+        "eqasim_sa.adapters.planned_campaign._design", lambda current: sealed_design
     )
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_run_specs",
+        "eqasim_sa.adapters.planned_campaign.load_run_specs",
         lambda path, design, campaign: validation.update(
             path=path, design=design, campaign=campaign
         ),

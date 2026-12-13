@@ -7,7 +7,8 @@ import pyarrow.parquet as pq
 import pytest
 import yaml
 
-from eqasim_sa.adapters.application import _design, plan_from_meta_config
+from eqasim_sa.adapters.application import plan_from_meta_config
+from eqasim_sa.adapters.campaign_design import _design
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.charter import (
     parse_charter,

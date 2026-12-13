@@ -46,10 +46,7 @@ class EqasimBatchExecutor:
     def validate(meta) -> None:  # type: ignore[no-untyped-def]
         if meta.execution is None:
             raise ValueError("execution section is required")
-        if (
-            getattr(getattr(meta, "charter", None), "status", None) == "scientific"
-            and getattr(meta.execution, "data_path", None) is None
-        ):
+        if meta.charter.status == "scientific" and meta.execution.data_path is None:
             raise ValueError(
                 "scientific execution requires an effective data_path and execution seal"
             )
@@ -67,7 +64,7 @@ class EqasimBatchExecutor:
         self.campaign_root = campaign_root or meta.campaign_root
         self.execution_seal = (
             create_execution_seal(meta)
-            if getattr(meta.execution, "data_path", None) is not None
+            if meta.execution.data_path is not None
             else None
         )
         self.settings = EqasimSettings(

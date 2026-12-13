@@ -1,6 +1,5 @@
 """Application services that connect CLI commands to campaign workflows."""
 
-import hashlib
 import json
 import sys
 import tempfile
@@ -14,7 +13,6 @@ import yaml
 
 from eqasim_sa.adapters import analysis_execution
 from eqasim_sa.adapters.backends.local import LocalBackend
-from eqasim_sa.adapters.campaign_design import _design, _validate_scientific_method
 from eqasim_sa.adapters.checks import check_from_meta_config
 from eqasim_sa.adapters.data_manifest import load_data_manifest
 from eqasim_sa.adapters.eqasim.config import (
@@ -30,32 +28,21 @@ from eqasim_sa.adapters.eqasim.artifacts import DEFAULT_OUTPUT_PREFIX
 from eqasim_sa.adapters.eqasim.simulator import EqasimSimulator
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
 from eqasim_sa.adapters.estimate import estimate_from_meta_config
-from eqasim_sa.adapters.meta_config import load_meta_config
-from eqasim_sa.adapters.plot import plot_from_meta_config
+from eqasim_sa.adapters.meta_config import MetaConfig, load_meta_config
 from eqasim_sa.adapters.meta_config_defaults import resolve_meta_config_document
+from eqasim_sa.adapters.planned_campaign import PlannedCampaign, Use
+from eqasim_sa.adapters.plot import plot_from_meta_config
 from eqasim_sa.adapters.project_file import load_project_file
 from eqasim_sa.adapters.project_init import init_from_project
 from eqasim_sa.adapters.worker import ordered_results, worker_batches
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analysis_outputs import analyze_payload
 from eqasim_sa.core.analyze import analyze
-from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import ArtifactSet, OutputDeclaration, analysis_identity
 from eqasim_sa.core.methods.registry import METHODS
-from eqasim_sa.core.plan import (
-    PlanResult,
-    build_plan,
-    load_run_specs,
-)
-from eqasim_sa.adapters.execution_seal import current_machine_identity
-from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
+from eqasim_sa.core.plan import PlanResult, build_plan
 from eqasim_sa.core.ledger import sweep_completed_archives
-from eqasim_sa.core.run import (
-    require_same_machine,
-    compute_run_id,
-    pending_run_specs,
-    summarize_runs,
-)
+from eqasim_sa.core.run import compute_run_id, summarize_runs
 from eqasim_sa.core.software_identity import verify_software_source_states
 from eqasim_sa.utils.filesystem import capture_stable_file
 
@@ -101,17 +88,11 @@ def _outputs_argument(value: str) -> dict[str, OutputDeclaration]:
 def plan_from_meta_config(path: Path) -> PlanResult:
     """Validate a meta-config and publish its deterministic campaign plan."""
 
-    meta = load_meta_config(path)
-    try:
-        context_identity = ExecutionContextIdentity.from_descriptor(
-            meta.context_descriptor
-        )
-        context_identity.require_sha256(meta.context_hash)
-    except ValueError:
-        raise ValueError("context descriptor does not match contextHash")
-    verify_software_source_states(meta.software_identity)
-    result = build_plan(_design(meta))
-    verify_software_source_states(meta.software_identity)
+    campaign = PlannedCampaign.open(path, Use.PLAN)
+    campaign.require_context()
+    verify_software_source_states(campaign.meta.software_identity)
+    result = build_plan(campaign.design)
+    verify_software_source_states(campaign.meta.software_identity)
     return result
 
 
@@ -136,53 +117,28 @@ def _warn_capacity(
         pass
 
 
-def enforce_same_machine(meta, specs=None) -> None:  # type: ignore[no-untyped-def]
-    """Refuse to resume runs executed on another machine.
-
-    ``specs`` defaults to the sealed plan of ``meta`` (used by Slurm workers).
-    """
-
-    if specs is None:
-        design = _design(meta)
-        specs = load_run_specs(
-            meta.campaign_root / "plan.parquet", design, meta.campaign
-        )
-    existing = CampaignSnapshot.completed_evidence(meta.campaign_root, specs)
-    if any(evidence is not None for evidence in existing.values()):
-        require_same_machine(existing, current_machine_identity(meta))
-
-
 def run_from_meta_config(path: Path) -> dict:
     """Resume all pending runs using the configured local or SLURM backend."""
 
-    try:
-        meta_path = path.resolve(strict=True)
-    except FileNotFoundError:
-        raise FileNotFoundError(f"meta-config not found: {path}") from None
-    meta_bytes = meta_path.read_bytes()
-    meta = load_meta_config(meta_path)
-    if meta_path.read_bytes() != meta_bytes:
-        raise RuntimeError("meta-config changed while preparing execution")
+    campaign = PlannedCampaign.open(path, Use.RUN)
+    meta = campaign.meta
     if meta.execution is None:
         raise ValueError("execution section is required for run")
-    if getattr(meta.execution, "backend", None) == "slurm" and sys.platform != "linux":
+    if meta.execution.backend == "slurm" and sys.platform != "linux":
         raise ValueError(
             "the slurm backend requires Linux; run eqasim-sa on the cluster"
         )
     EqasimBatchExecutor.validate(meta)
     verify_software_source_states(meta.software_identity)
-    if getattr(meta.execution, "data_path", None) is not None:
+    if meta.execution.data_path is not None:
         load_data_manifest(meta.data_manifest)
-    design = _design(meta)
-    specs = load_run_specs(meta.campaign_root / "plan.parquet", design, meta.campaign)
-    unique_runs = len(specs)
+    unique_runs = len(campaign.specs())
     meta.campaign_root.resolve(strict=True)
     if meta.execution.backend == "local":
         # Slurm workers check themselves: the submitter is not the executing machine.
-        enforce_same_machine(meta, specs)
-    completed = CampaignSnapshot.completed_specs(meta.campaign_root, specs)
-    sweep_completed_archives(meta.campaign_root, completed)
-    specs = pending_run_specs(meta.campaign_root, specs, completed)
+        campaign.require_same_machine()
+    sweep_completed_archives(meta.campaign_root, campaign.completed)
+    specs = campaign.pending()
     if not specs:
         return summarize_runs([], [])
     if METHODS[meta.method].warns_capacity and len(specs) > meta.execution.workers:
@@ -227,9 +183,9 @@ def run_from_meta_config(path: Path) -> dict:
             parameters,
         )
         job = EqasimSlurmJob(
-            meta_path,
+            campaign.path,
             meta.context_hash,
-            hashlib.sha256(meta_bytes).hexdigest(),
+            meta.meta_config_sha256,
             meta.eqasim_sa_sha256,
         )
         batches = worker_batches(specs, meta.execution.workers)
@@ -240,7 +196,7 @@ def run_from_meta_config(path: Path) -> dict:
 
 
 def _derived_outputs(  # type: ignore[no-untyped-def]
-    meta, warnings: list[str], scripts: Path, counts: dict[str, dict[str, int]]
+    meta: MetaConfig, warnings: list[str], scripts: Path, counts: dict[str, dict[str, int]]
 ):
     """Return the function computing the analysis outputs indicators read.
 
@@ -323,12 +279,11 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
 
     if type(descriptive_only) is not bool:
         raise TypeError("descriptive_only must be a bool")
-    meta = load_meta_config(path, verify_data=False, use_sealed_plan=True)
-    _validate_scientific_method(meta)
-    plan_path = meta.campaign_root / "plan.parquet"
+    campaign = PlannedCampaign.open(path, Use.ANALYZE)
+    meta = campaign.meta
     # Run identity is checked against what the plan sealed (eqasim config and
     # context), not the current eqasim checkout: eqasim may change after runs.
-    load_run_specs(plan_path, _design(meta), meta.campaign)
+    campaign.specs()
     warnings: list[str] = []
     counts: dict[str, dict[str, int]] = {}
     with tempfile.TemporaryDirectory(prefix="eqasim-sa-scripts-") as scripts:
@@ -341,10 +296,10 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
             seed_role=meta.seed_role,
             method=meta.method,
             options=meta.method_config.options,
-            meta_config_sha256=getattr(meta, "meta_config_sha256", None),
+            meta_config_sha256=meta.meta_config_sha256,
             descriptive_only=descriptive_only,
             derived_outputs=derived_outputs,
-            derived_workers=getattr(getattr(meta, "execution", None), "workers", 1),
+            derived_workers=1 if meta.execution is None else meta.execution.workers,
         )
 
     return analyze_payload(

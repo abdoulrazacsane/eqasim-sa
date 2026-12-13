@@ -9,25 +9,19 @@ import pyarrow.csv as pa_csv
 import pytest
 
 from eqasim_sa.adapters import checks as check_service
+from eqasim_sa.adapters import planned_campaign
 from eqasim_sa.adapters.eqasim.artifacts import ANALYSIS, KNOWN_OUTPUTS, POPULATION
-from eqasim_sa.adapters.method_config.common import MethodConfig
-from eqasim_sa.adapters.method_config.discrete_oat import DiscreteOATExperiment
-from eqasim_sa.adapters.method_config.grid import GridExperiment
-from eqasim_sa.adapters.method_config.sobol import SobolExperiment
 from eqasim_sa.core.indicators import (
     OutputDeclaration,
     TableArtifact,
     TotalVariationIndicator,
 )
-from eqasim_sa.core.methods.discrete_oat import DiscreteOATOptions
-from eqasim_sa.core.methods.grid import GridOptions
-from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.plan import GridDesign, unique_config_seed_pairs
-from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import Artifact, Manifest
 from eqasim_sa.utils import platform
-from tests.provenance_helpers import context_hash
 from tests.conftest import cli_project
+from tests.meta_config_factory import execution, loads, meta_config
+from tests.provenance_helpers import context_hash
 
 
 def design(
@@ -70,32 +64,23 @@ def test_static_check_accepts_sealed_structural_coincidences_but_grid_still_reje
     root = tmp_path / "campaign"
     root.mkdir()
     (root / "plan.parquet").write_bytes(b"plan")
-    meta = SimpleNamespace(
-        campaign="demo",
+    meta = meta_config(
         campaign_root=root,
         model_document={"config": {"rate": 0, "sampling_rate": 1}},
         factors={"rate": [0, 1]},
         seeds=(1, 2),
         method=method,
-        method_config={
-            "discrete_oat": MethodConfig(DiscreteOATExperiment(2, 7), DiscreteOATOptions()),
-            "sobol": MethodConfig(SobolExperiment(2, 7), SobolOptions(999, 0.95)),
-        }[method],
-        context_hash="c" * 64,
-        context_descriptor={"version": "test"},
-        execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
+        execution=execution(scratch=tmp_path),
         model_root=tmp_path,
-        calibration_meta_configs=(),
         outputs={},
-        software_identity=read_software_identity(),
     )
-    monkeypatch.setattr(check_service, "load_meta_config", lambda *args, **kwargs: meta)
-    monkeypatch.setattr(check_service, "load_run_specs", lambda *args: ())
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
     monkeypatch.setattr(check_service, "unique_config_seed_pairs", lambda design: False)
     monkeypatch.setattr(
         check_service,
         "_estimate_state",
-        lambda *args: ({"estimatedDiskBytes": 0}, meta, (), 0),
+        lambda *args: ({"estimatedDiskBytes": 0}, 0),
     )
 
     payload = application.check_from_meta_config(Path("meta.yml"), (), False)
@@ -119,24 +104,18 @@ def test_discrete_oat_position_check_fails_when_sealed_plan_validation_failed(
     root = tmp_path / "campaign"
     root.mkdir()
     (root / "plan.parquet").write_bytes(b"damaged")
-    meta = SimpleNamespace(
-        campaign="demo",
+    meta = meta_config(
         campaign_root=root,
         model_document={"config": {"rate": 0}},
         factors={"rate": [0, 1]},
         seeds=(1,),
         method="discrete_oat",
-        method_config=MethodConfig(DiscreteOATExperiment(1, 7), DiscreteOATOptions()),
-        context_hash="c" * 64,
-        context_descriptor={"version": "test"},
-        execution=None,
         model_root=tmp_path,
-        calibration_meta_configs=(),
         outputs={},
     )
-    monkeypatch.setattr(check_service, "load_meta_config", lambda *args, **kwargs: meta)
+    loads(monkeypatch, meta)
     monkeypatch.setattr(
-        check_service,
+        planned_campaign,
         "load_run_specs",
         lambda *args: (_ for _ in ()).throw(ValueError("damaged sealed plan")),
     )
@@ -202,29 +181,19 @@ def test_check_aggregates_duplicate_and_disk_errors(
     root = tmp_path / "campaign"
     root.mkdir()
     plan = root / "plan.parquet"
-    meta = SimpleNamespace(
-        campaign="demo",
+    meta = meta_config(
         campaign_root=root,
         model_document=design(root, {"rate": [1]}).base_config,
         factors={"rate": [1, 1]},
         seeds=(1,),
-        method="grid",
-        method_config=MethodConfig(GridExperiment(), GridOptions()),
-        context_hash="c" * 64,
         context_descriptor=design(root, {"rate": [1]}).context_descriptor,
-        execution=SimpleNamespace(invocation=("missing",), scratch=tmp_path, workers=1),
+        execution=execution(invocation=("missing",), scratch=tmp_path),
         model_root=tmp_path,
         model_config=tmp_path / "config.yml",
-        model_bytes=b"config: {}",
-        calibration_meta_configs=(),
         outputs={},
     )
-    monkeypatch.setattr(
-        check_service,
-        "load_meta_config",
-        lambda path, validate_factors=True, deadline=None: meta,
-    )
-    monkeypatch.setattr(check_service, "load_run_specs", lambda *args: ())
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
     monkeypatch.setattr(check_service, "unique_config_seed_pairs", lambda value: False)
     monkeypatch.setattr(
         check_service,
@@ -273,32 +242,24 @@ def test_check_reports_disk_measurements_when_space_is_insufficient(
     root.mkdir()
     plan = root / "plan.parquet"
     plan.write_bytes(b"plan")
-    meta = SimpleNamespace(
-        campaign="demo",
+    meta = meta_config(
         campaign_root=root,
         model_document=design(root, {"rate": [1]}).base_config,
         factors={"rate": [1]},
         seeds=(1,),
-        method="grid",
-        method_config=MethodConfig(GridExperiment(), GridOptions()),
-        context_hash="c" * 64,
         context_descriptor=design(root, {"rate": [1]}).context_descriptor,
-        execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
+        execution=execution(scratch=tmp_path),
         model_root=tmp_path,
-        control_states=(),
-        calibration_meta_configs=(),
         outputs={},
     )
-    monkeypatch.setattr(check_service, "load_meta_config", lambda *args, **kwargs: meta)
-    monkeypatch.setattr(check_service, "load_run_specs", lambda *args: ())
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
     monkeypatch.setattr(check_service, "probe_environment", lambda *args: None)
     monkeypatch.setattr(
         check_service,
         "_estimate_state",
         lambda *args: (
             {"estimatedDiskBytes": 100, "estimatedScratchBytes": 20},
-            meta,
-            (),
             10,
         ),
     )
@@ -332,31 +293,23 @@ def test_check_reports_a_skipped_synpp_probe(
     root.mkdir()
     plan = root / "plan.parquet"
     plan.write_bytes(b"plan")
-    meta = SimpleNamespace(
-        campaign="demo",
+    meta = meta_config(
         campaign_root=root,
         model_document=design(root, {"rate": [1]}).base_config,
         factors={"rate": [1]},
         seeds=(1,),
-        method="grid",
-        method_config=MethodConfig(GridExperiment(), GridOptions()),
-        context_hash="c" * 64,
         context_descriptor=design(root, {"rate": [1]}).context_descriptor,
-        execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
+        execution=execution(scratch=tmp_path),
         model_root=tmp_path,
-        control_states=(),
-        calibration_meta_configs=(),
         outputs={},
     )
-    monkeypatch.setattr(check_service, "load_meta_config", lambda *args, **kwargs: meta)
-    monkeypatch.setattr(check_service, "load_run_specs", lambda *args: ())
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
     monkeypatch.setattr(
         check_service,
         "_estimate_state",
         lambda *args: (
             {"estimatedDiskBytes": 100, "estimatedScratchBytes": 20},
-            meta,
-            (),
             10,
         ),
     )
@@ -402,36 +355,25 @@ def test_static_check_never_touches_referenced_data(
     sentinel = tmp_path / "eleven-gigabytes.csv"
     base = design(root, {"rate": [1]})
     base.base_config["config"]["data_path"] = str(sentinel)
-    meta = SimpleNamespace(
-        campaign="demo",
+    meta = meta_config(
         campaign_root=root,
         model_document=base.base_config,
         factors={"rate": [1]},
         seeds=(1,),
-        method="grid",
-        method_config=MethodConfig(GridExperiment(), GridOptions()),
         context_hash=base.context_hash,
         context_descriptor=base.context_descriptor,
-        execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
+        execution=execution(scratch=tmp_path),
         model_root=tmp_path,
-        calibration_meta_configs=(),
         outputs={},
-        software_identity=read_software_identity(),
     )
-    monkeypatch.setattr(
-        check_service,
-        "load_meta_config",
-        lambda path, validate_factors=True, deadline=None: meta,
-    )
-    monkeypatch.setattr(check_service, "load_run_specs", lambda *args: ())
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
     monkeypatch.setattr(check_service, "probe_environment", lambda *args: None)
     monkeypatch.setattr(
         check_service,
         "_estimate_state",
         lambda *args: (
             {"estimatedDiskBytes": 4, "estimatedScratchBytes": 0},
-            meta,
-            (),
             4,
         ),
     )
@@ -479,7 +421,6 @@ def test_smoke_applies_run_overrides_and_computes_every_indicator(
             "data_path": "sealed-data",
         },
     }
-    spec = RunSpec("demo", config, 1, "c" * 64, {"rate": 1})
     override_data = tmp_path / "override-data"
     override_data.mkdir()
     indicators = (
@@ -494,29 +435,23 @@ def test_smoke_applies_run_overrides_and_computes_every_indicator(
             ),
         )
     )
-    meta = SimpleNamespace(
+    meta = meta_config(
         seeds=(1, 2, 3),
         model_config=tmp_path / "config.yml",
         campaign_root=target,
         model_root=tmp_path,
-        execution=SimpleNamespace(
-            invocation=("spy",),
-            overrides={"data_path": override_data},
-            data_path=None,
-            scratch=scratch,
+        execution=execution(
+            overrides={"data_path": override_data}, scratch=scratch
         ),
         model_document=config,
-        model_bytes=b"x",
-        structured_factors={},
         outputs={
             name: OutputDeclaration(known.default_file(), known.separator)
             for name, known in KNOWN_OUTPUTS.items()
             if name in (*POPULATION, *ANALYSIS)
         },
         indicators=indicators,
-        software_identity=read_software_identity(),
-        context_hash="c" * 64,
     )
+    spec = RunSpec("demo", config, 1, meta.context_hash, {"rate": 1})
     (tmp_path / "config.yml").write_text("config: {}")
     seen, simulators = [], []
 
@@ -606,26 +541,17 @@ def _static_payload(
     root = tmp_path / "campaign"
     root.mkdir(exist_ok=True)
     (root / "plan.parquet").write_bytes(b"plan")
-    meta = SimpleNamespace(
-        campaign="demo",
+    meta = meta_config(
         campaign_root=root,
         model_document={"config": {"rate": 0, "sampling_rate": 1}},
         factors={"rate": [0, 1]},
         seeds=(1, 2),
-        method="grid",
-        method_config=MethodConfig(GridExperiment(), GridOptions()),
-        context_hash="c" * 64,
-        context_descriptor={"version": "test"},
-        execution=SimpleNamespace(
-            invocation=("spy",), scratch=scratch, workers=1, backend=backend
-        ),
+        execution=execution(scratch=scratch, backend=backend),
         model_root=tmp_path,
-        calibration_meta_configs=(),
         outputs={},
-        software_identity=read_software_identity(),
     )
-    monkeypatch.setattr(check_service, "load_meta_config", lambda *args, **kwargs: meta)
-    monkeypatch.setattr(check_service, "load_run_specs", lambda *args: ())
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
     monkeypatch.setattr(check_service, "unique_config_seed_pairs", lambda design: True)
     monkeypatch.setattr(check_service, "probe_environment", lambda *args: None)
     monkeypatch.setattr(
@@ -633,8 +559,6 @@ def _static_payload(
         "_estimate_state",
         lambda *args: (
             {"estimatedDiskBytes": 0, "estimatedScratchBytes": 0},
-            meta,
-            (),
             0,
         ),
     )
@@ -815,8 +739,7 @@ def test_run_rejects_slurm_off_linux_before_importing_backend(
 
     meta_file = tmp_path / "meta.yml"
     meta_file.write_text("x", encoding="utf-8")
-    meta = SimpleNamespace(execution=SimpleNamespace(backend="slurm"))
-    monkeypatch.setattr(application, "load_meta_config", lambda *args, **kw: meta)
+    loads(monkeypatch, meta_config(execution=execution(backend="slurm")))
     monkeypatch.setattr(sys, "platform", "win32")
     with pytest.raises(ValueError, match="requires Linux"):
         application.run_from_meta_config(meta_file)

@@ -1026,12 +1026,9 @@ def test_context_descriptor_must_match_hash(
     from dataclasses import replace
 
     import eqasim_sa.adapters.application as application
+    from tests.meta_config_factory import loads
 
-    monkeypatch.setattr(
-        application,
-        "load_meta_config",
-        lambda path: replace(original, context_hash="c" * 64),
-    )
+    loads(monkeypatch, replace(original, context_hash="c" * 64))
     with pytest.raises(ValueError, match="descriptor"):
         application.plan_from_meta_config(meta)
 

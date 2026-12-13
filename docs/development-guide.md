@@ -34,6 +34,7 @@ eqasim-sa/
 │   │   ├── meta_config.py
 │   │   ├── meta_config_defaults.py
 │   │   ├── method_config/    # the settings of each method
+│   │   ├── planned_campaign.py  # configuration, design, sealed plan, runs
 │   │   ├── project_file.py   # eqasim-sa.yml and configuration names
 │   │   ├── project_init.py
 │   │   ├── checks.py
@@ -73,10 +74,23 @@ what is published for it; a test checks it. The limits of its settings are in
 puts the YAML path before their messages. Elsewhere, use the registry
 `core/methods/registry.py` and the attributes of the method.
 
+`adapters/planned_campaign.py` opens a campaign for `plan`, `run`, `check`,
+`estimate`, `analyze`, `plot` and the SLURM worker: `PlannedCampaign.open(path,
+Use...)` reads the configuration with the options of that use, then `design`,
+`specs()`, `pending()` and `require_same_machine()` read the rest when a command
+asks for it. An object reads the sealed plan once: open another one when the plan
+may have changed. No module of `adapters/` imports `application.py`, a test checks
+it. In a test, `tests/meta_config_factory.py` gives a real `MetaConfig` without
+any file. `tests/fixtures/command-outputs.json` holds what each command showed
+before this module existed; never regenerate it to make a test pass.
+
 ```mermaid
 flowchart TD
     CLI[cli.py] --> APP[adapters/application.py]
-    APP --> META[adapters/meta_config.py]
+    APP --> OPEN[adapters/planned_campaign.py]
+    SLURM --> OPEN
+    OPEN --> META[adapters/meta_config.py]
+    OPEN --> CORE
     META --> MC[adapters/method_config]
     MC --> CORE
     APP --> CORE[core plan/run/analyze/ledger]

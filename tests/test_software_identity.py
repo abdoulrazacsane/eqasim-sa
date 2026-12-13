@@ -1,17 +1,17 @@
 import hashlib
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from eqasim_sa.adapters import application
+from eqasim_sa.adapters import application, planned_campaign
 from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import (
     EXECUTION_EVIDENCE_DOMAIN,
     ExecutionEvidence,
 )
 from tests.conftest import make_symlink
+from tests.meta_config_factory import execution, loads, meta_config, scientific_charter
 
 
 def _write_package(root: Path, names: tuple[str, ...]) -> None:
@@ -172,13 +172,13 @@ def test_scientific_run_refuses_no_seal_before_design_or_simulation(
 ) -> None:
     path = tmp_path / "meta.yml"
     path.write_text("sealed\n")
-    meta = SimpleNamespace(
-        charter=SimpleNamespace(status="scientific"),
-        execution=SimpleNamespace(data_path=None),
+    meta = meta_config(
+        charter=scientific_charter(tmp_path / "charter"),
+        execution=execution(data_path=None),
     )
-    monkeypatch.setattr(application, "load_meta_config", lambda _: meta)
+    loads(monkeypatch, meta)
     monkeypatch.setattr(
-        application,
+        planned_campaign,
         "_design",
         lambda *_: (_ for _ in ()).throw(AssertionError("design reached")),
     )
@@ -192,12 +192,12 @@ def test_scientific_run_refuses_no_seal_before_design_or_simulation(
         application.run_from_meta_config(path)
 
 
-def test_scientific_smoke_refuses_no_seal_before_simulation() -> None:
+def test_scientific_smoke_refuses_no_seal_before_simulation(tmp_path: Path) -> None:
     from eqasim_sa.adapters.checks import _smoke
 
-    meta = SimpleNamespace(
-        charter=SimpleNamespace(status="scientific"),
-        execution=SimpleNamespace(data_path=None),
+    meta = meta_config(
+        charter=scientific_charter(tmp_path / "charter"),
+        execution=execution(data_path=None),
     )
 
     with pytest.raises(ValueError, match="effective data_path and execution seal"):
