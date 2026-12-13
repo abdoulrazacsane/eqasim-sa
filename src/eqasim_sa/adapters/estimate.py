@@ -7,16 +7,21 @@ from pathlib import Path
 from eqasim_sa.adapters.campaign_design import _design
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
-from eqasim_sa.core.plan import estimate_plan, load_run_specs
+from eqasim_sa.core.plan import estimate_plan, load_run_specs, settle_plan
 from eqasim_sa.core.run import compute_run_id
 from eqasim_sa.utils.filesystem import path_state
 
 
 def require_plan(meta) -> None:  # type: ignore[no-untyped-def]
-    """Refuse, with the next step, a campaign that has not been planned yet."""
+    """Refuse, with the next step, a campaign that has not been planned yet.
+
+    An interrupted publication is finished here: that changes the state of
+    ``plan.parquet``, which the callers capture afterwards.
+    """
 
     if not os.path.lexists(meta.campaign_root / "plan.parquet"):
         raise ValueError(f"campaign {meta.campaign} has no plan yet: run plan first")
+    settle_plan(meta.campaign_root)
 
 
 def _remaining(deadline: float | None) -> None:

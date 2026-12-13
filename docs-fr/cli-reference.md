@@ -189,8 +189,8 @@ données. Avant d'écrire quoi que ce soit, la commande vérifie le projet :
   (`<projet>-calibration`, `<projet>-grid`, `<projet>-discrete_oat` et
   `<projet>-sobol`), ne peuvent contenir que ce qu'y écrivent `plan`, `run`,
   `analyze` et `plot` : `plan.parquet`, `runs/`, `archives/`, `logs/`,
-  `.eqasim-sa/`, `analysis/`, `analyses-cache/`, `figures/` et les fichiers de
-  résultats publiés. Tout autre dossier, comme la campagne d'une de vos
+  `.eqasim-sa/`, `analysis/`, `analyses-cache/`, `figures/` et
+  `analysis-generation.json`. Tout autre dossier, comme la campagne d'une de vos
   configurations (`<projet>-grid-spy`), est accepté tel quel : `init` n'y lit
   ni n'y écrit rien, et `plan`, `run` et `analyze` le vérifient au regard de
   sa configuration ;
@@ -210,6 +210,22 @@ folder)`). Les fichiers de départ sont comparés avant les dossiers de campagne
 `campaign` renommée est donc signalée par `init inputs changed: campaign in
 ...`. Relancer `init` n'est jamais nécessaire pour continuer : `plan`, `run`,
 `check`, `estimate` et `analyze` n'en dépendent pas.
+
+Ce que laisse une commande interrompue n'est pas un contenu étranger. La
+relance l'accepte et le garde : les fichiers `.t<8 hex>` du dossier de l'étude,
+de `configs/` et, comme les fichiers `.b<8 hex>`, de `logs/`,
+`.eqasim-sa/transactions/` et `analysis/staging/` dans les campagnes des
+fichiers de départ ; les dossiers `.s<runId>-<8 hex>/` et
+`.b<runId>-<8 hex>/` d'`archives/` ; les dossiers `<32 hex>/`
+d'`analysis/staging/` ; et les restes cachés de `figures/` et
+d'`analyses-cache/`. Une campagne de départ dont le premier `plan` a été
+interrompu, et qui ne contient que `.eqasim-sa/`, est acceptée aussi. `init` ne
+répare rien de cela : relancez la commande interrompue (voir
+[Idempotence et récupération](workflow-and-results.md#idempotence-et-récupération)).
+Un fichier portant l'un de ces noms et qui a un lien physique ailleurs est
+refusé. Relancez `init` quand aucune autre commande de l'étude ne tourne :
+les fichiers qu'une telle commande est en train d'écrire peuvent le faire
+refuser un instant, mais rien n'est perdu et il suffit de le relancer.
 
 Les fichiers que le Finder de macOS et l'Explorateur de Windows écrivent dans
 un dossier que vous ouvrez ne sont pas du contenu : `.DS_Store`, `._<nom>`
@@ -426,12 +442,20 @@ atomiquement les sorties d'analyse. Les colonnes des sorties (`category`,
 méta-configuration courante : on peut donc les corriger après les runs. Les
 [scripts d'analyse](analysis-scripts.md) lus par les indicateurs s'exécutent
 ici, sur des copies des fichiers archivés, avec un cache sous
-`analyses-cache/`. Champs JSON : `status`, `path`, `runs`, `indicators`, `values`,
-`completionRate`, `expected`, `completed`, `missing`, `failed`,
-`dispersionPath`, `sensitivityMethod`, `sensitivityPath`, `convergencePath`,
-`rankReversalsPath`, `byScramblePath`, `diagnosticsPath`, `noiseFloorPath`,
-`replicationAllocationPath`, `outputSummaryPath`, `convergenceEvidencePath`,
-`governedReportPath`, `inferenceStatus`, `analyses`, `warnings`, `error`.
+`analyses-cache/`. Champs JSON, les mêmes en cas de succès et d'échec :
+`status`, `outputs`, `runs`, `indicators`, `values`, `completionRate`,
+`expected`, `completed`, `missing`, `failed`, `sensitivityMethod`,
+`inferenceStatus`, `analyses`, `warnings`, `error`. `outputs` associe chaque
+rôle publié au chemin absolu de son fichier dans
+`analysis/generations/<generationId>/` de la campagne ; par exemple, avec un
+dossier de campagne `/data/campaign` donné à titre d'illustration,
+`{"indicators":
+"/data/campaign/analysis/generations/<id>/indicators.parquet", "sensitivity":
+"/data/campaign/analysis/generations/<id>/sobol-indices.parquet"}`, où `<id>`
+désigne l'identifiant de la génération. Il liste les rôles de
+`analysis-generation.json` : un rôle qui ne concerne pas la méthode, ou qui n'a
+pas été publié, est absent. Il vaut `{}` dans un résultat en échec, et `error`
+vaut `null` sinon.
 `warnings` liste les entrées altérées du cache d'analyse qui ont été supprimées
 puis recalculées (vide sinon). `analyses` associe à chaque analyse lue par un
 indicateur `{"computed": n, "cached": m}` : le nombre de runs dont le résultat
@@ -440,11 +464,10 @@ a été calculé en exécutant le script, et le nombre relus depuis
 a des résultats `computed`. Il vaut `{}` quand aucun indicateur ne lit de
 sortie d'analyse. Dans un résultat en échec, `analyses` vaut `{}` et
 `warnings` vaut `[]`.
-`rankReversalsPath`, `noiseFloorPath` et `replicationAllocationPath` sont
-propres à `canonical_morris` (le dernier à un pilote ; il vaut `null` en
-production) ; `byScramblePath` et `diagnosticsPath` sont propres à
-`multiscramble_sobol` ; `convergencePath` sert aux deux. Un chemin sans objet
-vaut `null`.
+Les rôles `rankReversals`, `noiseFloor` et `replicationAllocation` sont
+propres à `canonical_morris` (le dernier à un pilote ; il est absent en
+production) ; `byScramble` et `diagnostics` sont propres à
+`multiscramble_sobol` ; `convergence` sert aux deux.
 
 `inferenceStatus` vaut `incomplete_noninferential` quand des runs manquent ou
 ont échoué, `demonstration_noninferential` pour Grid, OAT discret et Sobol,
@@ -456,7 +479,7 @@ et pour Sobol multi-scramble.
 les sorties descriptives des runs terminés, même pour une campagne incomplète ou
 vide : `indicators.parquet`, `output-summary.parquet`, `governed-report.json`
 et `replication-dispersion.parquet` quand les seeds sont des réplications.
-Aucune table de sensibilité n'est publiée (`sensitivityMethod` vaut `null`), et
+Aucune table de sensibilité n'est publiée (`sensitivityMethod` vaut `null`, et `outputs` n'a pas de `sensitivity`), et
 `inferenceStatus` vaut `descriptive_noninferential`, ou
 `incomplete_noninferential` quand des runs manquent.
 

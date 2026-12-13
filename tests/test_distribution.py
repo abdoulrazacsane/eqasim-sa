@@ -315,7 +315,7 @@ def test_installed_wheel_sobol_plan_fake_runs_and_analysis_end_to_end(
         bootstrap_resamples=7,
         confidence_level=0.9,
     )
-    rows = pq.read_table(result.sensitivity_path).to_pylist()
+    rows = pq.read_table(result.outputs["sensitivity"]).to_pylist()
     assert planned.design_positions == 48
     assert planned.unique_runs == len(specs) < planned.design_positions
     assert all(item.status == "completed" for item in results)

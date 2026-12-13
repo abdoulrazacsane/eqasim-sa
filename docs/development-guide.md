@@ -20,7 +20,9 @@ eqasim-sa/
 │   │   ├── run.py
 │   │   ├── ledger.py
 │   │   ├── charter.py
+│   │   ├── campaign_folder.py     # names and inventory of a campaign folder
 │   │   ├── campaign_snapshot.py
+│   │   ├── analysis_outputs.py    # output roles and file names
 │   │   ├── analysis_publication.py
 │   │   ├── analyze.py
 │   │   ├── analyses.py    # analysis-script declarations
@@ -200,6 +202,12 @@ the run archives exactly these files. Response: `runId`, `status`, `error`.
   CLI tests write an `eqasim-sa.yml` with the `cli_project` helper of
   `tests/conftest.py`.
 - Interruption, resumption, idempotency, and concurrency tests.
+  `tests/crash_scan.py` (not on Windows) kills a command before each of its
+  filesystem changes, then reports whether `init` accepts the campaign and
+  whether the command, run again, gives the result of a run nobody stopped. To
+  add a command, write its functions and one entry of `COMMANDS` in that file,
+  then give the command and its minimum number of interruption points to a test
+  of `tests/test_crash_recovery.py`.
 
 The SLURM tests do not demonstrate operation on a real cluster. The GitHub
 Actions CI workflow `.github/workflows/tests.yml` runs the suite on Ubuntu, macOS, and Windows with Python

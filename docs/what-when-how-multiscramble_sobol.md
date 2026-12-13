@@ -266,6 +266,51 @@ uv run eqasim-sa plot multiscramble-fp
 
 Valid for `multiscramble_sobol`: `output-summary` (one row per indicator: median, q05 to q95 and min to max across the plan positions, never model uncertainty); `multiscramble-indices` (first and total order means with their CI at the last checkpoint, with the rank of each actionable factor under the objective's ranking rule); `multiscramble-convergence` (CI width against the base sample size N; needs the convergence table and the governed report); and `multiscramble-by-scramble` (one point per scramble and per factor at the last checkpoint); and `by-level` (one box per level of each factor, with the published eta squared in the panel title). Each carries the foot line with `claimAuthorized` (currently always `false`): none of them authorizes a final claim. See [Figures](workflow-and-results.md#figures).
 
+### How the first-order index is calculated
+
+In each scramble, the first-order index of factor `i` is the mean of two SALib
+estimates, A→B and B→A:
+
+```text
+S1[i] = ( mean((B − m1)·(AB_i − A)) + mean((A − m2)·(BA_i − B)) ) / (2V)
+```
+
+`A`, `B`, `AB_i` and `BA_i` are the outputs at the corresponding positions, and
+`V` is the variance of `A` and `B` together. Each form is the Saltelli et al.
+(2010) estimator with the centring of SALib (`SALib.analyze.sobol`), the mean of
+all the outputs it receives: `m1` is the mean of `A`, `B` and the `AB` of every
+factor, `m2` the mean of `A`, `B` and the `BA` of every factor.
+[Demonstration Sobol](what-when-how-sobol.md#5-read-the-results-without-overinterpreting-them)
+follows SciPy, which centres on the mean of `A` and `B` only: on the same
+outputs, the two `S1` can differ when `N` is small. The total-order index does
+not depend on the centring.
+
+An indicator whose `A` and `B` outputs are all equal in one scramble at one
+checkpoint has no variance to share. `analyze` then stops with an error that
+names the indicator, and publishes no table for any indicator; a previous
+analysis stays in place.
+
+First check that the indicator reads the right column: `category`, `simulated`
+and `references` in [`outputs`](yaml-reference.md#outputs), or `column` for a
+`value` indicator. What you can do then depends on the indicator:
+
+- **Secondary indicator**: correct its column, or, if the column is right, list
+  in [`indicators`](yaml-reference.md#choosing-indicators) only the indicators
+  you keep (add the block if the configuration has none); then rerun `analyze`.
+  The plan seals only the primary indicator, so no new plan or run is needed. Do
+  not add, remove or rename an output, or change its `file` or `separator`: the
+  plan seals them. Report that you removed the indicator because its `A` and `B`
+  outputs did not vary in at least one scramble at one checkpoint.
+- **Primary indicator**: the plan seals it with the charter, columns included, so
+  it can be neither corrected, removed nor replaced in this campaign. Make a new
+  campaign, with a new `campaign_root`, a new plan and new runs. If the column is
+  right, keep the same indicator with a larger first checkpoint in
+  `base_sample_sizes`, which helps only if the indicator does vary over the
+  design. Another primary indicator is another question, to declare as such.
+
+In both cases, `analyze --descriptive-only` publishes the values of every
+indicator, constant ones included, without Sobol indices.
+
 ## FF variant: test whether a factor can be fixed
 
 FF must be a separate campaign, with objective `ff` and a tolerance declared

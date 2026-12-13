@@ -192,7 +192,7 @@ the data. Before writing anything, it checks the project:
   `<project>-discrete_oat`, and `<project>-sobol`), may hold only what `plan`,
   `run`, `analyze`, and `plot` write there: `plan.parquet`, `runs/`,
   `archives/`, `logs/`, `.eqasim-sa/`, `analysis/`, `analyses-cache/`,
-  `figures/`, and the published result files. Any other folder, such as the
+  `figures/`, and `analysis-generation.json`. Any other folder, such as the
   campaign of one of your configurations (`<project>-grid-spy`), is accepted
   as it is: `init` neither reads nor writes inside it, and `plan`, `run`, and
   `analyze` check it against its configuration;
@@ -211,6 +211,21 @@ starters are compared before the campaign folders, so a renamed `campaign` is
 reported as `init inputs changed: campaign in ...`. Rerunning `init` is never
 required to continue: `plan`, `run`, `check`, `estimate`, and `analyze` do not
 depend on it.
+
+What an interrupted command leaves is not foreign content. The rerun accepts
+and keeps it: `.t<8 hex>` files in the study folder, in `configs/`, and, like
+`.b<8 hex>` files, in `logs/`, `.eqasim-sa/transactions/`, and
+`analysis/staging/` of the starters' campaigns; the `.s<runId>-<8 hex>/` and
+`.b<runId>-<8 hex>/` folders of `archives/`; the `<32 hex>/` folders of
+`analysis/staging/`; and the hidden leftovers of `figures/` and
+`analyses-cache/`. A starter campaign whose first `plan` was interrupted, with
+only `.eqasim-sa/` in it, is accepted too. `init` repairs none of this: run the
+interrupted command again (see
+[Idempotence and Recovery](workflow-and-results.md#idempotence-and-recovery)).
+A file with one of these names that has a hard link elsewhere is refused.
+Rerun `init` when no other command of the study is running: the files that such
+a command is writing can make it refuse for a moment, but nothing is lost and
+running it again works.
 
 The files that the macOS Finder and the Windows Explorer write into a folder
 you open are not content: `.DS_Store`, `._<name>` (written next to each file
@@ -423,12 +438,19 @@ analysis outputs. The output columns (`category`, `simulated`, `references`)
 and the indicators are read from the current meta-configuration, so they can be
 corrected after the runs. The [analysis scripts](analysis-scripts.md) read by
 indicators run here, on copies of the archived files, with a cache under
-`analyses-cache/`. JSON fields: `status`, `path`, `runs`, `indicators`, `values`,
-`completionRate`, `expected`, `completed`, `missing`, `failed`,
-`dispersionPath`, `sensitivityMethod`, `sensitivityPath`, `convergencePath`,
-`rankReversalsPath`, `byScramblePath`, `diagnosticsPath`, `noiseFloorPath`,
-`replicationAllocationPath`, `outputSummaryPath`, `convergenceEvidencePath`,
-`governedReportPath`, `inferenceStatus`, `analyses`, `warnings`, `error`.
+`analyses-cache/`. JSON fields, the same on success and on failure: `status`,
+`outputs`, `runs`, `indicators`, `values`, `completionRate`, `expected`,
+`completed`, `missing`, `failed`, `sensitivityMethod`, `inferenceStatus`,
+`analyses`, `warnings`, `error`. `outputs` maps each published role to the
+absolute path of its file in `analysis/generations/<generationId>/` of the
+campaign; for instance, with an illustrative campaign folder `/data/campaign`,
+`{"indicators":
+"/data/campaign/analysis/generations/<id>/indicators.parquet", "sensitivity":
+"/data/campaign/analysis/generations/<id>/sobol-indices.parquet"}`, where `<id>`
+stands for the generation identifier. It lists the roles of
+`analysis-generation.json`, so a role that does not apply to the method, or
+that was not published, is absent. It is `{}` in a failed result, and `error`
+is `null` otherwise.
 `warnings` lists altered analysis cache entries that were removed and
 recomputed (empty otherwise). `analyses` maps each analysis read by an
 indicator to `{"computed": n, "cached": m}`: the number of runs whose result
@@ -436,11 +458,10 @@ was computed by running the script, and the number read back from
 `analyses-cache/`. After editing one script, only that analysis has
 `computed` results. It is `{}` when no indicator reads an analysis output.
 In a failed result, `analyses` is `{}` and `warnings` is `[]`.
-`rankReversalsPath`, `noiseFloorPath`, and `replicationAllocationPath` are
-specific to `canonical_morris` (the last one to a pilot; it is `null` in
-production); `byScramblePath` and `diagnosticsPath` are specific to
-`multiscramble_sobol`; `convergencePath` is used by both. A path that does not
-apply is `null`.
+The roles `rankReversals`, `noiseFloor`, and `replicationAllocation` are
+specific to `canonical_morris` (the last one to a pilot; it is absent in
+production); `byScramble` and `diagnostics` are specific to
+`multiscramble_sobol`; `convergence` is used by both.
 
 `inferenceStatus` is `incomplete_noninferential` when runs are missing or
 failed, `demonstration_noninferential` for Grid, discrete OAT, and Sobol,
@@ -453,7 +474,7 @@ only descriptive outputs of the completed runs, even an incomplete or empty
 campaign: `indicators.parquet`, `output-summary.parquet`,
 `governed-report.json`, and `replication-dispersion.parquet` when seeds are
 replications. No sensitivity table is published (`sensitivityMethod` is
-`null`), and `inferenceStatus` is `descriptive_noninferential`, or
+`null`, and `outputs` has no `sensitivity`), and `inferenceStatus` is `descriptive_noninferential`, or
 `incomplete_noninferential` when runs are missing.
 
 ## `plot`

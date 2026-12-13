@@ -16,6 +16,7 @@ from eqasim_sa.utils.filesystem import (
     write_parquet_exclusive,
     write_bytes_atomic,
     write_atomic,
+    write_bytes_exclusive,
 )
 from tests.conftest import fail_directory_fsync, make_symlink
 
@@ -263,3 +264,157 @@ def test_exclusive_publication_reports_unknown_when_absence_cannot_be_restored(
         write_parquet_exclusive(pa.table({"value": [1]}), destination)
 
     assert pq.read_table(destination).to_pylist() == [{"value": 1}]
+
+
+def interrupt_after(
+    monkeypatch: pytest.MonkeyPatch, owner: object, name: str, error: BaseException
+) -> None:
+    """Raise ``error`` once, just after the first call of ``name`` took effect."""
+
+    real = getattr(owner, name)
+    fired = False
+
+    def call(*arguments):  # type: ignore[no-untyped-def]
+        nonlocal fired
+        real(*arguments)
+        if not fired:
+            fired = True
+            raise error
+
+    monkeypatch.setattr(owner, name, call)
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), OSError("link reply lost")])
+def test_exclusive_publication_interrupted_by_its_link_is_withdrawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    destination = tmp_path / "value.bin"
+    interrupt_after(monkeypatch, durable_publication, "_link", error)
+
+    with pytest.raises(type(error)):
+        write_bytes_exclusive(b"new", destination)
+
+    assert not tuple(tmp_path.iterdir())
+    assert write_bytes_exclusive(b"new", destination).read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("failure", ["removal", "directory"])
+def test_exclusive_publication_interrupted_by_its_link_reports_an_unproven_withdrawal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    folder, staging = tmp_path / "folder", tmp_path / "staging"
+    destination = folder / "value.bin"
+    real_link, real_unlink = durable_publication._link, durable_publication.os.unlink
+
+    def link(source: Path, target: Path) -> None:
+        real_link(source, target)
+        if failure == "directory":
+            folder.rename(tmp_path / "detached")
+            folder.mkdir()
+        raise KeyboardInterrupt
+
+    def unlink(path, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
+        if failure == "removal" and Path(path) == destination:
+            raise OSError("removal refused")
+        real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(durable_publication, "_link", link)
+    monkeypatch.setattr(durable_publication.os, "unlink", unlink)
+    with pytest.raises(PublicationOutcomeUnknown):
+        write_bytes_exclusive(b"new", destination, staging_directory=staging)
+
+    visible = folder if failure == "removal" else tmp_path / "detached"
+    assert (visible / "value.bin").read_bytes() == b"new"
+
+
+def test_interrupted_exclusive_publication_never_removes_a_foreign_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "value.bin"
+
+    def link(source: Path, target: Path) -> None:
+        target.write_bytes(b"foreign")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(durable_publication, "_link", link)
+    with pytest.raises(KeyboardInterrupt):
+        write_bytes_exclusive(b"new", destination)
+
+    assert [path.read_bytes() for path in tmp_path.iterdir()] == [b"foreign"]
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), OSError("reply lost")])
+@pytest.mark.parametrize("previous", [None, b"original"])
+def test_atomic_replacement_interrupted_by_its_rename_is_rolled_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: BaseException,
+    previous: bytes | None,
+) -> None:
+    destination = tmp_path / "value.bin"
+    if previous is not None:
+        destination.write_bytes(previous)
+    interrupt_after(
+        monkeypatch, durable_publication.platform, "replace_with_retry", error
+    )
+
+    with pytest.raises(type(error)):
+        write_bytes_atomic(b"new", destination)
+
+    assert [path.read_bytes() for path in tmp_path.iterdir()] == (
+        [] if previous is None else [previous]
+    )
+
+
+def test_atomic_replacement_interrupted_by_its_rename_keeps_an_unrestored_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "value.bin"
+    destination.write_bytes(b"original")
+    real_replace = durable_publication.platform.replace_with_retry
+
+    def replace(source: Path, target: Path) -> None:
+        if BACKUP.fullmatch(source.name):
+            raise OSError("restoration refused")
+        real_replace(source, target)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(durable_publication.platform, "replace_with_retry", replace)
+    with pytest.raises(PublicationOutcomeUnknown):
+        write_bytes_atomic(b"new", destination)
+
+    assert [path.read_bytes() for path in backup_files(tmp_path)] == [b"original"]
+
+
+def test_atomic_replacement_interrupted_by_its_backup_leaves_no_second_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "value.bin"
+    destination.write_bytes(b"original")
+    interrupt_after(monkeypatch, durable_publication, "_link", KeyboardInterrupt())
+
+    with pytest.raises(KeyboardInterrupt):
+        write_bytes_atomic(b"new", destination)
+
+    assert [path.read_bytes() for path in tmp_path.iterdir()] == [b"original"]
+
+
+@pytest.mark.parametrize("write", [write_bytes_exclusive, write_bytes_atomic])
+def test_destination_changed_after_its_publication_is_reported_and_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write
+) -> None:  # type: ignore[no-untyped-def]
+    destination = tmp_path / "value.bin"
+    real_flush = durable_publication.fsync_directory
+
+    def flush(path: Path) -> None:
+        if destination.exists() and destination.read_bytes() == b"new":
+            (tmp_path / "foreign").write_bytes(b"foreign")
+            os.replace(tmp_path / "foreign", destination)
+            raise OSError("flush refused")
+        real_flush(path)
+
+    monkeypatch.setattr(durable_publication, "fsync_directory", flush)
+    with pytest.raises(PublicationOutcomeUnknown):
+        write(b"new", destination)
+
+    assert destination.read_bytes() == b"foreign"

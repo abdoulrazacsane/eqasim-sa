@@ -67,7 +67,7 @@ revendiqué tant que l'intégration continue n'a pas tourné.
 
 ```
 uv run --locked --extra test pytest
-uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
+uvx ruff@0.17.7 check src tests protocols --select F401,F841,F811 --no-cache
 ```
 
 Avant de proposer une version, exécutez au minimum la validation complète :
@@ -75,7 +75,7 @@ Avant de proposer une version, exécutez au minimum la validation complète :
 ```
 uv lock --check
 uv run --locked --extra test pytest
-uvx ruff check src tests protocols --select F401,F841,F811 --no-cache
+uvx ruff@0.17.7 check src tests protocols --select F401,F841,F811 --no-cache
 git diff --check
 uv build
 uv run --locked python .github/scripts/verify_release_wheel.py dist/eqasim_sa-0.6.0-py3-none-any.whl

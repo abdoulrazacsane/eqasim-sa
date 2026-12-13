@@ -2,6 +2,8 @@ import hashlib
 import json
 import math
 import os
+import subprocess
+import sys
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -14,8 +16,13 @@ from eqasim_sa.core import ledger
 import eqasim_sa.utils.filesystem as durable_publication
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
 from eqasim_sa.core.ledger import ArtifactManifestEntry, RunRecord, run_path, write_run
-from eqasim_sa.ports.simulator import Artifact
-from eqasim_sa.core.run import RunSpec, compute_run_id, pending_run_specs
+from eqasim_sa.ports.simulator import Artifact, Manifest
+from eqasim_sa.core.run import (
+    RunSpec,
+    compute_run_id,
+    execute_run,
+    pending_run_specs,
+)
 from eqasim_sa.ports.simulator import EXECUTION_EVIDENCE_DOMAIN, ExecutionEvidence
 from tests.conftest import fail_directory_fsync, make_symlink
 from tests.provenance_helpers import write_archive, write_verified_run
@@ -437,8 +444,8 @@ def test_archive_transaction_marker_race_is_no_clobber_and_self_consistent(
     assert completion.archive == tmp_path / "archives" / record.run_id
     archive = tmp_path / "archives" / record.run_id / "output.csv"
     assert archive.read_bytes() == f"value\n{committed[0]}\n".encode()
-    assert not tuple((tmp_path / "archives").glob(".b????????"))
-    assert not tuple((tmp_path / "archives").glob(".s????????"))
+    assert not tuple((tmp_path / "archives").glob(".b*"))
+    assert not tuple((tmp_path / "archives").glob(".s*"))
 
 
 def test_run_lease_is_private_to_run_and_rejects_foreign_lock(
@@ -897,3 +904,492 @@ def test_is_complete_uses_the_strict_expected_contract(tmp_path: Path) -> None:
     complete(tmp_path, spec)
     assert is_complete(tmp_path, spec)
     assert not is_complete(tmp_path, run_spec(rate=2))
+
+
+RUN = "a" * 32
+OTHER_RUN = "b" * 32
+
+
+def archive_copy(campaign: Path, name: str, content: bytes) -> Path:
+    """A folder of ``archives/`` holding one output."""
+
+    folder = campaign / "archives" / name
+    folder.mkdir(parents=True)
+    (folder / "output.csv").write_bytes(content)
+    return folder
+
+
+def archive_copies(campaign: Path) -> dict[str, bytes]:
+    """Content of the output of every folder of ``archives/``."""
+
+    return {
+        folder.name: (folder / "output.csv").read_bytes()
+        for folder in (campaign / "archives").iterdir()
+    }
+
+
+def leftover_contents(campaign: Path, kind: str) -> list[bytes]:
+    return [
+        content
+        for name, content in archive_copies(campaign).items()
+        if name.startswith(f".{kind}")
+    ]
+
+
+def new_publication(campaign: Path):  # type: ignore[no-untyped-def]
+    """A transaction archiving ``b"new"`` for ``RUN``, and its record."""
+
+    source = campaign.parent / "source.csv"
+    source.write_bytes(b"new")
+    return (
+        ledger.archive_transaction(
+            campaign, RUN, (Artifact("output", source, "output.csv"),)
+        ),
+        RunRecord(RUN, "demo", 1, "c" * 64, "node", 1.0, {}),
+    )
+
+
+def refuse_marker(*arguments: object) -> Path:
+    raise OSError("marker refused")
+
+
+class OneOutput:
+    """Simulate by writing one output in this process."""
+
+    def simulate(self, config, seed, workdir):  # type: ignore[no-untyped-def]
+        attempt = workdir / "attempt"
+        attempt.mkdir(parents=True)
+        output = attempt / "output.csv"
+        output.write_bytes(b"new")
+        return Manifest((Artifact("output", output, "output.csv"),), attempt)
+
+
+def test_recover_restores_the_only_copy_of_an_archive(tmp_path: Path) -> None:
+    archive_copy(tmp_path, f".b{RUN}-00000001", b"only copy")
+
+    ledger.recover_archives(tmp_path, RUN, completed=False)
+
+    assert archive_copies(tmp_path) == {RUN: b"only copy"}
+
+
+def test_recover_restores_the_most_recent_backup_and_keeps_the_others(
+    tmp_path: Path,
+) -> None:
+    recent = archive_copy(tmp_path, f".b{RUN}-00000001", b"recent")
+    older = archive_copy(tmp_path, f".b{RUN}-00000002", b"older")
+    os.utime(older, ns=(10**18, 10**18))
+    os.utime(recent, ns=(2 * 10**18, 2 * 10**18))
+
+    ledger.recover_archives(tmp_path, RUN, completed=False)
+
+    assert archive_copies(tmp_path) == {RUN: b"recent", older.name: b"older"}
+
+
+def test_backup_survives_until_the_marker_exists(tmp_path: Path) -> None:
+    archive_copy(tmp_path, RUN, b"new")
+    backup = archive_copy(tmp_path, f".b{RUN}-00000001", b"old")
+
+    ledger.recover_archives(tmp_path, RUN, completed=False)
+    assert archive_copies(tmp_path) == {RUN: b"new", backup.name: b"old"}
+
+    ledger.recover_archives(tmp_path, RUN, completed=True)
+    assert archive_copies(tmp_path) == {RUN: b"new"}
+
+
+def test_recover_never_deletes_the_only_copy_of_a_run_said_complete(
+    tmp_path: Path,
+) -> None:
+    archive_copy(tmp_path, f".b{RUN}-00000001", b"only copy")
+
+    ledger.recover_archives(tmp_path, RUN, completed=True)
+
+    assert archive_copies(tmp_path) == {RUN: b"only copy"}
+
+
+def test_recover_never_touches_another_run(tmp_path: Path) -> None:
+    others = {
+        archive_copy(tmp_path, name, b"other").name
+        for name in (f".s{OTHER_RUN}-00000001", f".b{OTHER_RUN}-00000001")
+    }
+    archive_copy(tmp_path, RUN, b"new")
+    archive_copy(tmp_path, f".s{RUN}-00000001", b"partial")
+    archive_copy(tmp_path, f".b{RUN}-00000001", b"old")
+
+    ledger.recover_archives(tmp_path, RUN, completed=True)
+
+    assert set(archive_copies(tmp_path)) == {RUN, *others}
+
+
+@pytest.mark.parametrize("kind", ["s", "b"])
+def test_recover_leaves_a_link_named_like_a_leftover(tmp_path: Path, kind: str) -> None:
+    archive_copy(tmp_path, RUN, b"new")
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "output.csv").write_bytes(b"kept")
+    link = tmp_path / "archives" / f".{kind}{RUN}-00000001"
+    make_symlink(link, target, target_is_directory=True)
+
+    ledger.recover_archives(tmp_path, RUN, completed=True)
+
+    assert link.is_symlink()
+    assert (target / "output.csv").read_bytes() == b"kept"
+
+
+@pytest.mark.parametrize("kind", ["s", "b"])
+def test_undeletable_staging_does_not_fail_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """Nor does an undeletable backup, once the marker exists."""
+
+    campaign = tmp_path / "campaign"
+    spec = run_spec(rate=1)
+    run_id = compute_run_id(spec.resolved_config, spec.seed)
+    archive_copy(campaign, run_id, b"old")
+    archive_copy(campaign, f".{kind}{run_id}-00000001", b"leftover")
+    real_remove = ledger._remove_entry
+    refused = []
+
+    def remove(path: Path) -> None:
+        content = (path / "output.csv").read_bytes() if path.is_dir() else None
+        if content == b"leftover":
+            refused.append(content)
+            raise PermissionError(13, "in use", str(path))
+        real_remove(path)
+
+    monkeypatch.setattr(ledger, "_remove_entry", remove)
+    result = execute_run(spec, OneOutput(), campaign, tmp_path / "work")
+
+    assert (result.status, result.error) == ("completed", None)
+    assert b"leftover" in refused
+    # A backup is renamed before its deletion: a half-deleted one is never a backup.
+    assert archive_copies(campaign)[run_id] == b"new"
+    assert leftover_contents(campaign, "s") == [b"leftover"]
+    assert leftover_contents(campaign, "b") == []
+
+
+def test_commit_deletes_every_backup_of_its_run_once_the_marker_exists(
+    tmp_path: Path,
+) -> None:
+    campaign = tmp_path / "campaign"
+    archive_copy(campaign, RUN, b"old")
+    archive_copy(campaign, f".b{RUN}-00000001", b"older")
+    other = archive_copy(campaign, f".b{OTHER_RUN}-00000001", b"other run")
+    publication, record = new_publication(campaign)
+
+    def marker_writer(root: Path, *arguments: object) -> Path:
+        assert sorted(leftover_contents(root, "b")) == [b"old", b"older", b"other run"]
+        return write_run(root, *arguments)  # type: ignore[arg-type]
+
+    with publication as transaction:
+        transaction.commit(record, marker_writer=marker_writer)
+
+    assert archive_copies(campaign) == {RUN: b"new", other.name: b"other run"}
+
+
+def test_commit_keeps_its_archive_set_aside_by_a_competing_writer(
+    tmp_path: Path,
+) -> None:
+    """Without reliable locks, the loser puts the winner's archive back."""
+
+    campaign = tmp_path / "campaign"
+    archive = campaign / "archives" / RUN
+    set_aside = archive.with_name(f".b{RUN}-00000001")
+    publication, record = new_publication(campaign)
+
+    def marker_writer(root: Path, *arguments: object) -> Path:
+        marker = write_run(root, *arguments)  # type: ignore[arg-type]
+        archive.rename(set_aside)
+        archive_copy(root, RUN, b"competitor")
+        return marker
+
+    with publication as transaction:
+        transaction.commit(record, marker_writer=marker_writer)
+
+    assert archive_copies(campaign) == {RUN: b"competitor", set_aside.name: b"new"}
+
+
+def test_rollback_with_several_backups_restores_the_last_and_keeps_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    campaign = tmp_path / "campaign"
+    archive_copy(campaign, RUN, b"old")
+    real_rename = ledger.platform.rename_with_retry
+    competed = False
+
+    def rename(source: Path, destination: Path) -> None:
+        nonlocal competed
+        if source.name.startswith(".s") and not competed:
+            competed = True
+            archive_copy(campaign, RUN, b"competitor")
+        real_rename(source, destination)
+
+    monkeypatch.setattr(ledger.platform, "rename_with_retry", rename)
+    publication, record = new_publication(campaign)
+    with pytest.raises(OSError, match="marker refused"):
+        with publication as transaction:
+            transaction.commit(record, marker_writer=refuse_marker)
+
+    copies = archive_copies(campaign)
+    assert copies.pop(RUN) == b"competitor"
+    assert list(copies.values()) == [b"old"]
+
+
+def test_rollback_restores_the_backup_when_the_new_archive_cannot_be_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    campaign = tmp_path / "campaign"
+    archive_copy(campaign, RUN, b"old")
+
+    def in_use(path: Path) -> None:
+        raise PermissionError(13, "in use", str(path))
+
+    monkeypatch.setattr(ledger, "_remove_entry", in_use)
+    publication, record = new_publication(campaign)
+    with pytest.raises(OSError, match="marker refused"):
+        with publication as transaction:
+            transaction.commit(record, marker_writer=refuse_marker)
+
+    assert archive_copies(campaign)[RUN] == b"old"
+
+
+def test_unknown_marker_outcome_keeps_the_archive_and_its_backup(
+    tmp_path: Path,
+) -> None:
+    """The marker is visible but could be neither confirmed nor withdrawn."""
+
+    campaign = tmp_path / "campaign"
+    archive_copy(campaign, RUN, b"old")
+    publication, record = new_publication(campaign)
+
+    def marker_writer(root: Path, *arguments: object) -> Path:
+        write_run(root, *arguments)  # type: ignore[arg-type]
+        raise durable_publication.PublicationOutcomeUnknown("outcome unknown")
+
+    with pytest.raises(durable_publication.PublicationOutcomeUnknown):
+        with publication as transaction:
+            transaction.commit(record, marker_writer=marker_writer)
+
+    assert archive_copies(campaign)[RUN] == b"new"
+    assert leftover_contents(campaign, "b") == [b"old"]
+    assert ledger.completion_state(campaign, record) is not None
+
+
+def test_run_command_keeps_the_only_copy_of_an_incomplete_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from eqasim_sa.adapters.application import (
+        plan_from_meta_config,
+        run_from_meta_config,
+    )
+    from tests.test_campaign_run import add_execution, meta_fixture
+
+    meta, _, _, _ = meta_fixture(tmp_path)
+    meta.write_text(
+        meta.read_text()
+        .replace("a: [1, 2]", "a: [1]")
+        .replace("b: [x, y]", "b: [x]")
+    )
+    plan_from_meta_config(meta)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    spy = Path(__file__).with_name("eqasim_spy.py")
+    add_execution(meta, scratch, invocation=[sys.executable, str(spy)])
+    monkeypatch.setenv("EQASIM_SPY_RECORD", str(tmp_path / "record.json"))
+    monkeypatch.setenv("EQASIM_SPY_FAIL_SEED", "42")
+    campaign = tmp_path / "campaign"
+    first = run_from_meta_config(meta)
+    assert (first["completed"], first["failed"]) == (1, 1)
+    (marker,) = (campaign / "runs").iterdir()
+    complete_run, incomplete_run = marker.stem, first["failures"][0]["runId"]
+    archive_copy(campaign, f".b{complete_run}-00000001", b"replaced")
+    archive_copy(campaign, f".b{incomplete_run}-00000001", b"only copy")
+
+    second = run_from_meta_config(meta)
+
+    assert (second["total"], second["failed"]) == (1, 1)
+    archives = campaign / "archives"
+    assert {entry.name for entry in archives.iterdir()} == {complete_run, incomplete_run}
+    assert (archives / incomplete_run / "output.csv").read_bytes() == b"only copy"
+
+
+def test_sweep_skips_a_run_whose_lease_is_held(tmp_path: Path) -> None:
+    for run_id in (RUN, OTHER_RUN):
+        write_verified_run(tmp_path, RunRecord(run_id, "demo", 1, "ctx", "n", 1.0, {}))
+        archive_copy(tmp_path, f".s{run_id}-00000001", b"being written")
+        archive_copy(tmp_path, f".b{run_id}-00000001", b"old")
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from pathlib import Path\n"
+            "from eqasim_sa.core.ledger import run_lease\n"
+            "with run_lease(Path(sys.argv[1]), sys.argv[2]):\n"
+            "    print('held', flush=True); sys.stdin.read()",
+            str(tmp_path),
+            RUN,
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None and holder.stdout.readline() == "held\n"
+        sweeping = threading.Thread(
+            target=ledger.sweep_completed_archives,
+            args=(tmp_path, (RUN, OTHER_RUN)),
+            daemon=True,
+        )
+        sweeping.start()
+        sweeping.join(10)
+        assert not sweeping.is_alive()
+        assert set(archive_copies(tmp_path)) == {
+            RUN, f".s{RUN}-00000001", f".b{RUN}-00000001", OTHER_RUN,
+        }
+    finally:
+        holder.communicate()
+
+    ledger.sweep_completed_archives(tmp_path, (RUN,))
+    assert set(archive_copies(tmp_path)) == {RUN, OTHER_RUN}
+
+
+def test_sweep_keeps_the_backup_of_a_run_whose_marker_was_withdrawn(
+    tmp_path: Path,
+) -> None:
+    archive_copy(tmp_path, RUN, b"new")
+    backup = archive_copy(tmp_path, f".b{RUN}-00000001", b"old")
+
+    ledger.sweep_completed_archives(tmp_path, (RUN,))
+
+    assert archive_copies(tmp_path) == {RUN: b"new", backup.name: b"old"}
+
+
+def test_recover_renames_a_backup_before_deleting_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A half-deleted backup is recent: it must never be the one restored."""
+
+    archive_copy(tmp_path, RUN, b"new")
+    archive_copy(tmp_path, f".b{RUN}-00000001", b"old")
+
+    def interrupt(path: Path) -> None:
+        (path / "output.csv").write_bytes(b"half-deleted")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ledger, "_remove_entry", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        ledger.recover_archives(tmp_path, RUN, completed=True)
+
+    assert leftover_contents(tmp_path, "b") == []
+    assert leftover_contents(tmp_path, "s") == [b"half-deleted"]
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), OSError("link reply lost")])
+@pytest.mark.parametrize("old", [None, b"old"])
+def test_run_interrupted_by_the_link_of_its_marker_keeps_marker_and_archive_consistent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: BaseException,
+    old: bytes | None,
+) -> None:
+    campaign = tmp_path / "campaign"
+    spec = run_spec(rate=1)
+    run_id = compute_run_id(spec.resolved_config, spec.seed)
+    if old is not None:
+        archive_copy(campaign, run_id, old)
+    real_link = durable_publication._link
+
+    def link(source: Path, destination: Path) -> None:
+        real_link(source, destination)
+        if destination.parent.name == "runs":
+            raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(durable_publication, "_link", link)
+        if isinstance(error, KeyboardInterrupt):
+            with pytest.raises(KeyboardInterrupt):
+                execute_run(spec, OneOutput(), campaign, tmp_path / "work")
+        else:
+            result = execute_run(spec, OneOutput(), campaign, tmp_path / "work")
+            assert (result.status, result.error) == ("failed", "link reply lost")
+
+    assert not is_complete(campaign, spec)
+    assert archive_copies(campaign) == ({} if old is None else {run_id: old})
+
+    assert execute_run(spec, OneOutput(), campaign, tmp_path / "work").status == "completed"
+    assert is_complete(campaign, spec)
+    assert archive_copies(campaign) == {run_id: b"new"}
+
+
+def test_run_keeps_the_archive_of_a_marker_that_could_not_be_withdrawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    campaign = tmp_path / "campaign"
+    spec = run_spec(rate=1)
+    run_id = compute_run_id(spec.resolved_config, spec.seed)
+    archive_copy(campaign, run_id, b"old")
+    real_link, real_remove = durable_publication._link, ledger.platform.remove_file
+
+    def link(source: Path, destination: Path) -> None:
+        real_link(source, destination)
+        raise KeyboardInterrupt
+
+    def remove(path: Path) -> None:
+        if path.parent.name == "runs":
+            raise PermissionError(13, "in use", str(path))
+        real_remove(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(durable_publication, "_link", link)
+        patch.setattr(ledger.platform, "remove_file", remove)
+        result = execute_run(spec, OneOutput(), campaign, tmp_path / "work")
+
+    assert result.status == "failed"
+    assert archive_copies(campaign)[run_id] == b"new"
+    assert execute_run(spec, OneOutput(), campaign, tmp_path / "work").status == "skipped"
+    assert archive_copies(campaign) == {run_id: b"new"}
+
+
+@pytest.mark.parametrize("phase", ["staging", "withdrawal", "restoration", "flush"])
+def test_failed_rollback_keeps_the_original_error_and_a_recoverable_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    campaign = tmp_path / "campaign"
+    archive_copy(campaign, RUN, b"old")
+    real_rename, real_flush = ledger.platform.rename_with_retry, ledger.fsync_directory
+    rolling_back = False
+
+    def interrupt(*arguments: object) -> Path:
+        nonlocal rolling_back
+        rolling_back = True
+        raise KeyboardInterrupt
+
+    def rename(source: Path, destination: Path) -> None:
+        if phase == "staging" and source.name.startswith(".s"):
+            interrupt()
+        restoring = source.name.startswith(".b")
+        if rolling_back and (
+            restoring if phase in {"staging", "restoration"}
+            else phase == "withdrawal" and not restoring
+        ):
+            raise PermissionError(13, "in use", str(source))
+        real_rename(source, destination)
+
+    def flush(path: Path) -> None:
+        if rolling_back and phase == "flush":
+            raise OSError("flush refused")
+        real_flush(path)
+
+    publication, record = new_publication(campaign)
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger.platform, "rename_with_retry", rename)
+        patch.setattr(ledger, "fsync_directory", flush)
+        with pytest.raises(KeyboardInterrupt):
+            with publication as transaction:
+                transaction.commit(record, marker_writer=interrupt)
+    assert b"old" in archive_copies(campaign).values()
+
+    ledger.recover_archives(campaign, RUN, completed=False)
+
+    copies = archive_copies(campaign)
+    assert copies[RUN] == (b"new" if phase == "withdrawal" else b"old")
+    assert b"old" in copies.values() and leftover_contents(campaign, "s") == []

@@ -16,6 +16,14 @@ from pathlib import Path
 
 import pyarrow as pa
 
+from eqasim_sa.core.campaign_folder import (
+    PLAN_FILE,
+    TECHNICAL_DIRECTORY,
+    TRANSACTIONS_DIRECTORY,
+    is_temporary,
+    links_are_ours,
+    owned_regular,
+)
 from eqasim_sa.core.charter import (
     validate_scientific_contract,
     validate_scientific_stopping,
@@ -68,7 +76,10 @@ from eqasim_sa.utils import platform
 from eqasim_sa.utils.arrow import read_parquet
 from eqasim_sa.utils.filesystem import (
     PublicationOutcomeUnknown,
+    file_identity,
+    file_lease,
     file_state,
+    fsync_directory,
     owned_by_current_user,
     reject_links_below,
     secure_directory,
@@ -990,12 +1001,11 @@ def unique_config_seed_pairs(design: Design) -> bool:
 def _read_published_plan(path: Path) -> pa.Table:
     if platform.is_link(path) or not path.is_file():
         raise ValueError("plan.parquet must be a regular non-symlink file")
-    transactions = path.parent / ".eqasim-sa" / "transactions"
-    existing_transactions = None
+    transactions = path.parent / TECHNICAL_DIRECTORY / TRANSACTIONS_DIRECTORY
     if transactions.exists() or platform.is_link(transactions):
         reject_links_below(path.parent, transactions, "campaign transactions")
-        existing_transactions = secure_directory(transactions)
-    actual = _read_committed_plan(path, existing_transactions)
+        secure_directory(transactions)
+    actual = _read_committed_plan(path)
     if actual is None:
         raise ValueError("plan.parquet disappeared before its commit was proven")
     return actual
@@ -1054,10 +1064,10 @@ def load_run_specs(
     return tuple(specs.values())
 
 
-# Short staging names produced by utils.filesystem.write_exclusive; the
-# association with plan.parquet is carried by inode identity, not by the name.
-_STAGED_TEMPORARY = re.compile(r"^\.t[0-9a-f]{8}$")
+_PLAN_LOCK = "plan.lock"
 
+# How long a reader waits for a publication in progress.
+_PUBLICATION_SECONDS = 5.0
 
 _PLAN_READ_FLAGS = (
     os.O_RDONLY
@@ -1068,10 +1078,21 @@ _PLAN_READ_FLAGS = (
 
 
 def _plan_transactions(root: Path) -> Path:
-    technical = root / ".eqasim-sa"
-    transactions = technical / "transactions"
+    technical = root / TECHNICAL_DIRECTORY
+    transactions = technical / TRANSACTIONS_DIRECTORY
+    locks = technical / "locks"
     secure_directory(technical, create=True)
-    foreign = sorted({entry.name for entry in technical.iterdir()} - {"transactions"})
+    foreign = sorted(
+        {entry.name for entry in technical.iterdir()}
+        - {TRANSACTIONS_DIRECTORY, "locks"}
+    )
+    if not foreign and os.path.lexists(locks):
+        secure_directory(locks)
+        foreign = sorted(
+            f"locks/{entry.name}"
+            for entry in locks.iterdir()
+            if entry.name != _PLAN_LOCK
+        )
     if foreign:
         raise FileExistsError(
             "campaign technical directory contains foreign state: "
@@ -1079,9 +1100,13 @@ def _plan_transactions(root: Path) -> Path:
         )
     secure_directory(transactions, create=True)
     for entry in transactions.iterdir():
-        info = entry.lstat()
+        try:
+            info = entry.lstat()
+        except FileNotFoundError:
+            # A concurrent plan has just finished with it.
+            continue
         if (
-            not _STAGED_TEMPORARY.fullmatch(entry.name)
+            not is_temporary(entry.name)
             or not stat.S_ISREG(info.st_mode)
             or not owned_by_current_user(info)
             or info.st_nlink not in {1, 2}
@@ -1093,34 +1118,114 @@ def _plan_transactions(root: Path) -> Path:
     return transactions
 
 
-def _pending_plan_link(destination: Path, transactions: Path) -> bool:
+def _plan_lease(root: Path, *, blocking: bool):  # type: ignore[no-untyped-def]
+    """The lease a ``plan`` holds while it publishes ``plan.parquet``."""
+
+    locks = root / TECHNICAL_DIRECTORY / "locks"
+    if not os.path.lexists(locks):
+        # Not by secure_directory, which would hide why it cannot be created.
+        locks.mkdir(exist_ok=True)
+    secure_directory(locks)
+    return file_lease(locks / _PLAN_LOCK, blocking=blocking)
+
+
+def _has_second_name(root: Path) -> bool:
+    """Whether ``plan.parquet`` has several links, all of them ours: the plan is
+    being published, or its publication was interrupted."""
+
+    destination = root / PLAN_FILE
+    transactions = root / TECHNICAL_DIRECTORY / TRANSACTIONS_DIRECTORY
     try:
-        visible = destination.lstat()
+        links = destination.lstat().st_nlink
     except FileNotFoundError:
         return False
-    if not stat.S_ISREG(visible.st_mode) or visible.st_nlink < 2:
+    if links == 1 or not owned_regular(destination):
         return False
-    for entry in transactions.iterdir():
-        try:
-            candidate = entry.lstat()
-        except FileNotFoundError:
-            continue
-        if (
-            _STAGED_TEMPORARY.fullmatch(entry.name)
-            and stat.S_ISREG(candidate.st_mode)
-            and candidate.st_dev == visible.st_dev
-            and candidate.st_ino == visible.st_ino
-        ):
-            return True
-    return False
+    reject_links_below(root, transactions, "campaign transactions")
+    return links_are_ours(destination, transactions)
+
+
+def _finish_under_lease(root: Path) -> bool:
+    """Finish an interrupted publication; the caller holds the plan lease.
+
+    The content was flushed before it was linked: once the campaign folder is
+    flushed too, a plan that nobody is publishing any more is committed, even if
+    its second name cannot be removed. Return whether such a plan was found.
+    """
+
+    # Read again: the plan that held the lease may have just finished.
+    if not _has_second_name(root):
+        return False
+    destination = root / PLAN_FILE
+    transactions = root / TECHNICAL_DIRECTORY / TRANSACTIONS_DIRECTORY
+    published = file_identity(destination.lstat())
+    # A failure is reported: a power loss could still remove the plan.
+    fsync_directory(root)
+    try:
+        for entry in transactions.iterdir():
+            try:
+                same = file_identity(entry.lstat()) == published
+            except FileNotFoundError:
+                continue
+            # The other temporaries may belong to a live run.
+            if same and is_temporary(entry.name):
+                platform.remove_file(entry)
+        fsync_directory(transactions)
+    except OSError:
+        pass
+    return True
+
+
+def _finish_publication(root: Path) -> bool:
+    """``_finish_under_lease`` if no process holds the plan lease."""
+
+    if not _has_second_name(root):
+        return False
+    try:
+        with _plan_lease(root, blocking=False):
+            return _finish_under_lease(root)
+    except BlockingIOError:
+        return False
+
+
+def _wait_for_publication(deadline: float) -> None:
+    """Pause before looking again at a publication in progress, until ``deadline``."""
+
+    if time.monotonic() >= deadline:
+        raise PublicationOutcomeUnknown(
+            "plan publication remains visible without a proven commit"
+        )
+    time.sleep(0.001)
+
+
+def settle_plan(campaign_root: Path) -> None:
+    """Finish the publication of a plan whose command was interrupted.
+
+    While another command holds the plan lease, wait for the plan to be
+    committed, as long as a reader does and with the same final error. Nothing
+    happens and nothing is created when ``plan.parquet`` has a single link or
+    does not exist.
+    """
+
+    deadline = time.monotonic() + _PUBLICATION_SECONDS
+    while _has_second_name(campaign_root) and not _finish_publication(campaign_root):
+        _wait_for_publication(deadline)
 
 
 def _read_committed_plan(
-    destination: Path, transactions: Path | None = None
+    destination: Path, *, leased: bool = False
 ) -> pa.Table | None:
-    """Read only a plan whose exclusive publication has crossed its fsync point."""
-    deadline = time.monotonic() + 5.0
+    """Read only a plan whose exclusive publication has crossed its fsync point.
+
+    ``leased`` tells that the caller holds the plan lease.
+    """
+    root = destination.parent
+    transactions = root / TECHNICAL_DIRECTORY / TRANSACTIONS_DIRECTORY
+    finish = _finish_under_lease if leased else _finish_publication
+    deadline = time.monotonic() + _PUBLICATION_SECONDS
     while True:
+        # True: several links may remain, but the plan is committed.
+        committed = finish(root)
         try:
             if platform.is_link(destination):
                 raise ValueError("plan.parquet must be a regular non-symlink file")
@@ -1131,28 +1236,21 @@ def _read_committed_plan(
             initial = os.fstat(descriptor)
             if not stat.S_ISREG(initial.st_mode):
                 raise ValueError("plan.parquet must be a regular non-symlink file")
-            if initial.st_nlink != 1:
-                if transactions is None or not _pending_plan_link(
-                    destination, transactions
+            if initial.st_nlink != 1 and not links_are_ours(destination, transactions):
+                try:
+                    visible = destination.lstat()
+                except FileNotFoundError:
+                    continue
+                if (
+                    file_identity(visible) != file_identity(initial)
+                    or visible.st_nlink != initial.st_nlink
                 ):
-                    try:
-                        visible = destination.lstat()
-                    except FileNotFoundError:
-                        continue
-                    publication_finished = (
-                        visible.st_nlink == 1
-                        and visible.st_dev == initial.st_dev
-                        and visible.st_ino == initial.st_ino
-                        and file_state(visible) == file_state(os.fstat(descriptor))
-                    )
-                    if publication_finished:
-                        continue
-                    raise ValueError(
-                        "plan.parquet must not be a foreign hard-linked file"
-                    )
-                pending = True
-            else:
-                pending = False
+                    # The publication finished or was undone meanwhile.
+                    continue
+                raise ValueError(
+                    "plan.parquet must not be a foreign hard-linked file"
+                )
+            if initial.st_nlink == 1 or committed:
                 with os.fdopen(os.dup(descriptor), "rb") as stream:
                     table = read_parquet(stream)
                 final = os.fstat(descriptor)
@@ -1160,19 +1258,18 @@ def _read_committed_plan(
                     visible = destination.lstat()
                 except FileNotFoundError:
                     continue
-                if file_state(initial) != file_state(final) or file_state(
-                    initial
-                ) != file_state(visible):
-                    raise RuntimeError("plan.parquet changed while being read")
-                return table
+                if file_state(initial) == file_state(final) == file_state(visible):
+                    return table
+                if (
+                    file_identity(visible) == file_identity(initial)
+                    and visible.st_nlink != initial.st_nlink
+                ):
+                    # Another reader removed the second name meanwhile.
+                    continue
+                raise RuntimeError("plan.parquet changed while being read")
         finally:
             os.close(descriptor)
-        if pending:
-            if time.monotonic() >= deadline:
-                raise PublicationOutcomeUnknown(
-                    "plan publication remains visible without a proven commit"
-                )
-            time.sleep(0.001)
+        _wait_for_publication(deadline)
 
 
 def _same_plan(candidate: pa.Table, existing: pa.Table) -> bool:
@@ -1222,20 +1319,19 @@ def build_plan(design: Design) -> PlanResult:
         destination.exists() and not destination.is_file()
     ):
         raise ValueError("plan.parquet must be a regular non-symlink file")
+    settle_plan(root)
     if destination.exists():
-        visible = destination.lstat()
-        if visible.st_nlink == 1:
-            existing = _read_committed_plan(destination)
-            if existing is not None and _same_plan(candidate, existing):
-                return PlanResult(
-                    "unchanged",
-                    Path("plan.parquet"),
-                    len(candidate),
-                    len(set(candidate["runId"].to_pylist())),
-                    design.context_hash,
-                )
-            if existing is not None:
-                raise FileExistsError("plan differs; choose a new campaign_root")
+        existing = _read_committed_plan(destination)
+        if existing is not None and _same_plan(candidate, existing):
+            return PlanResult(
+                "unchanged",
+                Path("plan.parquet"),
+                len(candidate),
+                len(set(candidate["runId"].to_pylist())),
+                design.context_hash,
+            )
+        if existing is not None:
+            raise FileExistsError("plan differs; choose a new campaign_root")
     if root.exists():
         # Finder or Explorer metadata of a folder the user opened is no state.
         entries = {
@@ -1244,27 +1340,28 @@ def build_plan(design: Design) -> PlanResult:
         if entries - {".eqasim-sa", "plan.parquet"}:
             raise FileExistsError("campaign_root contains durable state without a plan")
     transactions = _plan_transactions(root)
-    while True:
-        try:
-            write_parquet_exclusive(
-                candidate,
-                destination,
-                staging_directory=transactions,
-            )
-        except FileExistsError:
-            existing = _read_committed_plan(destination, transactions)
-            if existing is None:
-                continue
-            if _same_plan(candidate, existing):
-                return PlanResult(
-                    "unchanged",
-                    Path("plan.parquet"),
-                    len(candidate),
-                    len(set(candidate["runId"].to_pylist())),
-                    design.context_hash,
+    with _plan_lease(root, blocking=True):
+        while True:
+            try:
+                write_parquet_exclusive(
+                    candidate,
+                    destination,
+                    staging_directory=transactions,
                 )
-            raise FileExistsError("plan differs; choose a new campaign_root") from None
-        break
+            except FileExistsError:
+                existing = _read_committed_plan(destination, leased=True)
+                if existing is None:
+                    continue
+                if _same_plan(candidate, existing):
+                    return PlanResult(
+                        "unchanged",
+                        Path("plan.parquet"),
+                        len(candidate),
+                        len(set(candidate["runId"].to_pylist())),
+                        design.context_hash,
+                    )
+                raise FileExistsError("plan differs; choose a new campaign_root") from None
+            break
     return PlanResult(
         "created",
         Path("plan.parquet"),

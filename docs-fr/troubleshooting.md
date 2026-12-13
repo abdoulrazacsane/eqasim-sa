@@ -314,11 +314,11 @@ déplacez jamais ce dossier : voir la section suivante.
 ## `campaign technical directory contains foreign state: .eqasim-sa/...` ou `foreign content in init campaign ...: .eqasim-sa/...`
 
 Cause : le dossier caché `.eqasim-sa/` d'une campagne contient son état
-technique (les `locks/` de `run` et d'`analyze`, les `transactions/` de `plan`
-et le dossier `slurm/`), et il n'accepte rien d'autre, pas même les fichiers du
-Finder et de l'Explorateur. Quand les fichiers cachés sont affichés
-(Cmd+Maj+. dans le Finder de macOS), ouvrir `.eqasim-sa/` ou l'un de ses
-dossiers y écrit un `.DS_Store` (`Thumbs.db` ou `desktop.ini` avec
+technique (les `locks/` de `plan`, de `run` et d'`analyze`, les `transactions/`
+de `plan` et de `run` et le dossier `slurm/`), et il n'accepte rien d'autre,
+pas même les fichiers du Finder et de l'Explorateur. Quand les fichiers cachés
+sont affichés (Cmd+Maj+. dans le Finder de macOS), ouvrir `.eqasim-sa/` ou l'un
+de ses dossiers y écrit un `.DS_Store` (`Thumbs.db` ou `desktop.ini` avec
 l'Explorateur de Windows, `._<nom>` sur un volume qui n'est ni APFS ni HFS+).
 `plan` s'arrête alors avec `campaign technical directory contains foreign
 state: .eqasim-sa/.DS_Store` (pour un fichier directement dans `.eqasim-sa/`)
@@ -330,9 +330,48 @@ campaigns/<campagne>/.eqasim-sa/.DS_Store` (sous PowerShell, `Remove-Item
 -Force campaigns\<campagne>\.eqasim-sa\Thumbs.db`), puis relancez la commande.
 Ne déplacez, ne renommez et ne supprimez jamais le dossier `.eqasim-sa/`
 lui-même ni ses dossiers `locks/` et `transactions/` : ils contiennent l'état
-qui permet à un `run`, un `plan` ou un `analyze` interrompu de reprendre. Un
-fichier qui n'est pas l'un de ces fichiers de métadonnées y a été placé par
-quelqu'un d'autre : identifiez-le avant de le supprimer.
+qui permet à un `run`, un `plan` ou un `analyze` interrompu de reprendre. Les
+fichiers `.t<8 hex>` de `transactions/` sont des restes sans danger de
+commandes interrompues : laissez-les. Tout autre fichier qui n'est pas l'un de
+ces fichiers de métadonnées y a été placé par quelqu'un d'autre : identifiez-le
+avant de le supprimer.
+
+## Une commande a été tuée ou interrompue
+
+Cause : un Ctrl+C, un terminal fermé, un processus tué, ou un job SLURM qui a
+atteint sa limite de temps. Remède : relancez la même commande ; `plan`, `run`,
+`analyze`, `plot` et `init` réparent ou ignorent ce qu'ils ont laissé. Après un
+terminal fermé ou un `kill` sous Linux ou macOS, arrêtez d'abord les processus
+eqasim qu'un `run` local a laissés actifs : les commandes sont dans
+[Idempotence et
+récupération](workflow-and-results.md#idempotence-et-récupération). Quatre
+messages demandent votre intervention :
+
+- `analysis staging must be empty before publication: analysis/staging/<entrée>
+  was not written by analyze` : le fichier ou dossier nommé n'est pas un reste
+  d'`analyze`, qui n'y a pas touché. Sortez-le de la campagne, puis relancez
+  `analyze`.
+- `a SLURM submission started without a recoverable job journal; inspect the
+  scheduler before removing the submission intent`, ou `SLURM state has
+  ambiguous interrupted publications` : `run` a été interrompu pendant qu'il
+  soumettait ses jobs, et le suivant ne sait pas si SLURM les a reçus. Suivez
+  ces étapes dans l'ordre :
+  1. Listez vos jobs avec `squeue --me`. Un job appartient à cette campagne
+     quand le chemin `StdOut` qu'affiche `scontrol show job <jobId>` est sous
+     le `.eqasim-sa/slurm/submitit/` de la campagne. Annulez ces jobs (`scancel
+     <jobId>`) ou attendez leur fin, et vérifiez qu'il n'en reste aucun dans la
+     liste. Avec le second message et sans `submission-intent.json` dans
+     `.eqasim-sa/slurm/`, le `run` interrompu n'avait encore rien soumis.
+  2. Dans le `.eqasim-sa/slurm/` de la campagne, supprimez le fichier caché
+     `.t<8 hex>` s'il y en a un, et `submission-intent.json` s'il y en a un.
+     N'y supprimez rien d'autre, en particulier pas `active-jobs.json`.
+  3. Relancez `run` : il garde les runs complets et soumet les autres.
+- `foreign content in init campaign <campagne>: archives/.b<8 hex>` (ou
+  `.s<8 hex>`) : eqasim-sa 0.6.0 ou une version antérieure a été interrompu
+  pendant l'archivage d'un run. Ces dossiers ne nomment pas leur run et ne sont
+  pas réparés. Les autres commandes les ignorent. Un dossier `.b<8 hex>/` peut
+  contenir la seule copie de l'archive d'un run : regardez-le avant de le sortir
+  de la campagne.
 
 ## `plan differs; choose a new campaign_root`
 
@@ -342,6 +381,19 @@ campagne un nouveau nom `campaign` (avec le `campaign_root` par défaut, elle
 reçoit aussi un nouveau dossier), ou choisir un nouveau `campaign_root`. Ne
 remplacez pas `plan.parquet`. Renommer une campagne change aussi sa
 `design_seed` par défaut.
+
+## `plan publication remains visible without a proven commit`
+
+Cause : `plan.parquet` est en place, mais un autre processus, normalement un
+`plan` de la même campagne, n'a pas fini de le publier : il tient encore
+`plan.lock` après les 5 secondes d'attente de votre commande. La publication
+prend normalement une fraction de seconde : ce processus est donc sans doute
+suspendu (par Ctrl+Z, par exemple), ou son disque est très lent. Un `plan` tué ne
+provoque pas ce message : le système d'exploitation libère son verrou, et la
+commande suivante complète le plan. Remède : trouvez ce processus, laissez-le
+finir (`fg` reprend une commande suspendue par Ctrl+Z) ou arrêtez-le, puis
+relancez votre commande ; si le plan manque alors, relancez `plan`. Ne supprimez
+ni `plan.parquet` ni rien dans `.eqasim-sa/`.
 
 ## `campaign_root contains durable state without a plan`
 
@@ -595,7 +647,8 @@ stable. Après changement de design ou contexte, choisir une nouvelle racine.
 Pour `sobol` de démonstration, toutes les valeurs d'indicateur peuvent être constantes
 ou les rééchantillonnages bootstrap peuvent être dégénérés. Vérifiez
 l'indicateur, les domaines, `N` et la diversité effective des runs. Ne masquez
-pas l'erreur statistique.
+pas l'erreur statistique. Pour analyser les autres indicateurs, voir
+[Sobol de démonstration](what-when-how-sobol.md#5-lire-les-résultats-sans-les-surinterpréter).
 
 Avec `multiscramble_sobol`, une variance non positive ou un contraste A/B
 inefficace à un scramble et à un point de contrôle quelconques est fatal. Augmentez la
@@ -850,6 +903,12 @@ volumes FAT/exFAT et les partages SMB ne sont pas pris en charge pour les
 campagnes (verrous et publication atomique non garantis). Ils ne sont pas non
 plus détectés : eqasim-sa ne les refuse pas, vérifiez donc où se trouvent ces
 chemins.
+
+Une campagne utilisée par plusieurs nœuds, avec le backend SLURM ou à la main,
+exige un système de fichiers partagé dont les verrous de fichiers sont partagés
+entre les nœuds ; demandez aux administrateurs du cluster. Sinon, une commande
+peut supprimer le travail d'une commande active sur un autre nœud, qu'elle prend
+pour un reste. eqasim-sa ne détecte pas non plus ce cas.
 
 ## Avertissements de sécurité
 

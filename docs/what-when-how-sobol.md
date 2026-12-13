@@ -156,6 +156,45 @@ squared). The same demonstration caveats apply to all of them.
 Raw estimates may even fall outside `[0, 1]` with a finite sample. Do not hide or
 truncate them: they are a diagnostic sign of estimation instability.
 
+The first-order index of factor `i` is the mean of the A→B and B→A forms:
+
+```text
+S1[i] = ( mean((B − m)·(AB_i − A)) + mean((A − m)·(BA_i − B)) ) / (2V)
+```
+
+`A`, `B`, `AB_i` and `BA_i` are the outputs at the corresponding positions, `m`
+is the mean of `A` and `B` together, and `V` their variance. Each form is the
+Saltelli et al. (2010) estimator with the centring of SciPy
+(`scipy.stats.sobol_indices`). [Multi-scramble Sobol](what-when-how-multiscramble_sobol.md#how-the-first-order-index-is-calculated)
+follows SALib, which centres differently: on the same outputs, the two `S1` can
+differ when `N` is small. The total-order index does not depend on the centring.
+
+An indicator whose `A` and `B` outputs are all equal has no variance to share.
+`analyze` then stops with an error that names the indicator, and publishes no
+table for any indicator; a previous analysis stays in place.
+
+First check that the indicator reads the right column: `category`, `simulated`
+and `references` in [`outputs`](yaml-reference.md#outputs), or `column` for a
+`value` indicator. You can correct them and rerun `analyze`. If the column is
+right, analyze the other indicators: list in
+[`indicators`](yaml-reference.md#choosing-indicators) only those you keep (add
+the block if the configuration has none) and rerun `analyze`. Neither change
+needs a new plan or run. Do not add, remove or rename an output, or change its
+`file` or `separator`: the plan seals them. Report that you removed the indicator
+because its `A` and `B` outputs were constant. `analyze --descriptive-only`
+publishes the values of every indicator, constant ones included, without Sobol
+indices.
+
+A bootstrap resample whose `A` and `B` outputs are all equal is skipped and
+another one is drawn. The intervals are therefore conditional on an output that
+varies. In `sobol-indices.parquet`, `bootstrap_attempts` counts every draw,
+skipped ones included, and `bootstrap_resamples` the draws kept. When the first
+is well above the second, only a few rows carry the variation of the output:
+about 1.5 times when a single row differs from otherwise equal rows, 1.1 times
+when two do. A narrow interval must then not be read as precision. The same draws give
+the intervals of `sobol-second-order.parquet` and `sobol-summary.parquet`, which
+do not repeat these two columns.
+
 The central problem is uncertainty: the intervals come from resampling rows of
 one scramble. They do not show how the indices would vary across several
 independently randomized Sobol sequences.

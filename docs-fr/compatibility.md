@@ -12,6 +12,13 @@ eqasim-sa s'installe dans le dossier eqasim, lit le fichier de projet
 d'analyse font foi. Il n'y a aucune rétrocompatibilité : seuls les formats
 courants sont lus et rien n'est migré.
 
+## Interface publique
+
+La ligne de commande et sa sortie JSON, les fichiers YAML (`eqasim-sa.yml` et les
+méta-configurations) et les formats de fichiers publiés (plans, archives de run,
+générations d'analyse) forment l'interface publique d'`eqasim-sa`. Les modules
+Python sont internes et peuvent changer sans préavis.
+
 ## Ligne de commande
 
 La 0.5.0 ne change que la ligne de commande ; les méta-configurations, les
@@ -79,7 +86,7 @@ Il n'existe aucune migration sémantique ou en place entre les versions de plan.
 
 ## Matrice d'analyse et de revendication
 
-Chaque analyse écrit `analysis-generation.json` version 8 (avec
+Chaque analyse écrit `analysis-generation.json` version 9 (avec
 `provenance.analyses` et `provenance.analysisEnvironments`), `captured-run-set.json` en version de schéma 2 (avec
 `analyses` dans chaque run) et `governed-report.json` version 1.
 Pour une analyse scientifique v3, `provenance.numericalEngine` est
@@ -138,7 +145,8 @@ actionnable et exclue des rangs de décision FP/FF.
 backend `local` (le flux d'intégration continue GitHub Actions
 `.github/workflows/tests.yml` exécute la suite de tests sous Ubuntu, macOS et Windows avec
 Python 3.13 et 3.14, et aucun résultat Windows ou macOS n'est revendiqué tant que l'intégration continue n'a
-pas tourné) ; `slurm` est réservé à Linux. Les plans et leurs preuves utilisent exactement les domaines
+pas tourné) ; `slurm` est réservé à Linux et n'a pas été validé sur un vrai
+cluster. Les plans et leurs preuves utilisent exactement les domaines
 ci-dessous :
 
 | Domaine | Courant |
@@ -206,6 +214,7 @@ protocole Nantes réel a été planifié ou exécuté.
 
 | Version | Python | Schémas de plan lus/écrits | Manifeste d'analyse | Migration |
 | --- | --- | --- | --- | --- |
+| Non publiée | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v9 | relancer `analyze` ; nouveau plan si les runs ont été faits par 0.5.0 ou une version antérieure, et toujours pour `canonical_morris` et `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.1 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |

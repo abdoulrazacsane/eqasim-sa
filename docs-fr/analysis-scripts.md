@@ -526,11 +526,10 @@ le SHA-256 de chaque entrée, ainsi que le SHA-256 et la taille du résultat :
 
 - dans `captured-run-set.json` (version de schéma 2), sous `analyses` dans
   chaque run ;
-- dans `analysis-generation.json` (version 8), sous `provenance.analyses`, par
+- dans `analysis-generation.json` (version 9), sous `provenance.analyses`, par
   analyse puis par `runId` ; les versions rapportées et le SHA-256 de `uv.lock`
   qui forment l'empreinte de l'environnement sont enregistrés une fois par
-  analyse sous `provenance.analysisEnvironments` (champ additif : le manifeste
-  reste en version 8).
+  analyse sous `provenance.analysisEnvironments`.
 
 La définition d'un indicateur qui lit une sortie d'analyse la décrit par
 `{name, analysis, inputs, separator}` (domaine

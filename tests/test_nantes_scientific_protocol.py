@@ -36,17 +36,9 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-EVIDENCE_FIELDS = {
-    "replication-allocation.json": (
-        "replicationAllocation",
-        "replicationAllocationPath",
-        "replicationAllocationSha256",
-    ),
-    "governed-report.json": (
-        "governedReport",
-        "governedReportPath",
-        "governedReportSha256",
-    ),
+EVIDENCE_ROLES = {
+    "replication-allocation.json": "replicationAllocation",
+    "governed-report.json": "governedReport",
 }
 
 
@@ -55,40 +47,33 @@ def _generation_id(filename: str) -> str:
 
 
 def _evidence_path(root: Path, filename: str) -> Path:
-    """Return the evidence file inside its v8 immutable analysis generation."""
+    """Return the evidence file inside its v9 immutable analysis generation."""
 
     return root / "analysis" / "generations" / _generation_id(filename) / filename
 
 
 def _reseal_evidence(root: Path, filename: str) -> None:
-    """Rebind the v8 manifest output record and digest to the evidence bytes."""
+    """Rebind the v9 manifest output record and digest to the evidence bytes."""
 
-    logical_name, path_field, digest_field = EVIDENCE_FIELDS[filename]
     manifest_path = root / "analysis-generation.json"
     manifest = json.loads(manifest_path.read_text())
     evidence = _evidence_path(root, filename)
     relative = evidence.relative_to(root).as_posix()
     digest = _digest(evidence)
-    manifest.update(
-        {
-            "outputs": {
-                logical_name: {
-                    "path": relative,
-                    "size": evidence.stat().st_size,
-                    "sha256": digest,
-                }
-            },
-            path_field: relative,
-            digest_field: digest,
+    manifest["outputs"] = {
+        EVIDENCE_ROLES[filename]: {
+            "path": relative,
+            "size": evidence.stat().st_size,
+            "sha256": digest,
         }
-    )
+    }
     _write_json(manifest_path, manifest)
 
 
 def _write_generation_evidence(
     root: Path, filename: str, document: dict, manifest_fields: dict
 ) -> Path:
-    """Write ``document`` and a v8 analysis-generation manifest selecting it."""
+    """Write ``document`` and a v9 analysis-generation manifest selecting it."""
 
     evidence = _evidence_path(root, filename)
     evidence.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +82,7 @@ def _write_generation_evidence(
     _write_json(
         root / "analysis-generation.json",
         {
-            "version": 8,
+            "version": 9,
             "layout": "immutable-generation-v1",
             "generationId": generation_id,
             "generationPath": f"analysis/generations/{generation_id}",
@@ -404,7 +389,8 @@ def test_renderer_rejects_v6_analysis_generation_manifest(tmp_path: Path) -> Non
     )
 
     assert result.returncode != 0
-    assert "version must be 8" in result.stderr
+    assert "version must be 9" in result.stderr
+    assert "needs a new plan" in result.stderr
     assert not output.exists()
 
 
@@ -419,7 +405,6 @@ def test_renderer_rejects_unrecognized_v7_generation_parent(
     unsupported_parent = f"{parent}/generations/{generation_id}"
     unsupported_path = f"{unsupported_parent}/replication-allocation.json"
     manifest["generationPath"] = unsupported_parent
-    manifest["replicationAllocationPath"] = unsupported_path
     manifest["outputs"]["replicationAllocation"]["path"] = unsupported_path
     _write_json(manifest_path, manifest)
 
@@ -435,6 +420,41 @@ def test_renderer_rejects_unrecognized_v7_generation_parent(
     assert not output.exists()
 
 
+@pytest.mark.parametrize(
+    "damage,message",
+    [
+        (
+            lambda outputs: outputs.pop("replicationAllocation"),
+            "manifest.outputs.replicationAllocation must be a JSON object",
+        ),
+        (
+            lambda outputs: outputs["replicationAllocation"].pop("size"),
+            "manifest.outputs.replicationAllocation must contain exactly",
+        ),
+    ],
+    ids=["absent-role", "wrong-keys"],
+)
+def test_renderer_rejects_a_damaged_output_record(
+    tmp_path: Path, damage, message: str
+) -> None:
+    paths = _fixture_paths(tmp_path)
+    manifest_path = paths["pilot"] / "analysis-generation.json"
+    manifest = json.loads(manifest_path.read_text())
+    damage(manifest["outputs"])
+    _write_json(manifest_path, manifest)
+
+    output = tmp_path / "damaged-record.yml"
+    result = subprocess.run(
+        _render_command(TEMPLATES[1], output, paths, tmp_path / "campaign"),
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not output.exists()
+
+
 @pytest.mark.parametrize("unsafe", ["/absolute.json", "../escape.json"])
 def test_renderer_rejects_unsafe_v7_evidence_paths(
     tmp_path: Path, unsafe: str
@@ -442,7 +462,6 @@ def test_renderer_rejects_unsafe_v7_evidence_paths(
     paths = _fixture_paths(tmp_path)
     manifest_path = paths["pilot"] / "analysis-generation.json"
     manifest = json.loads(manifest_path.read_text())
-    manifest["replicationAllocationPath"] = unsafe
     manifest["outputs"]["replicationAllocation"]["path"] = unsafe
     _write_json(manifest_path, manifest)
 

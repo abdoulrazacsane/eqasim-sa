@@ -12,6 +12,8 @@ from SALib.analyze import sobol as salib_sobol_analyze
 from SALib.sample import morris as salib_morris_sample
 from SALib.sample import sobol as salib_sobol_sample
 
+from eqasim_sa.core.methods.common import sobol_evaluations
+
 
 SALIB_VERSION = "1.5.2"
 MAX_MORRIS_CANDIDATES = 500
@@ -253,25 +255,12 @@ def sobol_symmetric_indices(
 
     _installed_version()
     dimensions = len(names)
-    a = np.asarray(f_a, dtype=np.float64)
-    b = np.asarray(f_b, dtype=np.float64)
-    ab = np.asarray(f_ab, dtype=np.float64)
-    ba = np.asarray(f_ba, dtype=np.float64)
-    if (
-        a.ndim != 1
-        or b.shape != a.shape
-        or ab.shape != (dimensions, len(a))
-        or ba.shape != ab.shape
-        or any(not np.all(np.isfinite(value)) for value in (a, b, ab, ba))
-    ):
+    a, b, ab, ba = sobol_evaluations(f_a, f_b, f_ab, f_ba, indicator)
+    if len(ab) != dimensions:
         raise ValueError(f"Sobol indicator {indicator!r} has invalid arrays")
     if len(a) < 2:
         raise ValueError("SALib Sobol analysis requires at least two base rows")
-    base = np.concatenate((a, b))
-    base_minimum, base_maximum = float(np.min(base)), float(np.max(base))
-    if base_minimum == base_maximum:
-        raise ValueError(f"Sobol indicator {indicator!r} has constant or invalid variance")
-    complete = np.concatenate((base, ab.reshape(-1), ba.reshape(-1)))
+    complete = np.concatenate((a, b, ab.reshape(-1), ba.reshape(-1)))
     minimum, maximum = float(np.min(complete)), float(np.max(complete))
     center = minimum / 2 + maximum / 2
     scale = max(abs(minimum - center), abs(maximum - center))

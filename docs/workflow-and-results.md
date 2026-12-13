@@ -130,6 +130,8 @@ campaigns/mon-analyse-sa-grid/
 ├── runs/
 │   └── <runId>.parquet
 ├── archives/
+│   ├── .s<runId>-<8 hex>/  # only while an archive is being written
+│   ├── .b<runId>-<8 hex>/  # only while an archive is being replaced
 │   └── <runId>/
 │       ├── persons.csv
 │       ├── households.csv
@@ -148,6 +150,7 @@ campaigns/mon-analyse-sa-grid/
 │   └── <runId>.log
 ├── .eqasim-sa/
 │   ├── locks/
+│   │   ├── plan.lock
 │   │   ├── runs/<runId>.lock
 │   │   ├── analysis.lock
 │   │   └── slurm.lock
@@ -184,24 +187,25 @@ campaigns/mon-analyse-sa-grid/
 ```
 
 Logs exist only for published failures. The archive holds one file per output
-declared in the meta-configuration, here the eight outputs of the starters. Each
-file is a byte-for-byte copy of what eqasim wrote, named
-`<output name><extension>`; files that are not declared are not kept. eqasim
-runs the `run:` list of your eqasim configuration unchanged, so that list must
-contain the stages that write the declared files.
-Final analysis outputs live in one immutable
-`analysis/generations/<generationId>/` directory. `analysis/staging/` contains
-only transactional work and is empty after a normal command completes.
+declared in the meta-configuration, here the eight outputs of the starters.
+Each file is a byte-for-byte copy of what eqasim wrote, named `<output
+name><extension>`; files that are not declared are not kept. eqasim runs the
+`run:` list of your eqasim configuration unchanged, so that list must contain
+the stages that write the declared files. Final analysis outputs live in one
+immutable `analysis/generations/<generationId>/` directory. `analysis/staging/`
+contains only transactional work and is empty after a normal command completes;
+the next `analyze` removes what an interrupted one left there.
 `analyses-cache/` holds the results of [analysis scripts](#analysis-scripts)
 and their error logs; it can be deleted when no command is running (see
-[Cleaning up](#cleaning-up)).
-`.eqasim-sa/` contains durable technical coordination local to this campaign:
-module-private leases, same-filesystem run transactions, and Submitit state.
-It is not scratch, but it disappears with the campaign and is never created in
-the campaign parent. A rerun of `init` refuses a campaign containing anything
-it does not recognize, for example `.submitit`, `.eqasim-sa-tmp`, or
-`.eqasim-sa-run-locks`, with
-`foreign content in init campaign <campaign>: <entry>`.
+[Cleaning up](#cleaning-up)). `.eqasim-sa/` contains durable technical
+coordination local to this campaign: module-private leases, same-filesystem
+plan and run transactions, and Submitit state. It is not scratch, but it
+disappears with the campaign and is never created in the campaign parent. A
+rerun of `init` refuses a campaign containing anything it does not recognize,
+for example `.submitit`, `.eqasim-sa-tmp`, or `.eqasim-sa-run-locks`, with
+`foreign content in init campaign <campaign>: <entry>`. It recognizes and
+accepts what an interrupted command leaves (see [Idempotence and
+Recovery](#idempotence-and-recovery)).
 
 ```text
 scratch/                      # execution.scratch
@@ -212,7 +216,7 @@ scratch/                      # execution.scratch
 │           ├── c<hash>.json  # campaign and full contextHash of the cache
 │           ├── s<hash>.json  # cache state: active or clean
 │           ├── c<hash>/      # synpp working directory (eqasim's cache)
-│           └── a<12 hex>/    # one attempt: a run in progress, or a failed run
+│           └── a<12 hex>/    # one attempt: a run in progress, failed or killed
 │               ├── config.yml
 │               ├── run.log
 │               ├── output/
@@ -222,13 +226,14 @@ scratch/                      # execution.scratch
 
 `<hash>` is the first 12 hexadecimal characters of the campaign's
 `contextHash`; names are kept short so that eqasim's own deep paths fit the
-Windows 260-character limit (see the `path_length` check in the
-[CLI reference](cli-reference.md#check)). An attempt directory holds the eqasim
+Windows 260-character limit (see the `path_length` check in the [CLI
+reference](cli-reference.md#check)). An attempt directory holds the eqasim
 configuration written for the run, its log, eqasim's output folder, and the
 copies of the declared outputs before archiving. eqasim-sa deletes the attempt
 directory once the run is archived; the attempt of a failed run stays, and its
-log is copied to `<campaign_root>/logs/<runId>.log`. The scratch space is
-disposable: see [Cleaning up](#cleaning-up).
+log is copied to `<campaign_root>/logs/<runId>.log`. The attempt of a killed
+run stays too. The scratch space is disposable: see [Cleaning
+up](#cleaning-up).
 
 ## Figures
 
@@ -253,7 +258,7 @@ campaign whose dispersion table is published.
 | Figure | Method | Needs | What it shows |
 | --- | --- | --- | --- |
 | `output-summary` | all | `output-summary.parquet` | One axis row per indicator, each with its own x scale: median, q05 to q95 and min to max. Captioned "median, q05–q95 and min–max: distribution over plan positions", never model uncertainty. Indicators with no median are listed on the figure ("not plotted: ..."). |
-| `grid-response` | `grid` | `replication-dispersion.parquet`, at least one numeric parameter | One figure per indicator, one subplot per numeric parameter used as x, one line per combination of the other parameters (never averaged), with the published 95% CI between replications, drawn only when both bounds exist. A point with a single replication has no interval segment; when every point of the indicator has a single replication, the subplot title says "1 replication, no CI" (otherwise "mean ± 95% CI across replications"). Without a numeric parameter the figure is skipped (listed under `skipped` in `figures.json`), or the command fails if you requested it explicitly. |
+| `grid-response` | `grid` | `replication-dispersion.parquet`, at least one numeric parameter | One figure per indicator, one subplot per numeric parameter used as x, one line per combination of the other parameters (never averaged), with the published 95% CI between replications, drawn only when both bounds exist. This is the Student interval of the mean ([formula](#replication-dispersionparquet)), not the spread of the runs: with 2 or 3 seeds it is wide, and it can stretch the y axis until the differences between means look flat. A point with a single replication has no interval segment; when every point of the indicator has a single replication, the subplot title says "1 replication, no CI" (otherwise "mean ± 95% CI across replications"). Without a numeric parameter the figure is skipped (listed under `skipped` in `figures.json`), or the command fails if you requested it explicitly. |
 | `oat-effects` | `discrete_oat` | sensitivity table | Bars of `mu_star` per factor, `sigma` as a marker, `seed_std` as a reference tick. Titled "local normalized OAT effects, not global". Factors without `mu_star` are omitted and listed. |
 | `sobol-indices` | `sobol` | sensitivity table | Grouped `first_order` and `total_order` bars with the bootstrap CI. Carries the banner "demonstration: single scramble, non-inferential CIs". |
 | `morris-plane` | `canonical_morris` | sensitivity table | The mu*-sigma plane, the CI of `mu_star` as horizontal bars, the diagonal sigma = mu*, the lines sigma/mu* = 0.1 and 0.5, and the cone sigma = mu*·sqrt(r)/2 (r = published `trajectories`; a point above it has a mu not distinguishable from 0 at ±2 standard errors; when steeper than the diagonal, the line stops at the top of the diagonal; not drawn, with a note, if r differs between factors). A factor without a finite `sigma` or `mu_star` is omitted and listed. |
@@ -338,8 +343,22 @@ string validated by the schema. The archive is validated separately by
 ### `replication-dispersion.parquet`
 
 Produced when seed is a replication. The factor columns are followed by
-`indicator`, `n`, `mean`, `std`, `cv`, `ci95_low`, and `ci95_high`. The interval
-uses `mean ± 1.96 × std/√n`; with a single observation, the dispersion statistics
+`indicator`, `n`, `mean`, `std`, `cv`, `ci95_low`, and `ci95_high`. The last two
+are the bounds of the 95% Student interval of the mean:
+
+```text
+mean ± t(0.975, n − 1) × std/√n
+```
+
+`n` is the number of seeds observed for the configuration, and `t(0.975, n − 1)`
+the 0.975 quantile of the Student distribution with `n − 1` degrees of freedom:
+12.71 for 2 seeds, 4.30 for 3, 2.78 for 5. The 95% coverage assumes that the
+values are normally distributed between replications and that the seeds are
+independent; a few seeds are not enough to check normality. The interval says how
+precisely the observed mean estimates the expected value over seeds, not how much
+the runs differ: that spread is `std`, which does not shrink when seeds are added.
+
+With a single observation there is no interval: the dispersion statistics
 `std`, `cv`, `ci95_low`, and `ci95_high` are null; `n` is 1 and `mean` retains
 the observed value.
 
@@ -561,12 +580,21 @@ to the sealed primary indicator and uses total-order upper bounds.
 
 ### `analysis-generation.json`
 
-The version 8 manifest is the atomically replaced pointer to the current
+The version 9 manifest is the atomically replaced pointer to the current
 immutable generation. Its `layout` remains `immutable-generation-v1`;
-`generationPath` selects `analysis/generations/<generationId>` and every output
-record carries its relative path, size, and SHA-256. Method-specific artifacts
-remain in that generation with their hashes.
-Publication remains transactional.
+`generationPath` selects `analysis/generations/<generationId>`. `outputs` is the
+only place that names the published files: it maps each role (`indicators`,
+`sensitivity`, `governedReport`...) to its relative `path`, `size`, and
+`sha256`, and a role that was not published is absent. Publication remains
+transactional.
+
+`plot` refuses a version 8 manifest. For Grid, discrete OAT, and `sobol`, rerun
+`analyze` on the same campaign; if its runs were made by eqasim-sa 0.5.0 or
+earlier, `analyze` refuses them
+(`execution evidence is invalid or noncanonical`): make a new plan in a new
+campaign. `canonical_morris` and `multiscramble_sobol` plans seal the
+`eqasim-sa` software identity, so another `eqasim-sa` cannot analyze them: make
+a new plan in a new campaign, then run and analyze it.
 
 For scientific methods, the application adapter recomputes the design from the
 meta-configuration and the eqasim configuration sealed in the plan
@@ -637,6 +665,70 @@ creation or restorable replacement. `analyze` captures a stable campaign cut,
 serializes into its private generation transaction, and moves the pointer only
 after revalidating every selected source.
 
+An interrupted command is run again, as it was. After Ctrl+C, wait for the
+command to end: a local `run` stops its eqasim processes first, and a `run`
+with the SLURM backend cancels the jobs it has submitted and waits for them.
+Then run it again.
+
+After anything else (closed terminal, `kill`), first check that no eqasim
+process of the campaign is still running. On Linux and macOS, the processes
+that a killed local `run` started go on without it, while its leases are
+released: a new `run` could use the same cache at the same time. On the machine
+of the killed `run`:
+
+```bash
+ps -eww -o pid,pgid,args | grep -- '--working-directory .*[e]sa/<campaign>/'
+kill -- -<PGID>
+```
+
+The first command lists the eqasim processes of the campaign; nothing to do
+when it prints nothing. Otherwise, check that the printed path is under this
+campaign's `execution.scratch`, because a campaign of the same name in another
+study also matches, and that no other `run` of this campaign owns the
+processes. Give their second column as `<PGID>` to the second command, which
+stops the whole process group (`kill -9 -- -<PGID>` if it stays), and list
+again. On Windows, these processes end with the eqasim-sa process. Then run the
+same command again:
+
+| Command | What running it again repairs | What stays, and is harmless |
+| --- | --- | --- |
+| `init` | a first `init` publishes the study folder only once it is complete: the rerun creates it. In an existing study, the rerun recreates the missing starters and README; give `--regenerate-data-manifest` again if it was given | a hidden `.<study>-<8 characters>/` folder next to the study folder (first `init` only); `.t<8 hex>` files in the study folder and in `configs/` |
+| `plan` | a plan that was already visible is completed, otherwise it is written again. `check`, `estimate`, `run`, `analyze`, and `plot` also complete a visible plan | `.t<8 hex>` files in `.eqasim-sa/transactions/` |
+| `run` | runs that have a completion marker are kept, the others are executed again. In `archives/`, the run's `.s<runId>-<8 hex>/` folder (an archive being written) is deleted; its `.b<runId>-<8 hex>/` folder (the previous archive) takes its name back when `archives/<runId>/` is missing, and is deleted once the run is complete. With the SLURM backend, the jobs of a killed `run` go on: the rerun cancels those that are not finished, waits for them, then submits the missing runs. Some interruptions of a submission need you, see below | the attempt folders `a<12 hex>/` of the scratch; `.t<8 hex>` files in `.eqasim-sa/transactions/`, because nothing tells which command left them; `.t<8 hex>` and `.b<8 hex>` copies of failure logs in `logs/` |
+| `analyze` | the work of interrupted analyses (a `<32 hex>/` folder, `.t<8 hex>` and `.b<8 hex>` files) is removed from `analysis/staging/`, then the analysis is computed and published. Until then, `analysis-generation.json` still names the previous one, if any | `.<name>.<token>.tmp` files in `analyses-cache/`; a complete generation that `analysis-generation.json` does not name; in the temporary folder of the system, `eqasim-sa-scripts-*`, and with analysis scripts `eqasim-sa-probe-*` and `eqasim-sa-analysis-*` folders |
+| `plot` | all requested figures are drawn again and their folder is replaced as a whole | `.staging-<32 hex>/` and `.retired-<32 hex>/` folders in `figures/` |
+
+A rerun of `init` accepts all these leftovers and keeps them. The attempt
+folders and the folders of the system's temporary folder can be deleted when no
+command is running. A leftover that `run` or `analyze` cannot delete, for
+example because a program has it open on Windows, does not make the command
+fail: the next one tries again. `analyze` deletes only what an analysis wrote:
+with anything else in `analysis/staging/` (a file of yours, a symbolic link, a
+file with a hard link elsewhere), it deletes nothing there and stops with
+`analysis staging must be empty before publication: analysis/staging/<entry>
+was not written by analyze`.
+
+Three limits:
+
+- A power loss or a system crash is not covered. The plan, the archives, the
+  markers, and the analyses are flushed to the disk before they are published,
+  but this recovery is designed for a killed process on a system that keeps
+  running.
+- The leases must be visible to every process that uses the campaign. On a
+  network filesystem whose locks are not shared between the nodes, a command
+  can take the work of a live command on another node for a leftover and delete
+  it. Running a campaign from several nodes, with the SLURM backend or by hand,
+  needs shared locks.
+- A `run` interrupted, even by Ctrl+C, while it submits to SLURM can need a
+  person, between the moment it starts to write its submission intent and the
+  moment its job journal is complete. Every later `run` then stops with `a
+  SLURM submission started without a recoverable job journal; inspect the
+  scheduler before removing the submission intent` or `SLURM state has
+  ambiguous interrupted publications`. This is deliberate: jobs may have been
+  submitted, and an automatic retry could submit the same runs twice. The steps
+  are in
+  [Troubleshooting](troubleshooting.md#a-command-was-killed-or-interrupted).
+
 Never repair state by creating a marker or modifying a plan. Fix the cause,
 delete only disposable scratch space if no process is active, then rerun the same
 command.
@@ -648,28 +740,36 @@ processes its batch serially and reuses its cache. A private lease prevents two
 processes from using the same cache. `s<hash>.json` is `active` or `clean`; a
 missing, invalid, or unclean state causes the cache to be purged before reuse.
 
-A lease per `runId` supplements this protection across invocations. Analysis
-publication and SLURM journal ownership each have a separate module-private
-lease. There is no campaign-wide orchestration lock. Caches are never shared
-between slots or contexts.
+A lease per `runId` supplements this protection across invocations. Plan
+publication (`plan.lock`), analysis publication, and SLURM journal ownership
+each have a separate module-private lease. A second `plan` waits for the first
+one. The operating system releases a lease when its process ends, even killed:
+a lock file that stays in `.eqasim-sa/locks/` blocks nothing. There is no
+campaign-wide orchestration lock. Caches are never shared between slots or
+contexts.
 
 ## Cleaning up
 
 eqasim-sa never deletes a campaign's scratch tree, the analysis cache, or an
-analysis generation on its own. It removes only these: the attempt directory
-of a run once it is archived; the `.smoke-<8 hex>/` directory of
-`check --smoke`; a slot's synpp cache `c<hash>/`, before reusing the slot,
-when its state file is missing, invalid, or not `clean`, or when the cache
-directory is invalid; the transaction work under `analysis/staging/`; and an
-altered analysis cache entry before recomputing it. Everything else accumulates until you
-delete it. Delete only when no `run`, `check --smoke`, or `analyze` command is
-running on the campaign.
+analysis generation on its own. It removes only these: the attempt directory of
+a run once it is archived, with its earlier failure log and the archive it
+replaces; the archive folders of interrupted runs (see [Idempotence and
+Recovery](#idempotence-and-recovery)); the `.smoke-<8 hex>/` directory of
+`check --smoke`; a slot's synpp cache `c<hash>/`, before reusing the slot, when
+its state file is missing, invalid, or not `clean`, or when the cache directory
+is invalid; the transaction work under `analysis/staging/`, including that of
+interrupted analyses; the figures of a generation that `plot` draws again; its
+own temporary files; the SLURM journal of finished jobs; and an altered
+analysis cache entry before recomputing it. Everything else accumulates until
+you delete it. Delete only when no `run`, `check --smoke`, `analyze`, or `plot`
+command is running on the campaign.
 
 | What | When it can be deleted | Consequence |
 | --- | --- | --- |
 | `<execution.scratch>/esa/<campaign>/` (or all of `esa/`) | once the campaign's runs are finished, or after a failure | nothing is lost; the next run of that campaign rebuilds the synpp cache of each slot, so its first run per slot is slower. Keep the `execution.scratch` folder itself: it must exist |
-| `analyses-cache/` (whole, or one `analyses-cache/<analysis>/`) | at any time | nothing is lost; the next `analyze` reruns the scripts for every run |
-| `analysis/generations/<generationId>/` other than the current one | at any time | removes an old analysis result. Delete the whole directory, never part of it |
+| `analyses-cache/` (whole, or one `analyses-cache/<analysis>/`) | when no `analyze` is running | nothing is lost; the next `analyze` reruns the scripts for every run |
+| `analysis/generations/<generationId>/` other than the current one | when no `analyze` or `plot` is running | removes an old analysis result. Delete the whole directory, never part of it |
+| `.t<8 hex>` and `.b<8 hex>` files in `logs/`, `.staging-<32 hex>/` and `.retired-<32 hex>/` folders in `figures/` | those of `logs/` when no `run` is running, those of `figures/` when no `plot` is running | nothing is lost: they are leftovers of interrupted commands. If `figures/<generationId>/` is missing, `plot` draws it again |
 
 The current generation is the one named by `generationPath` in
 `analysis-generation.json`; never delete it. Each `analyze` whose result

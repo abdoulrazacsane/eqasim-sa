@@ -507,11 +507,10 @@ result fingerprint, the script SHA-256, the environment fingerprint, the
 SHA-256 of each input, and the SHA-256 and size of the result:
 
 - in `captured-run-set.json` (schema version 2), under `analyses` in each run;
-- in `analysis-generation.json` (version 8), under `provenance.analyses`, by
+- in `analysis-generation.json` (version 9), under `provenance.analyses`, by
   analysis then by `runId`; the reported versions and the `uv.lock` SHA-256
   that make up the environment fingerprint are recorded once per analysis
-  under `provenance.analysisEnvironments` (an additive field: the manifest
-  stays at version 8).
+  under `provenance.analysisEnvironments`.
 
 The definition of an indicator that reads an analysis output describes it by
 `{name, analysis, inputs, separator}` (domain

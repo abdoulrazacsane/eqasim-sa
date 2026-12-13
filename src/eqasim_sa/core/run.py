@@ -25,6 +25,7 @@ from eqasim_sa.core.ledger import (
     RunRecord,
     archive_file_name,
     archive_transaction,
+    recover_archives,
     run_lease,
     validate_parameters,
 )
@@ -243,7 +244,9 @@ def execute_run(
         with run_lease(campaign_root, run_id, interrupted):
             publishing = False
             try:
-                if CampaignSnapshot.run_completed(campaign_root, spec):
+                completed = CampaignSnapshot.run_completed(campaign_root, spec)
+                recover_archives(campaign_root, run_id, completed=completed)
+                if completed:
                     _remove_failure_log(campaign_root, run_id)
                     return RunResult(run_id, "skipped")
                 start = time.monotonic()
@@ -330,11 +333,18 @@ def execute_run(
 
 
 def pending_run_specs(
-    campaign_root: Path, specs: tuple[RunSpec, ...]
+    campaign_root: Path,
+    specs: tuple[RunSpec, ...],
+    completed: frozenset[str] | None = None,
 ) -> tuple[RunSpec, ...]:
-    """Filter out specs whose validated completion markers already exist."""
+    """Filter out specs whose validated completion markers already exist.
 
-    completed = CampaignSnapshot.completed_specs(campaign_root, specs)
+    ``completed`` is the result of ``CampaignSnapshot.completed_specs`` when the
+    caller has it: computing it reads every archive.
+    """
+
+    if completed is None:
+        completed = CampaignSnapshot.completed_specs(campaign_root, specs)
     return tuple(
         spec
         for spec in specs

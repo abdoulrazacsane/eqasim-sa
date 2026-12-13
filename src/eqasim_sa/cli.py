@@ -17,6 +17,7 @@ from eqasim_sa.adapters.project_file import (
     load_project_file,
     missing_file_message,
 )
+from eqasim_sa.core.analysis_outputs import analyze_payload
 from eqasim_sa.core.run import RunSpec, run_one
 from eqasim_sa.utils import platform
 
@@ -461,33 +462,6 @@ def dispatch(
         emit(payload)
         return 0 if payload["status"] == "valid" else 1
     if arguments.command == "analyze":
-        empty = {
-            "status": "failed",
-            "path": None,
-            "runs": 0,
-            "indicators": 0,
-            "values": 0,
-            "completionRate": None,
-            "expected": 0,
-            "completed": 0,
-            "missing": 0,
-            "failed": 0,
-            "dispersionPath": None,
-            "sensitivityMethod": None,
-            "sensitivityPath": None,
-            "convergencePath": None,
-            "rankReversalsPath": None,
-            "byScramblePath": None,
-            "diagnosticsPath": None,
-            "noiseFloorPath": None,
-            "replicationAllocationPath": None,
-            "outputSummaryPath": None,
-            "convergenceEvidencePath": None,
-            "governedReportPath": None,
-            "inferenceStatus": None,
-            "analyses": {},
-            "warnings": [],
-        }
         try:
             if analyze_factory is None:
                 raise RuntimeError("analyze adapter is not configured")
@@ -501,7 +475,7 @@ def dispatch(
             return 0
         except (Exception, KeyboardInterrupt) as error:
             message = str(error).strip() or error.__class__.__name__
-            emit({**empty, "error": message})
+            emit(analyze_payload("failed", error=message))
             return 130 if isinstance(error, KeyboardInterrupt) else 1
     if arguments.command == "plot":
         try:

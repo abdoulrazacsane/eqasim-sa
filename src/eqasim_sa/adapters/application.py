@@ -34,9 +34,10 @@ from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters.plot import plot_from_meta_config
 from eqasim_sa.adapters.meta_config_defaults import resolve_meta_config_document
 from eqasim_sa.adapters.project_file import load_project_file
-from eqasim_sa.adapters.project_init import init_from_inputs, init_from_project
+from eqasim_sa.adapters.project_init import init_from_project
 from eqasim_sa.adapters.worker import ordered_results, worker_batches
 from eqasim_sa.cli import dispatch
+from eqasim_sa.core.analysis_outputs import analyze_payload
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import ArtifactSet, OutputDeclaration, analysis_identity
@@ -47,6 +48,7 @@ from eqasim_sa.core.plan import (
 )
 from eqasim_sa.adapters.execution_seal import current_machine_identity
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
+from eqasim_sa.core.ledger import sweep_completed_archives
 from eqasim_sa.core.run import (
     require_same_machine,
     compute_run_id,
@@ -177,7 +179,9 @@ def run_from_meta_config(path: Path) -> dict:
     if meta.execution.backend == "local":
         # Slurm workers check themselves: the submitter is not the executing machine.
         enforce_same_machine(meta, specs)
-    specs = pending_run_specs(meta.campaign_root, specs)
+    completed = CampaignSnapshot.completed_specs(meta.campaign_root, specs)
+    sweep_completed_archives(meta.campaign_root, completed)
+    specs = pending_run_specs(meta.campaign_root, specs, completed)
     if not specs:
         return summarize_runs([], [])
     if meta.method in {"sobol", "multiscramble_sobol"} and len(specs) > meta.execution.workers:
@@ -344,56 +348,23 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
             derived_outputs=derived_outputs,
             derived_workers=getattr(getattr(meta, "execution", None), "workers", 1),
         )
-    return {
-        "status": "completed",
-        "path": str(result.path),
-        "runs": result.runs,
-        "indicators": result.indicators,
-        "values": result.values,
-        "completionRate": result.completion_rate,
-        "expected": result.expected,
-        "completed": result.completed,
-        "missing": result.missing,
-        "failed": result.failed,
-        "dispersionPath": str(result.dispersion_path)
-        if result.dispersion_path
-        else None,
-        "sensitivityMethod": result.sensitivity_method,
-        "sensitivityPath": str(result.sensitivity_path)
-        if result.sensitivity_path
-        else None,
-        "convergencePath": str(result.convergence_path)
-        if getattr(result, "convergence_path", None)
-        else None,
-        "rankReversalsPath": str(result.rank_reversals_path)
-        if getattr(result, "rank_reversals_path", None)
-        else None,
-        "byScramblePath": str(result.by_scramble_path)
-        if getattr(result, "by_scramble_path", None)
-        else None,
-        "diagnosticsPath": str(result.diagnostics_path)
-        if getattr(result, "diagnostics_path", None)
-        else None,
-        "noiseFloorPath": str(result.noise_floor_path)
-        if getattr(result, "noise_floor_path", None)
-        else None,
-        "replicationAllocationPath": str(result.replication_allocation_path)
-        if getattr(result, "replication_allocation_path", None)
-        else None,
-        "outputSummaryPath": str(result.output_summary_path)
-        if getattr(result, "output_summary_path", None)
-        else None,
-        "convergenceEvidencePath": str(result.convergence_evidence_path)
-        if getattr(result, "convergence_evidence_path", None)
-        else None,
-        "governedReportPath": str(result.governed_report_path)
-        if getattr(result, "governed_report_path", None)
-        else None,
-        "inferenceStatus": getattr(result, "inference_status", None),
-        "analyses": counts,
-        "warnings": list(warnings),
-        "error": None,
-    }
+
+    return analyze_payload(
+        "completed",
+        outputs={role: str(path) for role, path in result.outputs.items()},
+        runs=result.runs,
+        indicators=result.indicators,
+        values=result.values,
+        completionRate=result.completion_rate,
+        expected=result.expected,
+        completed=result.completed,
+        missing=result.missing,
+        failed=result.failed,
+        sensitivityMethod=result.sensitivity_method,
+        inferenceStatus=getattr(result, "inference_status", None),
+        analyses=counts,
+        warnings=list(warnings),
+    )
 
 
 def show_config_from_meta_config(path: Path) -> str:

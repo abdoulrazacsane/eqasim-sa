@@ -14,12 +14,19 @@ from pathlib import Path, PurePosixPath
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from eqasim_sa.core.campaign_folder import (
+    archive_backup_name,
+    archive_leftover,
+    archive_staging_name,
+    owned_directory,
+)
 from eqasim_sa.utils import platform
 from eqasim_sa.utils.arrow import read_parquet
 from eqasim_sa.utils.filesystem import (
     DirectoryAnchor,
     FileIdentity,
     FileState,
+    PublicationOutcomeUnknown,
     StableFile,
     absolute,
     anchor_directory,
@@ -30,7 +37,6 @@ from eqasim_sa.utils.filesystem import (
     fsync_directory,
     open_regular,
     secure_directory,
-    short_name,
     write_parquet_exclusive,
 )
 from eqasim_sa.utils.names import is_os_metadata_file
@@ -150,8 +156,13 @@ def run_lease(
     campaign_root: Path,
     run_id: str,
     interrupted: Callable[[], bool] | None = None,
+    *,
+    blocking: bool = True,
 ) -> Iterator[None]:
-    """Hold the exclusive per-run lease used for execution and publication."""
+    """Hold the exclusive per-run lease used for execution and publication.
+
+    Without ``blocking``, a lease held elsewhere raises ``BlockingIOError``.
+    """
 
     if type(run_id) is not str or not RUN_ID.fullmatch(run_id):
         raise ValueError(
@@ -163,7 +174,9 @@ def run_lease(
     fsync_directory(campaign_root)
     fsync_directory(technical)
     fsync_directory(locks)
-    with file_lease(runs / f"{run_id}.lock", interrupted=interrupted):
+    with file_lease(
+        runs / f"{run_id}.lock", blocking=blocking, interrupted=interrupted
+    ):
         yield
 
 
@@ -649,6 +662,104 @@ def _remove_entry(path: Path) -> None:
         platform.remove_file(path)
 
 
+def _discard(path: Path) -> None:
+    """Remove a leftover; one that cannot be removed waits for the next run."""
+
+    try:
+        _remove_entry(path)
+    except (OSError, RuntimeError):
+        pass
+
+
+def _discard_backup(archives: Path, run_id: str, backup: Path) -> None:
+    """Remove a backup under a staging name: a deletion that stops halfway then
+    leaves no recent, incomplete ``.b`` that a recovery could choose."""
+
+    doomed = archives / archive_staging_name(run_id)
+    try:
+        platform.rename_with_retry(backup, doomed)
+    except OSError:
+        return
+    _discard(doomed)
+
+
+def _archive_leftovers(archives: Path) -> list[tuple[str, str, Path]]:
+    """``("s" | "b", run_id, path)`` of every staging and backup folder of the
+    current user. Links are left out, ``archives`` itself included."""
+
+    if platform.is_link(archives):
+        return []
+    try:
+        names = sorted(os.listdir(archives))
+    except OSError:
+        return []
+    return [
+        (*leftover, archives / name)
+        for name in names
+        if (leftover := archive_leftover(name)) is not None
+        and owned_directory(archives / name)
+    ]
+
+
+def recover_archives(campaign_root: Path, run_id: str, *, completed: bool) -> None:
+    """Clean what interrupted publications of one run left in ``archives/``.
+
+    Call it under ``run_lease(campaign_root, run_id)``. ``completed`` deletes
+    the replaced archives: pass it only for a run that ``CampaignSnapshot``
+    proved complete. Otherwise every backup is kept, and the most recent one
+    takes its name back when ``archives/<run_id>`` is missing: it is then the
+    only copy. Nothing here fails a run.
+    """
+
+    archives = campaign_root / "archives"
+    archive = archives / run_id
+    backups = []
+    for kind, owner, path in _archive_leftovers(archives):
+        if owner != run_id:
+            continue
+        if kind == "s":
+            _discard(path)
+        else:
+            backups.append(path)
+    if not backups:
+        return
+    try:
+        # A missing archive is checked first: no claim of completion may
+        # delete the only copy.
+        if _entry_state(archive) is None:
+            newest = max(
+                backups, key=lambda path: (os.lstat(path).st_mtime_ns, path.name)
+            )
+            platform.rename_with_retry(newest, archive)
+            fsync_directory(archives)
+        elif completed:
+            for backup in backups:
+                _discard_backup(archives, run_id, backup)
+    except OSError:
+        pass
+
+
+def sweep_completed_archives(
+    campaign_root: Path, completed_run_ids: Iterable[str]
+) -> None:
+    """Delete the archive leftovers of completed runs, which no run executes again.
+
+    The backups are deleted: ``completed_run_ids`` must come from
+    ``CampaignSnapshot.completed_specs``, never from the plan. A run whose lease
+    is held is left to its holder.
+    """
+
+    leftovers = {owner for _, owner, _ in _archive_leftovers(campaign_root / "archives")}
+    for run_id in sorted(leftovers.intersection(completed_run_ids)):
+        try:
+            with run_lease(campaign_root, run_id, blocking=False):
+                # The marker may have been withdrawn since the caller read it.
+                if _entry_state(run_path(campaign_root, run_id)) is not None:
+                    recover_archives(campaign_root, run_id, completed=True)
+        except (OSError, RuntimeError, ValueError):
+            continue
+
+
 def _rename_conflicts(error: OSError, destination: Path) -> bool:
     """True when a rename failed because ``destination`` is occupied.
 
@@ -670,9 +781,10 @@ class ArchiveTransaction:
 
     No directory is held open: every managed directory is anchored by path and
     identity during :meth:`prepare` and rechecked before each publication step.
-    Artifacts are staged in ``archives/.s<8 hex>``; an existing archive is moved
-    aside to ``archives/.b<8 hex>`` before the staging directory takes its name,
-    and is restored if the completion marker cannot be published.
+    Artifacts are staged in ``archives/.s<run_id>-<8 hex>``; an existing archive
+    is moved aside to ``archives/.b<run_id>-<8 hex>`` before the staging directory
+    takes its name, and is restored if the completion marker cannot be published.
+    No backup is deleted before that marker exists (see ``recover_archives``).
     """
 
     def __init__(
@@ -737,7 +849,7 @@ class ArchiveTransaction:
         fsync_directory(self._technical.path)
         fsync_directory(self._campaign.path)
         while True:
-            staging = self._archives.path / short_name("s")
+            staging = self._archives.path / archive_staging_name(self.run_id)
             try:
                 os.mkdir(staging, 0o700)
             except FileExistsError:
@@ -799,7 +911,7 @@ class ArchiveTransaction:
         try:
             while True:
                 if _entry_state(archive) is not None:
-                    backup = archives / short_name("b")
+                    backup = archives / archive_backup_name(self.run_id)
                     try:
                         platform.rename_with_retry(archive, backup)
                     except FileNotFoundError:
@@ -812,11 +924,14 @@ class ArchiveTransaction:
                     if not _rename_conflicts(error, archive):
                         raise
         except BaseException:
-            if archive_backups and _entry_state(archive) is None:
-                platform.rename_with_retry(archive_backups.pop(), archive)
-                for backup in archive_backups:
-                    _remove_entry(backup)
-                fsync_directory(archives)
+            # A failed rollback never hides the error that caused it; the next
+            # run finishes it (see ``recover_archives``).
+            try:
+                if archive_backups and _entry_state(archive) is None:
+                    platform.rename_with_retry(archive_backups.pop(), archive)
+                    fsync_directory(archives)
+            except OSError:
+                pass
             raise
         self._staging_pending = False
         fsync_directory(archives)
@@ -841,33 +956,68 @@ class ArchiveTransaction:
                     if evidence is not None
                     else marker_writer(self.campaign_root, record, self.manifest)
                 )
-        except BaseException:
-            current = _entry_state(archive)
-            if current is not None and file_identity(current) == staging.identity:
-                _remove_entry(archive)
-                if archive_backups:
-                    platform.rename_with_retry(archive_backups.pop(), archive)
-                for backup in archive_backups:
-                    _remove_entry(backup)
-                archive_backups.clear()
-                fsync_directory(archives)
+        except PublicationOutcomeUnknown:
+            # The marker may exist: the archive it describes stays, and so does
+            # the backup. The next run decides from the marker.
             raise
-        for backup in archive_backups:
-            _remove_entry(backup)
-        if archive_backups:
-            fsync_directory(archives)
+        except BaseException:
+            try:
+                current = _entry_state(archive)
+                if current is not None and file_identity(current) == staging.identity:
+                    # Renamed away, then deleted: a backup is never kept waiting
+                    # behind a half-deleted archive.
+                    withdrawn = archives / archive_staging_name(self.run_id)
+                    platform.rename_with_retry(archive, withdrawn)
+                    if archive_backups:
+                        platform.rename_with_retry(archive_backups.pop(), archive)
+                    fsync_directory(archives)
+                    _discard(withdrawn)
+            except OSError:
+                pass
+            raise
         self._committed = True
+        self._discard_backups(archives, archive_backups, staging)
         return destination
+
+    def _discard_backups(
+        self, archives: Path, own: list[Path], published: DirectoryAnchor
+    ) -> None:
+        """Delete every backup of the run, now that its marker exists."""
+
+        backups = {
+            *own,
+            *(
+                path
+                for kind, owner, path in _archive_leftovers(archives)
+                if (kind, owner) == ("b", self.run_id)
+            ),
+        }
+        if not backups:
+            return
+        for backup in backups:
+            try:
+                info = os.lstat(backup)
+            except OSError:
+                continue
+            # Only matters where the lease is not shared between the writers: a
+            # competing one may have set this very archive aside. It puts it back
+            # when its own marker is refused, provided that it survives until then.
+            if file_identity(info) != published.identity:
+                _discard_backup(archives, self.run_id, backup)
+        try:
+            fsync_directory(archives)
+        except OSError:
+            pass
 
     def close(self) -> None:
         staging = self._staging
         if self._staging_pending:
             if staging is not None:
                 if staging.is_current():
-                    _remove_entry(staging.path)
+                    _discard(staging.path)
             elif self._staging_path is not None:
                 # The private staging name was created but never anchored.
-                _remove_entry(self._staging_path)
+                _discard(self._staging_path)
         self._staging_pending = False
 
 

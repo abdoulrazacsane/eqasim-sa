@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
 
+from eqasim_sa.core.methods.common import DegenerateOutput, sobol_evaluations
+from eqasim_sa.core.methods.sobol import _sobol_estimates
 from eqasim_sa.core.sensitivity import (
     SALIB_VERSION,
     engine_descriptor,
@@ -193,6 +195,75 @@ def test_sobol_indices_are_invariant_for_extreme_finite_hybrid_outputs() -> None
 
     assert scaled[0] == pytest.approx(baseline[0], rel=1e-14)
     assert scaled[1] == pytest.approx(baseline[1], rel=1e-14)
+
+
+@pytest.mark.parametrize("constant", [0.1, 0.3, 0.5, 0.7, 1.0, 1e-9, 1e9])
+@pytest.mark.parametrize("n", [8, 16, 32, 64, 128, 256, 512, 1024])
+def test_both_sobol_estimators_refuse_a_constant_output(constant, n) -> None:
+    a = np.full(n, constant)
+    hybrids = np.full((2, n), constant)
+    with pytest.raises(DegenerateOutput, match="'x' has constant"):
+        _sobol_estimates(a, a, hybrids, hybrids, "x")
+    with pytest.raises(DegenerateOutput, match="'x' has constant"):
+        sobol_symmetric_indices(("p", "q"), a, a, hybrids, hybrids, indicator="x")
+
+
+@pytest.mark.parametrize("n", [8, 16, 32, 64, 128, 256, 512, 1024])
+def test_both_sobol_estimators_refuse_a_constant_base_with_varying_hybrids(n) -> None:
+    # The guard reads A and B only: varying hybrids do not make an index defined.
+    a = np.full(n, 0.1)
+    f_ab, f_ba = np.random.default_rng(3).normal(size=(2, 2, n))
+    with pytest.raises(DegenerateOutput, match="'x' has constant"):
+        _sobol_estimates(a, a, f_ab, f_ba, "x")
+    with pytest.raises(DegenerateOutput, match="'x' has constant"):
+        sobol_symmetric_indices(("p", "q"), a, a, f_ab, f_ba, indicator="x")
+
+
+def test_vanishing_variance_is_still_refused() -> None:
+    # The base values differ, but their squared deviations underflow to 0.
+    a = np.asarray([0.0, 1e-170])
+    hybrids = np.asarray([[1e-170, 0.0]])
+    with pytest.raises(DegenerateOutput, match="'x' has constant"):
+        _sobol_estimates(a, a, hybrids, hybrids, "x")
+
+
+def test_sobol_evaluations_tell_invalid_arrays_from_a_degenerate_output() -> None:
+    a, b = [0, 1, 2], [2, 1, 0]
+    hybrids = np.ones((2, 3))
+    arrays = sobol_evaluations(a, b, hybrids, hybrids, "x")
+    assert [array.dtype for array in arrays] == [np.float64] * 4
+    assert [array.shape for array in arrays] == [(3,), (3,), (2, 3), (2, 3)]
+
+    for invalid in (
+        ([], [], np.ones((2, 0)), np.ones((2, 0))),
+        ([a], [b], hybrids, hybrids),
+        (a, b[:2], hybrids, hybrids),
+        (a, b, hybrids[:, :2], hybrids[:, :2]),
+        (a, b, hybrids, hybrids[:1]),
+        (a, b, hybrids[0], hybrids[0]),
+    ):
+        with pytest.raises(ValueError, match="'x' has invalid arrays") as caught:
+            sobol_evaluations(*invalid, "x")
+        assert not isinstance(caught.value, DegenerateOutput)
+
+    valid = (a, b, hybrids, hybrids)
+    for position in range(4):
+        broken = [np.array(value, dtype=np.float64) for value in valid]
+        broken[position].flat[0] = np.nan
+        with pytest.raises(ValueError, match="'x' contains a non-finite") as caught:
+            sobol_evaluations(*broken, "x")
+        assert not isinstance(caught.value, DegenerateOutput)
+
+
+def test_symmetric_sobol_requires_one_hybrid_row_per_factor_and_two_rows() -> None:
+    a, b = np.asarray([0.0, 1.0]), np.asarray([1.0, 0.0])
+    hybrids = np.asarray([[1.0, 0.0]])
+    with pytest.raises(ValueError, match="'x' has invalid arrays"):
+        sobol_symmetric_indices(("p", "q"), a, b, hybrids, hybrids, indicator="x")
+    with pytest.raises(ValueError, match="at least two base rows"):
+        sobol_symmetric_indices(
+            ("p",), a[:1], b[:1], hybrids[:, :1], hybrids[:, :1], indicator="x"
+        )
 
 
 def test_sobol_indices_reject_when_scaling_erases_base_variance() -> None:

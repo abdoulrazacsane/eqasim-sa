@@ -955,9 +955,22 @@ Only `file` and `separator` determine what is archived, so only these two keys,
 with the output name, are sealed in the plan (a file that is not a `.csv` file
 is sealed with the unused separator `,`). `category`, `simulated`, and
 `references` concern the analysis: you may add or correct them after the runs
-and recompute the analysis without running anything again. Adding, removing, or
-renaming an output, or changing its `file` or `separator`, needs a new
-campaign; resuming the old one stops with a message such as
+and recompute the analysis without running anything again, except for what the
+primary indicator of a `canonical_morris` or `multiscramble_sobol` plan reads,
+which is sealed with the charter:
+
+- `tv_distance`: `category`, `simulated`, and the one column of `references`
+  that the indicator names;
+- `share`: `category` and `simulated` of the output, and the class that the
+  indicator names;
+- `value`: the `column` and `where` of the indicator.
+
+Changing one of these needs a new campaign: in the old one, `analyze` stops, for
+example with `plan schema, metadata, context, designId, factors, seed, or runId
+mismatch` when you correct `category` or `simulated`.
+
+Adding, removing, or renaming an output, or changing its `file` or `separator`,
+needs a new campaign; resuming the old one stops with a message such as
 `output 'age' changed since plan: separator`.
 
 ### Columns read by indicators

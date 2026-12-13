@@ -302,23 +302,60 @@ accepted: they never need to move. When the named entry starts with
 ## `campaign technical directory contains foreign state: .eqasim-sa/...` or `foreign content in init campaign ...: .eqasim-sa/...`
 
 Cause: the hidden `.eqasim-sa/` folder of a campaign holds its technical state
-(the `locks/` of `run` and `analyze`, the `transactions/` of `plan`, and the
-`slurm/` folder), and it accepts nothing else, not even the files of Finder and
-Explorer. With hidden files shown (Cmd+Shift+. in the macOS Finder), opening
-`.eqasim-sa/` or one of its folders writes a `.DS_Store` there (`Thumbs.db` or
-`desktop.ini` with the Windows Explorer, `._<name>` on a volume that is neither
-APFS nor HFS+). `plan` then stops with `campaign technical directory contains
-foreign state: .eqasim-sa/.DS_Store` (for a file directly in `.eqasim-sa/`)
-and a rerun of `init` with `foreign content in init campaign <campaign>:
-.eqasim-sa/.DS_Store` (or `.eqasim-sa/locks/.DS_Store`). `run`, `check`,
-`estimate`, `analyze`, and `plot` are not affected. Remedy: delete only the
-named file, for example `rm campaigns/<campaign>/.eqasim-sa/.DS_Store` (in
-PowerShell, `Remove-Item -Force campaigns\<campaign>\.eqasim-sa\Thumbs.db`),
-then run the command again. Never move, rename, or delete the `.eqasim-sa/`
-folder itself or its `locks/` and `transactions/` folders: they hold the state
-that lets an interrupted `run`, `plan`, or `analyze` recover. A file that is not
-one of these metadata files was put there by someone else: identify it before
-deleting it.
+(the `locks/` of `plan`, `run`, and `analyze`, the `transactions/` of `plan`
+and `run`, and the `slurm/` folder), and it accepts nothing else, not even the
+files of Finder and Explorer. With hidden files shown (Cmd+Shift+. in the macOS
+Finder), opening `.eqasim-sa/` or one of its folders writes a `.DS_Store` there
+(`Thumbs.db` or `desktop.ini` with the Windows Explorer, `._<name>` on a volume
+that is neither APFS nor HFS+). `plan` then stops with `campaign technical
+directory contains foreign state: .eqasim-sa/.DS_Store` (for a file directly in
+`.eqasim-sa/`) and a rerun of `init` with `foreign content in init campaign
+<campaign>: .eqasim-sa/.DS_Store` (or `.eqasim-sa/locks/.DS_Store`). `run`,
+`check`, `estimate`, `analyze`, and `plot` are not affected. Remedy: delete
+only the named file, for example `rm campaigns/<campaign>/.eqasim-sa/.DS_Store`
+(in PowerShell, `Remove-Item -Force
+campaigns\<campaign>\.eqasim-sa\Thumbs.db`), then run the command again. Never
+move, rename, or delete the `.eqasim-sa/` folder itself or its `locks/` and
+`transactions/` folders: they hold the state that lets an interrupted `run`,
+`plan`, or `analyze` recover. The `.t<8 hex>` files of `transactions/` are
+harmless leftovers of interrupted commands: leave them there. Any other file
+that is not one of these metadata files was put there by someone else: identify
+it before deleting it.
+
+## A command was killed or interrupted
+
+Cause: Ctrl+C, a closed terminal, a killed process, or a SLURM job that reached
+its time limit. Remedy: run the same command again; `plan`, `run`, `analyze`,
+`plot`, and `init` repair or ignore what they left. After a closed terminal or
+a `kill` on Linux or macOS, first stop the eqasim processes that a local `run`
+left running: the commands are in [Idempotence and
+Recovery](workflow-and-results.md#idempotence-and-recovery). Four messages need
+you:
+
+- `analysis staging must be empty before publication: analysis/staging/<entry>
+  was not written by analyze`: the named file or folder is not a leftover of
+  `analyze`, which has not touched it. Move it out of the campaign, then run
+  `analyze` again.
+- `a SLURM submission started without a recoverable job journal; inspect the
+  scheduler before removing the submission intent`, or `SLURM state has
+  ambiguous interrupted publications`: `run` was interrupted while it submitted
+  its jobs, and the next one does not know whether SLURM received them. Follow
+  these steps in order:
+  1. List your jobs with `squeue --me`. A job belongs to this campaign when the
+     `StdOut` path shown by `scontrol show job <jobId>` is under the campaign's
+     `.eqasim-sa/slurm/submitit/`. Cancel these jobs (`scancel <jobId>`) or
+     wait until they end, and check that none is left in the list. With the
+     second message and no `submission-intent.json` in `.eqasim-sa/slurm/`, the
+     interrupted `run` had not submitted anything yet.
+  2. In the campaign's `.eqasim-sa/slurm/`, delete the hidden `.t<8 hex>` file
+     if there is one, and `submission-intent.json` if there is one. Delete
+     nothing else there, in particular not `active-jobs.json`.
+  3. Run `run` again: it keeps the completed runs and submits the others.
+- `foreign content in init campaign <campaign>: archives/.b<8 hex>` (or
+  `.s<8 hex>`): eqasim-sa 0.6.0 or earlier was interrupted while archiving a
+  run. These folders do not name their run and are not repaired. The other
+  commands ignore them. A `.b<8 hex>/` folder can hold the only copy of a run's
+  archive: look at it before moving it out of the campaign.
 
 ## `plan differs; choose a new campaign_root`
 
@@ -327,6 +364,18 @@ requirements differ under a root that has already been sealed. Remedy: give the
 campaign a new `campaign` name (with the default `campaign_root`, this also gives
 it a new folder), or set a new `campaign_root`. Do not replace `plan.parquet`.
 Renaming a campaign also changes its default `design_seed`.
+
+## `plan publication remains visible without a proven commit`
+
+Cause: `plan.parquet` is in place, but another process, normally a `plan` of the
+same campaign, has not finished publishing it: it still holds `plan.lock` after
+the 5 seconds that your command waited. Publishing normally takes a fraction of
+a second, so that process is probably suspended (with Ctrl+Z, for example) or
+its disk is very slow. A `plan` that was killed does not cause this message: the
+operating system releases its lock, and the next command completes the plan.
+Remedy: find that process, let it finish (`fg` resumes a command suspended with
+Ctrl+Z) or stop it, then run your command again; if the plan is then missing,
+run `plan` again. Delete neither `plan.parquet` nor anything in `.eqasim-sa/`.
 
 ## `campaign_root contains durable state without a plan`
 
@@ -571,7 +620,9 @@ design or context change, choose a new root.
 
 For demonstration `sobol`, all indicator values may be constant or bootstrap
 resamples may be degenerate. Check the indicator, domains, `N`, and effective
-run diversity. Do not conceal the statistical error.
+run diversity. Do not conceal the statistical error. To analyze the other
+indicators, see
+[Demonstration Sobol](what-when-how-sobol.md#5-read-the-results-without-overinterpreting-them).
 
 For `multiscramble_sobol`, nonpositive output variance or an ineffective A/B
 projected contrast at any scramble and checkpoint is fatal. Increase the first
@@ -808,6 +859,12 @@ ext4, or xfs disk, or on the cluster's shared filesystem. FAT/exFAT volumes and 
 shares are not supported for campaigns (locks and atomic publication are not
 guaranteed). They are not detected either: eqasim-sa does not refuse them, so
 verify where these paths live.
+
+A campaign that several nodes use, with the SLURM backend or by hand, needs a
+shared filesystem whose file locks are shared between the nodes; ask the
+cluster's administrators. Without them, a command can delete the work of a live
+command on another node, which it takes for a leftover. eqasim-sa does not
+detect this either.
 
 ## Safety warnings
 

@@ -160,6 +160,49 @@ Les estimations brutes peuvent même sortir de `[0, 1]` avec un échantillon fin
 Cela ne doit pas être masqué ou tronqué : c'est un signal diagnostique de
 l'instabilité de l'estimation.
 
+L'indice de premier ordre du facteur `i` est la moyenne des formes A→B et B→A :
+
+```text
+S1[i] = ( mean((B − m)·(AB_i − A)) + mean((A − m)·(BA_i − B)) ) / (2V)
+```
+
+`A`, `B`, `AB_i` et `BA_i` sont les sorties aux positions correspondantes, `m`
+est la moyenne de `A` et `B` réunis, et `V` leur variance. Chaque forme est
+l'estimateur de Saltelli et al. (2010) avec le centrage de SciPy
+(`scipy.stats.sobol_indices`). [Sobol multi-scramble](what-when-how-multiscramble_sobol.md#comment-lindice-de-premier-ordre-est-calculé)
+suit SALib, qui centre autrement : sur les mêmes sorties, les deux `S1` peuvent
+différer quand `N` est petit. L'indice d'ordre total ne dépend pas du centrage.
+
+Un indicateur dont les sorties `A` et `B` sont toutes égales n'a aucune variance
+à répartir. `analyze` s'arrête alors avec une erreur qui nomme l'indicateur, et
+ne publie aucune table, pour aucun indicateur ; une analyse précédente reste en
+place.
+
+Vérifiez d'abord que l'indicateur lit la bonne colonne : `category`, `simulated`
+et `references` dans [`outputs`](yaml-reference.md#outputs), ou `column` pour un
+indicateur `value`. Vous pouvez les corriger et relancer `analyze`. Si la colonne
+est la bonne, analysez les autres indicateurs : n'écrivez dans
+[`indicators`](yaml-reference.md#choisir-les-indicateurs) que ceux que vous gardez
+(ajoutez le bloc si la configuration n'en a pas) et relancez `analyze`. Aucun de
+ces deux changements ne demande de nouveau plan ni de nouveau run. N'ajoutez, ne
+retirez et ne renommez aucune sortie, et ne changez ni son `file` ni son
+`separator` : le plan les scelle. Signalez que vous avez retiré l'indicateur
+parce que ses sorties `A` et `B` étaient constantes. `analyze --descriptive-only`
+publie les valeurs de tous les indicateurs, y compris constants, sans indices de
+Sobol.
+
+Un rééchantillonnage bootstrap dont les sorties `A` et `B` sont toutes égales est
+sauté et un autre est tiré. Les intervalles sont donc conditionnels à une sortie
+qui varie. Dans `sobol-indices.parquet`, `bootstrap_attempts` compte tous les
+tirages, y compris ceux qui sont sautés, et `bootstrap_resamples` les tirages
+gardés. Quand le premier dépasse nettement le second, peu de lignes portent la
+variation de la sortie : environ 1,5 fois quand une seule ligne diffère de
+lignes par ailleurs égales, 1,1 fois quand deux lignes diffèrent. Un
+intervalle étroit ne doit alors pas être lu comme de la précision. Les mêmes
+tirages donnent les intervalles de
+`sobol-second-order.parquet` et `sobol-summary.parquet`, qui ne répètent pas ces
+deux colonnes.
+
 Le problème central est l'incertitude : les intervalles proviennent du
 rééchantillonnage des lignes d'un seul scramble. Ils ne montrent pas comment les
 indices changeraient entre plusieurs séquences Sobol randomisées indépendamment.

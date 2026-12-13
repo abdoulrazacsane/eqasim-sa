@@ -992,9 +992,22 @@ Seuls `file` et `separator` déterminent ce qui est archivé : seules ces deux
 clés, avec le nom de la sortie, sont scellées dans le plan (un fichier qui n'est
 pas un fichier `.csv` est scellé avec le séparateur inutilisé `,`). `category`,
 `simulated` et `references` relèvent de l'analyse : vous pouvez les ajouter ou
-les corriger après les runs et recalculer l'analyse sans rien relancer.
-Ajouter, retirer ou renommer une sortie, ou changer son `file` ou son
-`separator`, demande une nouvelle campagne ; reprendre l'ancienne s'arrête avec
+les corriger après les runs et recalculer l'analyse sans rien relancer, sauf
+pour ce que lit l'indicateur primaire d'un plan `canonical_morris` ou
+`multiscramble_sobol`, qui est scellé avec la charte :
+
+- `tv_distance` : `category`, `simulated` et la seule colonne de `references`
+  que nomme l'indicateur ;
+- `share` : `category` et `simulated` de la sortie, et la classe que nomme
+  l'indicateur ;
+- `value` : le `column` et le `where` de l'indicateur.
+
+Modifier l'un de ces éléments demande une nouvelle campagne : dans l'ancienne,
+`analyze` s'arrête, par exemple avec `plan schema, metadata, context, designId,
+factors, seed, or runId mismatch` quand vous corrigez `category` ou `simulated`.
+
+Ajouter, retirer ou renommer une sortie, ou changer son `file` ou
+son `separator`, demande une nouvelle campagne ; reprendre l'ancienne s'arrête avec
 un message tel que `output 'age' changed since plan: separator`.
 
 ### Colonnes lues par les indicateurs

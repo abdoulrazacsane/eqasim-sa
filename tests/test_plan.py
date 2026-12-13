@@ -5,6 +5,7 @@ import importlib.metadata
 import math
 import os
 import threading
+import time
 from pathlib import Path
 
 import pyarrow as pa
@@ -24,6 +25,7 @@ from eqasim_sa.core.plan import GridDesign, build_plan
 from eqasim_sa.core.run import compute_run_id
 from eqasim_sa.core.plan import load_run_specs
 from eqasim_sa.adapters.campaign_design import _design
+from eqasim_sa.utils.filesystem import file_lease
 from tests.provenance_helpers import (
     context_hash as provenance_context_hash,
     scientific_context_descriptor,
@@ -1105,13 +1107,14 @@ def test_concurrent_equivalent_plans_use_no_clobber_without_parent_lock(
     campaign = tmp_path / "campaign"
     current = design(campaign)
     barrier = threading.Barrier(2)
-    real_publish = plan_module.write_parquet_exclusive
+    real_transactions = plan_module._plan_transactions
     results = []
     errors = []
 
-    def synchronized_publish(table, path, **options):  # type: ignore[no-untyped-def]
+    def synchronized_transactions(root: Path) -> Path:
+        transactions = real_transactions(root)
         barrier.wait(5)
-        return real_publish(table, path, **options)
+        return transactions
 
     def publish() -> None:
         try:
@@ -1119,9 +1122,7 @@ def test_concurrent_equivalent_plans_use_no_clobber_without_parent_lock(
         except BaseException as error:
             errors.append(error)
 
-    monkeypatch.setattr(
-        plan_module, "write_parquet_exclusive", synchronized_publish
-    )
+    monkeypatch.setattr(plan_module, "_plan_transactions", synchronized_transactions)
     threads = [threading.Thread(target=publish) for _ in range(2)]
     for thread in threads:
         thread.start()
@@ -1144,13 +1145,14 @@ def test_concurrent_different_plans_have_one_winner_and_one_conflict(
 ) -> None:
     campaign = tmp_path / "campaign"
     barrier = threading.Barrier(2)
-    real_publish = plan_module.write_parquet_exclusive
+    real_transactions = plan_module._plan_transactions
     results = []
     errors = []
 
-    def synchronized_publish(table, path, **options):  # type: ignore[no-untyped-def]
+    def synchronized_transactions(root: Path) -> Path:
+        transactions = real_transactions(root)
         barrier.wait(5)
-        return real_publish(table, path, **options)
+        return transactions
 
     def publish(current: GridDesign) -> None:
         try:
@@ -1158,9 +1160,7 @@ def test_concurrent_different_plans_have_one_winner_and_one_conflict(
         except BaseException as error:
             errors.append(error)
 
-    monkeypatch.setattr(
-        plan_module, "write_parquet_exclusive", synchronized_publish
-    )
+    monkeypatch.setattr(plan_module, "_plan_transactions", synchronized_transactions)
     candidates = [
         design(campaign, factors={"a": [1]}),
         design(campaign, factors={"a": [2]}),
@@ -1189,19 +1189,17 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
     campaign = tmp_path / "campaign"
     current = design(campaign)
     barrier = threading.Barrier(2)
-    real_publish = plan_module.write_parquet_exclusive
+    real_transactions = plan_module._plan_transactions
     real_fsync_directory = durable_publication.fsync_directory
     failed = False
     failure_lock = threading.Lock()
-    local = threading.local()
     results = []
     errors = []
 
-    def synchronized_publish(table, path, **options):  # type: ignore[no-untyped-def]
-        if not getattr(local, "started", False):
-            local.started = True
-            barrier.wait(5)
-        return real_publish(table, path, **options)
+    def synchronized_transactions(root: Path) -> Path:
+        transactions = real_transactions(root)
+        barrier.wait(5)
+        return transactions
 
     # Injected at fsync_directory, not os.fsync: on Windows the directory
     # flush is a no-op that never reaches os.fsync, but the exclusive commit
@@ -1222,7 +1220,7 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
         except BaseException as error:
             errors.append(error)
 
-    monkeypatch.setattr(plan_module, "write_parquet_exclusive", synchronized_publish)
+    monkeypatch.setattr(plan_module, "_plan_transactions", synchronized_transactions)
     monkeypatch.setattr(durable_publication, "fsync_directory", fail_first_commit)
     threads = [threading.Thread(target=publish) for _ in range(2)]
     for thread in threads:
@@ -1237,9 +1235,10 @@ def test_concurrent_plan_loser_waits_for_failed_winner_rollback(
     assert build_plan(current).status == "unchanged"
 
 
-def test_run_specs_wait_until_exclusive_plan_publication_is_finalized(
-    tmp_path: Path,
-) -> None:
+def _linked_twice(tmp_path: Path) -> tuple[GridDesign, Path, Path]:
+    """A campaign whose ``plan`` stopped between linking plan.parquet and
+    removing its temporary: the design, the plan, and the temporary."""
+
     campaign = tmp_path / "campaign"
     transactions = campaign / ".eqasim-sa" / "transactions"
     transactions.mkdir(parents=True)
@@ -1249,6 +1248,18 @@ def test_run_specs_wait_until_exclusive_plan_publication_is_finalized(
     destination = campaign / "plan.parquet"
     pq.write_table(candidate, temporary, compression="zstd")
     os.link(temporary, destination)
+    return current, destination, temporary
+
+
+def _plan_lock(campaign: Path) -> Path:
+    return campaign / ".eqasim-sa" / "locks" / "plan.lock"
+
+
+def test_run_specs_wait_until_exclusive_plan_publication_is_finalized(
+    tmp_path: Path,
+) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    candidate = plan_module._table(current, plan_module._validate(current))
     result = []
     errors = []
 
@@ -1259,14 +1270,236 @@ def test_run_specs_wait_until_exclusive_plan_publication_is_finalized(
             errors.append(error)
 
     reader = threading.Thread(target=read)
-    reader.start()
-    threading.Event().wait(0.05)
-    assert reader.is_alive()
-    temporary.unlink()
+    with file_lease(_plan_lock(destination.parent)):
+        reader.start()
+        threading.Event().wait(0.05)
+        assert reader.is_alive()
+        temporary.unlink()
     reader.join(5)
 
     assert not reader.is_alive() and not errors
     assert len(result) == 1 and len(result[0]) == len(set(candidate["runId"].to_pylist()))
+
+
+def test_interrupted_plan_publication_is_finished_by_any_reader(
+    tmp_path: Path,
+) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    # A live run stages its marker in the same folder.
+    marker = temporary.with_name(".t" + "b" * 8)
+    marker.write_bytes(b"a marker")
+    before = destination.read_bytes()
+
+    started = time.monotonic()
+    specs = load_run_specs(destination, current, "demo")
+
+    assert time.monotonic() - started < 4
+    assert len(specs) == 12
+    assert not temporary.exists()
+    assert destination.stat().st_nlink == 1
+    assert destination.read_bytes() == before
+    assert marker.read_bytes() == b"a marker"
+
+
+def test_reading_a_finished_plan_creates_nothing(tmp_path: Path) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    temporary.unlink()
+    temporary.parent.rmdir()
+    temporary.parent.parent.rmdir()
+
+    plan_module.settle_plan(destination.parent)
+    load_run_specs(destination, current, "demo")
+    assert build_plan(current).status == "unchanged"
+
+    assert list(destination.parent.iterdir()) == [destination]
+
+
+def test_settle_plan_leaves_a_publication_in_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    monkeypatch.setattr(plan_module, "_PUBLICATION_SECONDS", 0.1)
+
+    with file_lease(_plan_lock(destination.parent)):
+        for command in (
+            lambda: plan_module.settle_plan(destination.parent),
+            lambda: load_run_specs(destination, current, "demo"),
+            lambda: build_plan(current),
+        ):
+            with pytest.raises(
+                durable_publication.PublicationOutcomeUnknown,
+                match="without a proven commit",
+            ):
+                command()
+        assert temporary.exists()
+    plan_module.settle_plan(destination.parent)
+
+    assert not temporary.exists()
+
+
+def test_settle_plan_waits_for_the_holder_of_the_lease(tmp_path: Path) -> None:
+    _, destination, temporary = _linked_twice(tmp_path)
+    links = []
+
+    def settle() -> None:
+        plan_module.settle_plan(destination.parent)
+        links.append(destination.stat().st_nlink)
+
+    settling = threading.Thread(target=settle)
+    with file_lease(_plan_lock(destination.parent)):
+        settling.start()
+        settling.join(0.2)
+        assert settling.is_alive() and not links
+        temporary.unlink()
+    settling.join(5)
+
+    assert not settling.is_alive()
+    assert links == [1]
+
+
+def test_settle_plan_ignores_a_campaign_without_plan(tmp_path: Path) -> None:
+    plan_module.settle_plan(tmp_path / "campaign")
+
+    assert not (tmp_path / "campaign").exists()
+
+
+def test_failed_flush_of_an_interrupted_plan_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    before = destination.read_bytes()
+    real_flush = plan_module.fsync_directory
+
+    def fail(path: Path) -> None:
+        if path == destination.parent:
+            raise OSError("injected flush failure")
+        real_flush(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(plan_module, "fsync_directory", fail)
+        with pytest.raises(OSError, match="injected flush failure"):
+            load_run_specs(destination, current, "demo")
+        with pytest.raises(OSError, match="injected flush failure"):
+            build_plan(current)
+    assert destination.read_bytes() == before
+    assert temporary.samefile(destination) and destination.stat().st_nlink == 2
+
+    assert len(load_run_specs(destination, current, "demo")) == 12
+    assert build_plan(current).status == "unchanged"
+    assert destination.stat().st_nlink == 1
+
+
+@pytest.mark.skipif(
+    plan_module.platform.current_uid() in (None, 0),
+    reason="folder permissions do not apply to Windows and root",
+)
+def test_read_only_campaign_reports_why_its_plan_cannot_be_finished(
+    tmp_path: Path,
+) -> None:
+    current, destination, _ = _linked_twice(tmp_path)
+    technical = destination.parent / ".eqasim-sa"
+    technical.chmod(0o500)
+    try:
+        with pytest.raises(PermissionError):
+            load_run_specs(destination, current, "demo")
+    finally:
+        technical.chmod(0o700)
+
+
+def test_reader_waits_while_plan_lease_is_held(tmp_path: Path) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    result = []
+    reader = threading.Thread(
+        target=lambda: result.append(load_run_specs(destination, current, "demo"))
+    )
+
+    with file_lease(_plan_lock(destination.parent)):
+        reader.start()
+        reader.join(0.2)
+        assert reader.is_alive() and not result
+        assert temporary.exists()
+        temporary.unlink()
+    reader.join(5)
+
+    assert not reader.is_alive()
+    assert len(result) == 1 and len(result[0]) == 12
+
+
+def test_unremovable_second_name_does_not_block_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current, destination, temporary = _linked_twice(tmp_path)
+    real_remove = plan_module.platform.remove_file
+
+    def refuse(path: Path) -> None:
+        if path.name.startswith(".t"):
+            raise PermissionError("injected")
+        real_remove(path)
+
+    monkeypatch.setattr(plan_module.platform, "remove_file", refuse)
+
+    assert len(load_run_specs(destination, current, "demo")) == 12
+    assert build_plan(current).status == "unchanged"
+    (destination.parent / "runs").mkdir()
+    assert build_plan(current).status == "unchanged"
+    with pytest.raises(FileExistsError, match="plan differs"):
+        build_plan(design(destination.parent, seeds=(43,)))
+    assert temporary.exists()
+
+
+def test_concurrent_identical_plans_do_not_wait_for_the_reader_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current = design(tmp_path / "campaign")
+    barrier = threading.Barrier(2)
+    real_transactions = plan_module._plan_transactions
+    results = []
+
+    def synchronized_transactions(root: Path) -> Path:
+        transactions = real_transactions(root)
+        barrier.wait(5)
+        return transactions
+
+    monkeypatch.setattr(plan_module, "_plan_transactions", synchronized_transactions)
+    threads = [
+        threading.Thread(target=lambda: results.append(build_plan(current).status))
+        for _ in range(2)
+    ]
+    started = time.monotonic()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+
+    assert time.monotonic() - started < 4
+    assert sorted(results) == ["created", "unchanged"]
+
+
+def test_foreign_hard_link_to_the_plan_is_still_refused(tmp_path: Path) -> None:
+    current = design(tmp_path / "campaign")
+    build_plan(current)
+    plan = tmp_path / "campaign" / "plan.parquet"
+    os.link(plan, tmp_path / "copie.parquet")
+
+    with pytest.raises(ValueError, match="foreign hard-linked"):
+        load_run_specs(plan, current, "demo")
+    with pytest.raises(ValueError, match="foreign hard-linked"):
+        build_plan(current)
+    assert plan.stat().st_nlink == 2
+
+
+def test_plan_accepts_only_its_own_lock_before_the_plan(tmp_path: Path) -> None:
+    current = design(tmp_path / "campaign", factors={"a": [1]})
+    lock = _plan_lock(tmp_path / "campaign")
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    foreign = lock.with_name("analysis.lock")
+    foreign.touch()
+
+    with pytest.raises(FileExistsError, match=r"\.eqasim-sa/locks/analysis\.lock$"):
+        build_plan(current)
+    foreign.unlink()
+    assert build_plan(current).status == "created"
 
 
 @pytest.mark.parametrize("kind", ["symlink", "foreign", "transactions-symlink"])

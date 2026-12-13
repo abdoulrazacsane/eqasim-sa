@@ -20,7 +20,9 @@ eqasim-sa/
 │   │   ├── run.py
 │   │   ├── ledger.py
 │   │   ├── charter.py
+│   │   ├── campaign_folder.py     # noms et inventaire d'un dossier de campagne
 │   │   ├── campaign_snapshot.py
+│   │   ├── analysis_outputs.py    # rôles et noms de fichiers des sorties
 │   │   ├── analysis_publication.py
 │   │   ├── analyze.py
 │   │   ├── analyses.py    # déclarations des scripts d'analyse
@@ -203,7 +205,13 @@ le run archive exactement ces fichiers. Réponse : `runId`, `status`, `error`.
 - Pipeline factice pour les runs et analyses de bout en bout.
 - Tests de métadonnées et commandes d'une installation construite.
 - Backend SLURM testé avec doubles Submitit et contrats de rechargement.
-- Tests d'interruption, reprise, idempotence et concurrence.
+- Tests d'interruption, reprise, idempotence et concurrence. `tests/crash_scan.py`
+  (pas sous Windows) tue une commande avant chacune de ses modifications du
+  système de fichiers, puis indique si `init` accepte la campagne et si la
+  commande relancée donne le résultat d'une exécution que personne n'a arrêtée.
+  Pour ajouter une commande, écrivez ses fonctions et une entrée de `COMMANDS`
+  dans ce fichier, puis donnez la commande et son nombre minimal de points
+  d'interruption à un test de `tests/test_crash_recovery.py`.
 
 Les tests SLURM ne démontrent pas le fonctionnement sur un cluster réel. Le
 flux d'intégration continue GitHub Actions `.github/workflows/tests.yml`

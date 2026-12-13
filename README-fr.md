@@ -307,7 +307,7 @@ nom de campagne pour la cible dérivée. Consultez le
 - [Déroulement et résultats](docs-fr/workflow-and-results.md)
 - [Dépannage](docs-fr/troubleshooting.md)
 - [Glossaire](docs-fr/glossary.md)
-- [Compatibilité de version](docs-fr/compatibility.md)
+- [Compatibilité de version et interface publique](docs-fr/compatibility.md)
 - [Guide de développement](docs-fr/development-guide.md)
 
 ## Contribuer

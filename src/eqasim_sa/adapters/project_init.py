@@ -1,6 +1,5 @@
 """Safe, resumable project scaffolding for the init command."""
 
-import hashlib
 import os
 import re
 import stat
@@ -37,9 +36,14 @@ from eqasim_sa.core.analyses import (
     LOG_ENTRY,
     LOG_TEMPORARY,
 )
-from eqasim_sa.core.analysis_publication import (
-    ANALYSIS_STATE_DIRECTORY,
-    OUTPUT_FILENAMES,
+from eqasim_sa.core.campaign_folder import (
+    TECHNICAL_DIRECTORY,
+    foreign_entry,
+    is_temporary,
+    links_are_ours,
+    owned_regular,
+    temporary_links_are_ours,
+    tree_intruder,
 )
 from eqasim_sa.core.ledger import archive_file_name
 from eqasim_sa.utils import platform
@@ -100,24 +104,6 @@ INIT_CONFIGS = {
     "discrete_oat": "configs/02-discrete-oat.yml",
     "sobol": "configs/03-sobol.yml",
 }
-INIT_DERIVED = {
-    "grid": {
-        "indicators.parquet",
-        "replication-dispersion.parquet",
-        "output-summary.parquet",
-        "governed-report.json",
-        "analysis-generation.json",
-    },
-    "discrete_oat": {
-        "indicators.parquet", "replication-dispersion.parquet",
-        "discrete-oat-effects.parquet", "output-summary.parquet",
-        "governed-report.json", "analysis-generation.json",
-    },
-    "sobol": {
-        "indicators.parquet", "sobol-indices.parquet", "output-summary.parquet",
-        "governed-report.json", "analysis-generation.json",
-    },
-}
 
 
 def _entries(path: Path) -> tuple[Path, ...]:
@@ -127,19 +113,18 @@ def _entries(path: Path) -> tuple[Path, ...]:
     return tuple(entry for entry in path.iterdir() if not is_os_metadata_file(entry))
 
 
-def _regular(path: Path, description: str, private: bool = False) -> None:
-    try:
-        info = path.lstat()
-    except OSError as error:
-        raise FileExistsError(f"foreign content in init project: {description}") from error
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or not owned_by_current_user(info)
-        or info.st_nlink != 1
-        or private
-        and not platform.IS_WINDOWS
-        and stat.S_IMODE(info.st_mode) & 0o077
-    ):
+def _regular(path: Path, description: str) -> None:
+    """A regular file of the current user whose every extra link is a
+    temporary of its own folder (what an interrupted publication leaves)."""
+
+    if is_temporary(path.name):
+        # The names of its folder are the files it may have been published as.
+        ours = owned_regular(path) and temporary_links_are_ours(
+            path, {entry.name for entry in path.parent.iterdir()}
+        )
+    else:
+        ours = owned_regular(path) and links_are_ours(path, path.parent)
+    if not ours:
         raise FileExistsError(f"foreign content in init project: {description}")
 
 
@@ -148,22 +133,6 @@ def _validate_project_manifest(path: Path) -> None:
         load_data_manifest(path)
     except ValueError as error:
         raise ValueError("invalid project manifest") from error
-
-
-def _backup(path: Path, destination: Path, description: str) -> None:
-    try:
-        info, target = path.lstat(), destination.lstat()
-    except OSError as error:
-        raise FileExistsError(f"foreign content in init project: {description}") from error
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or not stat.S_ISREG(target.st_mode)
-        or not owned_by_current_user(info)
-        or not owned_by_current_user(target)
-        or info.st_nlink != 2
-        or (info.st_dev, info.st_ino) != (target.st_dev, target.st_ino)
-    ):
-        raise FileExistsError(f"foreign content in init project: {description}")
 
 
 ANALYSES_DIRECTORY = "analyses"
@@ -209,17 +178,6 @@ def _user_analyses(path: Path, relative: str = f"configs/{ANALYSES_DIRECTORY}") 
             raise foreign(child_relative)
 
 
-def _control_names(directory: Path, campaigns: dict[str, str]) -> set[str]:
-    names = set()
-    for name in campaigns.values():
-        root = directory / "campaigns" / name
-        digest = hashlib.sha256(os.fsencode(root)).hexdigest()[:16]
-        names.update(
-            {f".eqasim-sa-plan-{digest}.lock", f".eqasim-sa-campaign-{digest}.lock"}
-        )
-    return names
-
-
 def _preflight_project(directory: Path, scratch_relative: Path | None) -> bool:
     """Check the top-level layout; campaign folders are checked once rendered."""
     if not directory.exists():
@@ -234,6 +192,9 @@ def _preflight_project(directory: Path, scratch_relative: Path | None) -> bool:
     if scratch_top:
         expected.add(scratch_top)
     for entry in entries:
+        if is_temporary(entry.name) and not platform.is_link(entry):
+            _regular(entry, entry.name)
+            continue
         if platform.is_link(entry) or entry.name not in expected:
             if entry.name in {"nantes.yml", "nantes-calibration.yml"}:
                 raise FileExistsError("old starter detected; choose a new project directory")
@@ -255,6 +216,9 @@ def _preflight_project(directory: Path, scratch_relative: Path | None) -> bool:
         relative = f"configs/{entry.name}"
         if entry.name == ANALYSES_DIRECTORY:
             _user_analyses(entry)
+            continue
+        if is_temporary(entry.name):
+            _regular(entry, relative)
             continue
         # The starters and the user's own configurations: the files a NAME
         # designates. Init compares only the starters, recreates only a
@@ -356,239 +320,43 @@ def _generated_files(
     return missing, kept, effective
 
 
-def _preflight_campaigns(directory: Path, campaigns: dict[str, str]) -> None:
-    """Accept under campaigns/ folders, never links, and the starters' locks.
+def _preflight_campaigns(directory: Path) -> None:
+    """Accept under campaigns/ folders only, never links.
 
     The starters' campaign folders are inspected later (``_durable_preflight``);
     the others belong to the user's own configurations, whose ``plan`` and
     ``run`` check them: init neither reads nor writes inside them.
     """
 
-    controls = _control_names(directory, campaigns)
     for entry in _entries(directory / "campaigns"):
-        if platform.is_link(entry):
-            raise FileExistsError(f"foreign content in init project: campaigns/{entry.name}")
-        if entry.name in controls:
-            _regular(entry, f"campaigns/{entry.name}", private=True)
-        elif not entry.is_dir():
+        if platform.is_link(entry) or not entry.is_dir():
             raise FileExistsError(f"foreign content in init project: campaigns/{entry.name}")
 
 
 def _init_campaign_allowed(
     root: Path,
     expected_ids: set[str],
-    method: str,
     expected_artifacts: set[str] | None = None,
 ) -> None:
-    derived = INIT_DERIVED["grid" if method == "calibration" else method]
+    """Refuse what no writer of the campaign could have created.
+
+    ``foreign_entry`` reads everything but ``figures/``, ``analyses-cache/`` and
+    ``.eqasim-sa/slurm/``, which are checked here.
+    """
+
     campaign = root.name
-    allowed = {
-        "plan.parquet", "runs", "archives", "logs", ".eqasim-sa",
-        ANALYSIS_STATE_DIRECTORY, ANALYSES_CACHE_DIRECTORY, FIGURES_DIRECTORY, *derived,
-    }
-    temporary = re.compile(r"\.([0-9a-f]{32})\.parquet\.([A-Za-z0-9_-]+)\.tmp")
-    backup = re.compile(r"\.([0-9a-f]{32})\.parquet\.([A-Za-z0-9_-]+)\.backup")
-    for entry in _entries(root):
-        if platform.is_link(entry) or entry.name not in allowed:
-            raise FileExistsError(f"foreign content in init campaign {campaign}: {entry.name}")
-        if entry.name == ANALYSIS_STATE_DIRECTORY:
-            _analysis_state_allowed(entry, campaign)
-            continue
-        if entry.name == ANALYSES_CACHE_DIRECTORY:
-            _analyses_cache_allowed(entry, campaign)
-            continue
-        if entry.name == FIGURES_DIRECTORY:
-            _figures_allowed(entry, campaign)
-            continue
-        if entry.name == ".eqasim-sa":
-            _technical_state_allowed(entry, expected_ids, campaign)
-            continue
-        if entry.name == "plan.parquet" or entry.name in derived:
-            _regular(entry, f"campaigns/{campaign}/{entry.name}")
-            continue
-        if not entry.is_dir():
-            raise FileExistsError(f"foreign content in init campaign {campaign}: {entry.name}")
-        for child in _entries(entry):
-            if entry.name == "runs" and (match := temporary.fullmatch(child.name)):
-                if match.group(1) not in expected_ids:
-                    raise FileExistsError(
-                        f"foreign content in init campaign {campaign}: {entry.name}/{child.name}"
-                    )
-                _regular(child, f"campaigns/{campaign}/runs/{child.name}", private=True)
-                continue
-            if entry.name == "runs" and (match := backup.fullmatch(child.name)):
-                if match.group(1) not in expected_ids:
-                    raise FileExistsError(
-                        f"foreign content in init campaign {campaign}: {entry.name}/{child.name}"
-                    )
-                _backup(
-                    child,
-                    root / "runs" / f"{match.group(1)}.parquet",
-                    f"campaigns/{campaign}/runs/{child.name}",
-                )
-                continue
-            expected_name = (
-                f"{child.stem}.parquet"
-                if entry.name == "runs"
-                else f"{child.stem}.log"
-                if entry.name == "logs"
-                else child.name
-            )
-            run_id = child.stem if entry.name != "archives" else child.name
-            valid_type = child.is_dir() if entry.name == "archives" else child.is_file()
-            if (
-                platform.is_link(child)
-                or not valid_type
-                or run_id not in expected_ids
-                or child.name != expected_name
-            ):
-                raise FileExistsError(
-                    f"foreign content in init campaign {campaign}: {entry.name}/{child.name}"
-                )
-            if entry.name != "archives":
-                marker_backups = (
-                    tuple(
-                        candidate
-                        for candidate in entry.iterdir()
-                        if (match := backup.fullmatch(candidate.name))
-                        and match.group(1) == child.stem
-                    )
-                    if entry.name == "runs"
-                    else ()
-                )
-                if len(marker_backups) == 1:
-                    _backup(
-                        marker_backups[0],
-                        child,
-                        f"campaigns/{campaign}/runs/{marker_backups[0].name}",
-                    )
-                else:
-                    _regular(
-                        child,
-                        f"campaigns/{campaign}/{entry.name}/{child.name}",
-                        private=entry.name == "logs",
-                    )
-            if entry.name == "archives":
-                for artifact in child.iterdir():
-                    # Thumbs.db or desktop.ini can name a declared output.
-                    if (
-                        expected_artifacts is None
-                        or artifact.name not in expected_artifacts
-                    ) and is_os_metadata_file(artifact):
-                        continue
-                    if (
-                        platform.is_link(artifact)
-                        or not artifact.is_file()
-                        or expected_artifacts is None
-                        or artifact.name not in expected_artifacts
-                    ):
-                        relative = f"archives/{child.name}/{artifact.name}"
-                        raise FileExistsError(
-                            f"foreign content in init campaign {campaign}: {relative}"
-                        )
-                    _regular(
-                        artifact,
-                        f"campaigns/{campaign}/archives/{child.name}/{artifact.name}",
-                    )
-
-
-def _owned_technical_tree(path: Path, description: str) -> None:
-    try:
-        info = path.lstat()
-    except OSError as error:
-        raise FileExistsError(f"foreign content in init project: {description}") from error
-    if platform.is_link(path) or not owned_by_current_user(info):
-        raise FileExistsError(f"foreign content in init project: {description}")
-    if stat.S_ISREG(info.st_mode):
-        _regular(path, description)
-        return
-    if not stat.S_ISDIR(info.st_mode):
-        raise FileExistsError(f"foreign content in init project: {description}")
-    for child in path.iterdir():
-        _owned_technical_tree(child, f"{description}/{child.name}")
-
-
-def _owned_technical_directory(path: Path, description: str, campaign: str) -> None:
-    try:
-        info = path.lstat()
-    except OSError as error:
-        raise FileExistsError(
-            f"foreign content in init campaign {campaign}: {description}"
-        ) from error
-    if (
-        platform.is_link(path)
-        or not stat.S_ISDIR(info.st_mode)
-        or not owned_by_current_user(info)
-    ):
-        raise FileExistsError(
-            f"foreign content in init campaign {campaign}: {description}"
-        )
-
-
-def _technical_state_allowed(
-    path: Path, expected_ids: set[str], campaign: str
-) -> None:
-    _owned_technical_directory(path, ".eqasim-sa", campaign)
-    children = {entry.name: entry for entry in path.iterdir()}
-    foreign = sorted(set(children) - {"locks", "transactions", "slurm"})
-    if foreign:
-        raise FileExistsError(
-            f"foreign content in init campaign {campaign}: .eqasim-sa/{foreign[0]}"
-        )
-    locks = children.get("locks")
-    if locks is not None:
-        _owned_technical_directory(locks, ".eqasim-sa/locks", campaign)
-        for entry in locks.iterdir():
-            if entry.name == "runs":
-                _owned_technical_directory(entry, ".eqasim-sa/locks/runs", campaign)
-                for lease in entry.iterdir():
-                    if lease.stem not in expected_ids or lease.suffix != ".lock":
-                        raise FileExistsError(
-                            f"foreign content in init campaign {campaign}: .eqasim-sa/locks/runs/{lease.name}"
-                        )
-                    _regular(
-                        lease,
-                        f"campaigns/{campaign}/.eqasim-sa/locks/runs/{lease.name}",
-                        private=True,
-                    )
-            elif entry.name in {"analysis.lock", "slurm.lock"}:
-                _regular(
-                    entry,
-                    f"campaigns/{campaign}/.eqasim-sa/locks/{entry.name}",
-                    private=True,
-                )
-            else:
-                raise FileExistsError(
-                    f"foreign content in init campaign {campaign}: .eqasim-sa/locks/{entry.name}"
-                )
-    transactions = children.get("transactions")
-    if transactions is not None:
-        _owned_technical_directory(transactions, ".eqasim-sa/transactions", campaign)
-        transaction = re.compile(
-            r"\.(?:plan\.parquet|([0-9a-f]{32})\.parquet)\.([A-Za-z0-9_-]+)\.(?:tmp|backup)"
-            r"|\.[tb][0-9a-f]{8}"
-        )
-        for entry in transactions.iterdir():
-            match = transaction.fullmatch(entry.name)
-            if (
-                match is None
-                or match.group(1) is not None
-                and match.group(1) not in expected_ids
-            ):
-                raise FileExistsError(
-                    f"foreign content in init campaign {campaign}: .eqasim-sa/transactions/{entry.name}"
-                )
-            _regular(
-                entry,
-                f"campaigns/{campaign}/.eqasim-sa/transactions/{entry.name}",
-                private=True,
-            )
-    slurm_state = children.get("slurm")
-    if slurm_state is not None:
-        _owned_technical_directory(slurm_state, ".eqasim-sa/slurm", campaign)
-        _owned_technical_tree(
-            slurm_state, f"campaigns/{campaign}/.eqasim-sa/slurm"
-        )
+    intruder = foreign_entry(root, expected_ids, expected_artifacts)
+    if intruder is not None:
+        raise FileExistsError(f"foreign content in init campaign {campaign}: {intruder}")
+    if os.path.lexists(root / FIGURES_DIRECTORY):
+        _figures_allowed(root / FIGURES_DIRECTORY, campaign)
+    if os.path.lexists(root / ANALYSES_CACHE_DIRECTORY):
+        _analyses_cache_allowed(root / ANALYSES_CACHE_DIRECTORY, campaign)
+    slurm = root / TECHNICAL_DIRECTORY / "slurm"
+    intruder = tree_intruder(slurm) if os.path.lexists(slurm) else None
+    if intruder is not None:
+        relative = intruder.relative_to(root).as_posix()
+        raise FileExistsError(f"foreign content in init campaign {campaign}: {relative}")
 
 
 def _figures_allowed(path: Path, campaign: str) -> None:
@@ -642,58 +410,6 @@ def _analyses_cache_allowed(path: Path, campaign: str) -> None:
             if not any(pattern.fullmatch(item.name) for pattern in patterns):
                 raise foreign(f"{relative}/{item.name}")
             _regular(item, f"campaigns/{campaign}/{relative}/{item.name}")
-
-
-def _analysis_state_allowed(path: Path, campaign: str) -> None:
-    state_name = path.name
-    info = path.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or not owned_by_current_user(info)
-        or platform.is_link(path)
-    ):
-        raise FileExistsError(
-            f"foreign content in init campaign {campaign}: {state_name}"
-        )
-    children = {entry.name: entry for entry in _entries(path)}
-    if set(children) - {"staging", "generations"}:
-        raise FileExistsError(
-            f"foreign content in init campaign {campaign}: {state_name}"
-        )
-    staging = children.get("staging")
-    if staging is not None:
-        if platform.is_link(staging) or not staging.is_dir() or _entries(staging):
-            raise FileExistsError(
-                f"foreign content in init campaign {campaign}: {state_name}/staging"
-            )
-    generations = children.get("generations")
-    if generations is None:
-        return
-    if platform.is_link(generations) or not generations.is_dir():
-        raise FileExistsError(
-            f"foreign content in init campaign {campaign}: {state_name}/generations"
-        )
-    for generation in _entries(generations):
-        if (
-            platform.is_link(generation)
-            or not generation.is_dir()
-            or re.fullmatch(r"[0-9a-f]{64}", generation.name) is None
-        ):
-            raise FileExistsError(
-                f"foreign content in init campaign {campaign}: {state_name}/generations"
-            )
-        outputs = _entries(generation)
-        if not outputs or any(output.name not in OUTPUT_FILENAMES for output in outputs):
-            raise FileExistsError(
-                f"foreign content in init campaign {campaign}: {state_name}/generations/"
-                f"{generation.name}"
-            )
-        for output in outputs:
-            _regular(
-                output,
-                f"campaigns/{campaign}/{state_name}/generations/"
-                f"{generation.name}/{output.name}",
-            )
 
 
 def _empty_destination(destination: Path, staging: Path) -> None:
@@ -788,16 +504,23 @@ def _declared_archive_files(
 def _durable_preflight(
     directory: Path, expected_artifacts: set[str], campaigns: dict[str, str]
 ) -> None:
-    for method, name in campaigns.items():
+    for name in campaigns.values():
         root = directory / "campaigns" / name
         if not root.exists():
             continue
         plan = root / "plan.parquet"
         if not plan.exists():
-            if _entries(root):
+            names = [entry.name for entry in _entries(root)]
+            if names == [TECHNICAL_DIRECTORY]:
+                # A first plan that was interrupted leaves only its technical state.
+                _init_campaign_allowed(root, set())
+            elif names:
                 raise FileExistsError(f"init campaign {name} has state without a plan")
             continue
-        _regular(plan, f"campaigns/{name}/plan.parquet")
+        if not owned_regular(plan):
+            raise FileExistsError(
+                f"foreign content in init campaign {name}: plan.parquet"
+            )
         try:
             run_ids = set(read_parquet(plan, columns=["runId"])["runId"].to_pylist())
         except Exception as error:
@@ -807,7 +530,7 @@ def _durable_preflight(
             for run_id in run_ids
         ):
             raise FileExistsError(f"invalid init campaign plan: {name}")
-        _init_campaign_allowed(root, run_ids, method, expected_artifacts)
+        _init_campaign_allowed(root, run_ids, expected_artifacts)
 
 
 def init_from_inputs(
@@ -928,7 +651,7 @@ def init_from_inputs(
         # Starters first: a renamed campaign is an init input change, not a
         # foreign campaign folder.
         missing, kept, effective = _generated_files(absolute, expected)
-        _preflight_campaigns(absolute, campaigns)
+        _preflight_campaigns(absolute)
         if not regenerate_data_manifest:
             _validate_project_manifest(absolute / "manifest.json")
         # Archives follow the outputs of the starters as they are on disk.

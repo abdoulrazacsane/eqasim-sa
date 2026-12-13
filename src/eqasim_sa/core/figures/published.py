@@ -9,12 +9,13 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from eqasim_sa.core.analysis_publication import ANALYSIS_STATE_DIRECTORY
+from eqasim_sa.core.analysis_publication import MANIFEST_VERSION
+from eqasim_sa.core.campaign_folder import ANALYSIS_DIRECTORY
+from eqasim_sa.core.figures.catalogue import METHODS
 from eqasim_sa.utils.arrow import read_parquet
 
 GENERATION_ID = re.compile(r"[0-9a-f]{64}")
 MANIFEST_NAME = "analysis-generation.json"
-MANIFEST_VERSION = 8
 MANIFEST_LAYOUT = "immutable-generation-v1"
 
 
@@ -60,6 +61,29 @@ def _verified_bytes(role: str, path: Path, expected: str) -> bytes:
     return data
 
 
+def _recorded_method(manifest: dict) -> str | None:
+    try:
+        method = manifest["provenance"]["analysisOptions"]["method"]
+    except (KeyError, TypeError):
+        return None
+    return method if method in METHODS else None
+
+
+def _version_8_advice(method: str) -> str:
+    # These plans seal the sha256 of eqasim-sa itself, and analyze refuses them
+    # with any other eqasim-sa.
+    if method in {"canonical_morris", "multiscramble_sobol"}:
+        return (
+            f"a {method} plan can only be analyzed by the eqasim-sa that made it: "
+            "make a new plan in a new campaign_root, then run and analyze it"
+        )
+    # analyze refuses the execution evidence that 0.5.0 and earlier recorded.
+    return (
+        "rerun analyze; if the runs were made by eqasim-sa 0.5.0 or earlier, "
+        "make a new plan in a new campaign_root, then run and analyze it"
+    )
+
+
 def load_published_analysis(campaign_root: Path) -> PublishedAnalysis:
     campaign_root = Path(campaign_root).resolve()
     manifest_path = campaign_root / MANIFEST_NAME
@@ -68,6 +92,12 @@ def load_published_analysis(campaign_root: Path) -> PublishedAnalysis:
             f"no {MANIFEST_NAME} in {campaign_root}: run `eqasim-sa analyze` first"
         )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    method = _recorded_method(manifest)
+    if manifest.get("version") == 8 and method is not None:
+        raise ValueError(
+            "unsupported analysis manifest: version 8 was written by an earlier "
+            f"eqasim-sa; {_version_8_advice(method)}"
+        )
     if (
         manifest.get("version") != MANIFEST_VERSION
         or manifest.get("layout") != MANIFEST_LAYOUT
@@ -86,7 +116,7 @@ def load_published_analysis(campaign_root: Path) -> PublishedAnalysis:
             f"unsupported analysis manifest: invalid generationId {generation_id!r}"
         )
     generation_root = (
-        campaign_root / ANALYSIS_STATE_DIRECTORY / "generations" / generation_id
+        campaign_root / ANALYSIS_DIRECTORY / "generations" / generation_id
     ).resolve()
     outputs: dict[str, Path] = {}
     hashes: dict[str, str] = {}
@@ -95,7 +125,7 @@ def load_published_analysis(campaign_root: Path) -> PublishedAnalysis:
         if not path.is_relative_to(generation_root):
             raise ValueError(
                 f"unsupported analysis manifest: {role} path {entry['path']!r} is not "
-                f"inside {ANALYSIS_STATE_DIRECTORY}/generations/{generation_id}/"
+                f"inside {ANALYSIS_DIRECTORY}/generations/{generation_id}/"
             )
         outputs[role] = path
         hashes[role] = entry["sha256"]

@@ -198,7 +198,7 @@ def test_failure_after_first_staged_artifact_leaves_no_partial_archive(
 
     assert result.status == "failed"
     assert not (campaign / "archives" / result.run_id).exists()
-    assert not tuple((campaign / "archives").glob(".s????????"))
+    assert not tuple((campaign / "archives").glob(".s*"))
     assert not (campaign / "runs" / f"{result.run_id}.parquet").exists()
 
 
@@ -634,7 +634,7 @@ def test_run_file_is_published_last_and_archive_failure_is_incomplete(
     assert failed.status == "failed"
     assert not (tmp_path / "broken" / "runs" / f"{failed.run_id}.parquet").exists()
     assert not (tmp_path / "broken" / "archives" / failed.run_id).exists()
-    assert not tuple((tmp_path / "broken" / "archives").glob(".s????????"))
+    assert not tuple((tmp_path / "broken" / "archives").glob(".s*"))
 
 
 @pytest.mark.parametrize("failure", ["archive", "run", "enospc"])

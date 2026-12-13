@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from eqasim_sa.adapters.application import init_from_inputs
+from eqasim_sa.adapters.project_init import init_from_inputs
 from eqasim_sa.adapters.data_manifest import generate_data_manifest
 from eqasim_sa.adapters.eqasim.source_fingerprint import model_source_sha256
 from eqasim_sa.adapters.execution_seal import create_execution_seal

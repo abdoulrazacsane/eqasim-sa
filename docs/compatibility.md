@@ -10,6 +10,13 @@ eqasim folder, reads the project file `eqasim-sa.yml`, and names configurations
 as `uv run eqasim-sa plan 01-grid`. The Python parser and analysis code are authoritative. There is no backward compatibility:
 only the current formats are read, and nothing is migrated.
 
+## Public interface
+
+The command line and its JSON output, the YAML files (`eqasim-sa.yml` and the
+meta-configurations), and the published file formats (plans, run archives,
+analysis generations) are the public interface of `eqasim-sa`. The Python
+modules are internal and may change without notice.
+
 ## Command line
 
 0.5.0 changed the command line only; the meta-configurations, plans, run
@@ -70,7 +77,7 @@ migration between plan versions.
 
 ## Analysis and claim matrix
 
-Every analysis writes `analysis-generation.json` version 8 (with
+Every analysis writes `analysis-generation.json` version 9 (with
 `provenance.analyses` and `provenance.analysisEnvironments`), `captured-run-set.json` schema version 2 (with
 `analyses` in each run), and `governed-report.json` version 1.
 For a scientific v3 analysis, `provenance.numericalEngine` is exactly the
@@ -129,7 +136,8 @@ excluded from FP/FF decision ranks.
 backend (the GitHub Actions CI workflow `.github/workflows/tests.yml` runs the
 test suite on Ubuntu,
 macOS, and Windows with Python 3.13 and 3.14, and no Windows or macOS result is
-claimed until CI has run); `slurm` is Linux only.
+claimed until CI has run); `slurm` is Linux only and has not been validated on
+a real cluster.
 Plans and their evidence use exactly the domains below:
 
 | Domain | Current |
@@ -192,6 +200,7 @@ Nantes protocol has been planned or executed.
 
 | Release | Python | Plan schemas read/written | Analysis manifest | Migration |
 | --- | --- | --- | --- | --- |
+| Unreleased | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v9 | rerun `analyze`; new plan if the runs were made by 0.5.0 or earlier, and always for `canonical_morris` and `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.1 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
 | 0.5.0 | `>=3.13` | plan schemas v1/v2/v3; scientific design v3 only | v8 | none |
