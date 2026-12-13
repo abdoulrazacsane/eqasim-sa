@@ -2,7 +2,7 @@
 
 [English](../docs/compatibility.md) | **Français**
 
-Cette page décrit `eqasim-sa` 0.6.0 ; le [journal des modifications](../CHANGELOG.md)
+Cette page décrit `eqasim-sa` 0.7.0 ; le [journal des modifications](../CHANGELOG.md)
 liste ses changements depuis la 0.3.0, parmi lesquels
 les facteurs structurés, le modèle eqasim identifié sans Git, les scripts
 d'analyse, `show-config`, `plot` et, en 0.5.0, l'usage à la manière de synpp :
@@ -52,6 +52,15 @@ la figure `by-level` ; les tables et colonnes existantes ne changent pas. Elle
 garde la ligne de commande et les formats de plan et de run ; comme la version
 d'eqasim-sa fait partie du contexte, une campagne planifiée avec la 0.5.1 n'est
 pas reprise par la 0.6.0.
+
+La 0.7.0 publie le manifeste d'analyse v9, où chaque sortie est déclarée une
+seule fois ; le JSON affiché par `analyze` nomme les sorties par rôle
+(`outputs.<role>`). Elle refuse un indicateur `sobol` constant, analyse les
+campagnes `sobol` à facteur structuré et refuse plus de 1024 niveaux pour
+`canonical_morris`. Elle garde les formats de plan et de run ; comme la version
+d'eqasim-sa fait partie du contexte, une campagne planifiée avec la 0.6.0 n'est
+pas reprise par la 0.7.0. La matrice de version ci-dessous indique quand
+relancer `analyze` ou faire un nouveau plan.
 
 ## Matrice des plans et méthodes
 
@@ -219,7 +228,7 @@ protocole Nantes réel a été planifié ou exécuté.
 
 | Version | Python | Schémas de plan lus/écrits | Manifeste d'analyse | Migration |
 | --- | --- | --- | --- | --- |
-| Non publiée | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v9 | relancer `analyze` ; nouveau plan si les runs ont été faits par 0.5.0 ou une version antérieure, et toujours pour `canonical_morris` et `multiscramble_sobol` |
+| 0.7.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v9 | relancer `analyze` ; nouveau plan si les runs ont été faits par 0.5.0 ou une version antérieure, et toujours pour `canonical_morris` et `multiscramble_sobol` |
 | 0.6.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.1 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
 | 0.5.0 | `>=3.13` | schémas de plan v1/v2/v3 ; design scientifique v3 uniquement | v8 | aucune |
