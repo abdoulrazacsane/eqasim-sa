@@ -130,26 +130,10 @@ def _estimate_state(
         tuple(observations),
         target.execution.workers,
         method,
-        (
-            METHODS[method].cost(target_design).inputs
-            if method in METHODS
-            else _unregistered_inputs(target, method)
-        ),
+        METHODS[method].cost(target_design).inputs,
     )
     durable = target_plan_state.size + target_durable
     return payload, target, target_specs, durable
-
-
-def _unregistered_inputs(meta, method: str) -> dict | None:  # type: ignore[no-untyped-def]
-    """Formula inputs of a method that is not in ``METHODS`` yet."""
-
-    if method == "multiscramble_sobol":
-        return {
-            "D": len(meta.factors) + 1,
-            "N": meta.base_sample_sizes[-1],
-            "S": len(meta.scramble_seeds),
-        }
-    return None
 
 
 def estimate_from_meta_config(path: Path, calibration_paths: tuple[Path, ...]) -> dict:

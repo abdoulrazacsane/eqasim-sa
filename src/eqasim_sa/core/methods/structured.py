@@ -9,6 +9,13 @@ FIXED = ("designId", "method", "role", "runId", "seed", "contextHash")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+def plan_schema_version(structured: object, otherwise: bytes) -> bytes:
+    """The schema version of a plan: 3 when it has structured factors, whatever
+    its method, and ``otherwise`` without any."""
+
+    return b"3" if structured else otherwise
+
+
 def _structured_json(value: dict[str, dict[str, list[str]]]) -> bytes:
     ordered = {name: value[name] for name in sorted(value)}
     return json.dumps(

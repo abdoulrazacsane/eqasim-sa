@@ -15,6 +15,7 @@ from eqasim_sa.core.methods.design import GridDesign
 from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
 from eqasim_sa.core.methods.structured import (
     FIXED,
+    plan_schema_version,
     validate_structured_plan_metadata,
 )
 
@@ -97,7 +98,7 @@ class Grid:
 
     def seal(self, design: GridDesign, names: tuple[str, ...]) -> Sealed:
         return Sealed(
-            b"3" if design.structured_factors else b"1",
+            b"1",
             {},
             _Definition(
                 names, tuple(design.factors[name] for name in names), design.seeds
@@ -158,8 +159,7 @@ def _validate_plan(plan: pa.Table, structured: bool) -> None:
     if (
         set(metadata) != required
         or metadata.get(b"canonicalizationVersion") != b"1"
-        or metadata.get(b"planSchemaVersion")
-        != (b"3" if structured else b"1")
+        or metadata.get(b"planSchemaVersion") != plan_schema_version(structured, b"1")
     ):
         raise ValueError("Grid plan metadata is missing or unsupported")
     validate_outputs_declaration(metadata[b"outputsDeclaration"])

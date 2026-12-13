@@ -29,6 +29,13 @@ def test_unknown_method_is_rejected():
         applicable_figures("tornado", frozenset())
 
 
+def test_a_method_that_is_not_a_text_is_rejected():
+    """A damaged manifest may name a list."""
+
+    with pytest.raises(ValueError, match=r"^unsupported method \['grid'\]; supported: grid, "):
+        applicable_figures(["grid"], frozenset())
+
+
 def test_select_empty_means_all_applicable_and_requested_subset():
     roles = frozenset({"outputSummary", "sensitivity"})
     assert [f.name for f in select_figures("sobol", roles, ())] == ["output-summary", "sobol-indices"]

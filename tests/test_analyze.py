@@ -30,10 +30,8 @@ from eqasim_sa.core.analyze import (
     analyze,
 )
 from eqasim_sa.core.methods.registry import METHODS
-from eqasim_sa.core.methods.multiscramble_sobol import (
-    _finite_population_variance,
-    _multiscramble_sobol_tables,
-)
+from eqasim_sa.core.methods.method import OpenedPlan
+from eqasim_sa.core.methods.multiscramble_sobol import _finite_population_variance
 from eqasim_sa.core.methods.sobol import (
     _sobol_bootstrap,
     _sobol_estimates,
@@ -890,6 +888,23 @@ def test_sobol_bootstrap_caps_precede_qmc_artifact_capture_and_indicators(
     assert not (root / "analysis").exists()
 
 
+def _open_multiscramble(plan: pa.Table, confidence_level: float) -> OpenedPlan:
+    return METHODS["multiscramble_sobol"].open(
+        plan, _AnalysisOptions(None, confidence_level, None, None)
+    )
+
+
+def _multiscramble_tables(
+    plan: pa.Table, rows: list[tuple[str, str, float]], confidence_level: float
+) -> list[pa.Table]:
+    """The indices, then the estimates of each scramble, the convergence and the
+    diagnostics."""
+
+    outputs = _open_multiscramble(plan, confidence_level).tables(rows).outputs
+    roles = ("sensitivity", "byScramble", "convergence", "diagnostics")
+    return [outputs[role] for role in roles]
+
+
 @pytest.mark.usefixtures("synthetic_indicator")
 def test_multiscramble_descriptive_only_publishes_partial_campaign_without_inference(
     tmp_path: Path,
@@ -986,10 +1001,8 @@ def test_multiscramble_analyzer_revalidates_sealed_stopping_contract(
     ).encode()
 
     with pytest.raises(ValueError, match=message):
-        _multiscramble_sobol_tables(
-            plan.replace_schema_metadata(metadata),
-            [],
-            design.confidence_level,
+        _open_multiscramble(
+            plan.replace_schema_metadata(metadata), design.confidence_level
         )
 
 
@@ -1011,10 +1024,8 @@ def test_multiscramble_analyzer_rejects_v3_numerical_contract_tampering(
     ).encode()
 
     with pytest.raises(ValueError, match="sealed settings"):
-        _multiscramble_sobol_tables(
-            plan.replace_schema_metadata(metadata),
-            [],
-            design.confidence_level,
+        _open_multiscramble(
+            plan.replace_schema_metadata(metadata), design.confidence_level
         )
 
 
@@ -1226,7 +1237,7 @@ def test_multiscramble_uses_independent_estimates_student_t_and_diagnostics(
         "eqasim_sa.core.methods.sobol._sobol_bootstrap",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("bootstrap called")),
     )
-    indices, by_scramble, convergence, diagnostics = _multiscramble_sobol_tables(
+    indices, by_scramble, convergence, diagnostics = _multiscramble_tables(
         plan, rows, design.confidence_level
     )
 
@@ -1319,8 +1330,8 @@ def test_multiscramble_indices_are_invariant_for_low_amplitude_outputs(
         for run_id, row in {row["runId"]: row for row in plan.to_pylist()}.items()
     ]
 
-    baseline = _multiscramble_sobol_tables(plan, rows, design.confidence_level)
-    scaled = _multiscramble_sobol_tables(
+    baseline = _multiscramble_tables(plan, rows, design.confidence_level)
+    scaled = _multiscramble_tables(
         plan,
         [(run_id, indicator, value * 1e-12) for run_id, indicator, value in rows],
         design.confidence_level,
@@ -1387,13 +1398,13 @@ def test_multiscramble_table_cell_cap_precedes_analyzer_salib_allocation(
     ).encode()
     damaged = plan.replace_schema_metadata(metadata)
     monkeypatch.setattr(
-        "eqasim_sa.core.methods.multiscramble_sobol.sobol_unit_positions",
+        "eqasim_sa.core.sensitivity.sobol_unit_positions",
         lambda *args, **kwargs: (_ for _ in ()).throw(
             AssertionError("SALib sample allocated")
         ),
     )
     with pytest.raises(ValueError, match="table cells"):
-        _multiscramble_sobol_tables(damaged, [], design.confidence_level)
+        _open_multiscramble(damaged, design.confidence_level)
 
 
 def test_multiscramble_ff_classifies_only_the_primary_indicator(tmp_path: Path) -> None:
@@ -1411,7 +1422,7 @@ def test_multiscramble_ff_classifies_only_the_primary_indicator(tmp_path: Path) 
     rows = primary_rows + [
         (run_id, "diagnostic", value + 0.5) for run_id, _, value in primary_rows
     ]
-    indices, _, convergence, _ = _multiscramble_sobol_tables(
+    indices, _, convergence, _ = _multiscramble_tables(
         plan, rows, design.confidence_level
     )
     final = {
@@ -1460,8 +1471,8 @@ def test_multiscramble_analyzer_rejects_tampered_ff_tolerance_above_one(
     ).encode()
 
     with pytest.raises(ValueError, match=r"variance-share tolerance in \[0,1\]"):
-        _multiscramble_sobol_tables(
-            plan.replace_schema_metadata(metadata), [], design.confidence_level
+        _open_multiscramble(
+            plan.replace_schema_metadata(metadata), design.confidence_level
         )
 
 

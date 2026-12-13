@@ -24,8 +24,8 @@ from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters import application
 from eqasim_sa.adapters.application import analyze_from_meta_config, plan_from_meta_config
 from eqasim_sa.adapters.worker import Indexed, WorkerBatch
-from eqasim_sa.core.analyze import analyze
-from eqasim_sa.core.methods.multiscramble_sobol import _multiscramble_sobol_tables
+from eqasim_sa.core.analyze import _AnalysisOptions, analyze
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.ledger import RunRecord
 from eqasim_sa.core.plan import DiscreteOATDesign, GridDesign, SobolDesign, build_plan, load_run_specs
 from eqasim_sa.core.run import RunResult, RunSpec, compute_run_id
@@ -941,7 +941,9 @@ def test_multiscramble_direct_analysis_rejects_payload_only_tampering(
     damaged = table.replace_schema_metadata(metadata)
 
     with pytest.raises(ValueError, match="multi-scramble Sobol|structured|designId"):
-        _multiscramble_sobol_tables(damaged, [], design.confidence_level)
+        METHODS["multiscramble_sobol"].open(
+            damaged, _AnalysisOptions(None, design.confidence_level, None, None)
+        )
 
 
 def test_unstructured_plan_keeps_v1_schema_and_exact_bytes(tmp_path: Path) -> None:

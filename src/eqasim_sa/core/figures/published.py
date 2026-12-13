@@ -11,7 +11,7 @@ import pyarrow as pa
 
 from eqasim_sa.core.analysis_publication import MANIFEST_VERSION
 from eqasim_sa.core.campaign_folder import ANALYSIS_DIRECTORY
-from eqasim_sa.core.figures.catalogue import METHODS
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.utils.arrow import read_parquet
 
 GENERATION_ID = re.compile(r"[0-9a-f]{64}")
@@ -66,7 +66,7 @@ def _recorded_method(manifest: dict) -> str | None:
         method = manifest["provenance"]["analysisOptions"]["method"]
     except (KeyError, TypeError):
         return None
-    return method if method in METHODS else None
+    return method if isinstance(method, str) and method in METHODS else None
 
 
 def _version_8_advice(method: str) -> str:

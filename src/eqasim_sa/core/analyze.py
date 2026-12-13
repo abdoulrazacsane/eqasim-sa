@@ -1,6 +1,5 @@
 """Analyze complete campaign snapshots and prepare governed results."""
 
-import json
 import math
 import os
 import stat
@@ -23,11 +22,7 @@ from eqasim_sa.core.indicators import (
     analysis_identity,
     indicator_definition_sha256,
 )
-from eqasim_sa.core.methods.levels import level_tables
-from eqasim_sa.core.methods.method import Method, MethodTables, OpenedPlan
-from eqasim_sa.core.methods.multiscramble_sobol import (
-    _multiscramble_sobol_tables,
-)
+from eqasim_sa.core.methods.method import Method
 from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.methods.structured import (
     validate_structured_plan_metadata,
@@ -130,26 +125,6 @@ def _check_request(
     method.validate_options(options)
 
 
-def _check_unregistered_request(
-    method: str,
-    seed_role: str,
-    indicators: Sequence[Indicator],
-    options: _AnalysisOptions,
-) -> None:
-    """``_check_request`` for a method that is not in ``METHODS`` yet."""
-
-    if method == "multiscramble_sobol" and seed_role != "factor":
-        raise ValueError("Sobol requires seed_role factor")
-    if method == "multiscramble_sobol" and not indicators:
-        raise ValueError("Sobol requires at least one indicator")
-    if method == "multiscramble_sobol" and (
-        type(options.confidence_level) is not float
-        or not math.isfinite(options.confidence_level)
-        or not 0 < options.confidence_level < 1
-    ):
-        raise ValueError("multiscramble_sobol confidence_level must be a finite float in (0,1)")
-
-
 def _analyze_campaign(
     campaign_root: Path,
     indicators: Sequence[Indicator],
@@ -174,8 +149,6 @@ def _analyze_campaign(
     registered = METHODS.get(method)
     if registered is not None:
         _check_request(registered, seed_role, indicators, options)
-    else:
-        _check_unregistered_request(method, seed_role, indicators, options)
     if seed_role not in {"replication", "factor"}:
         raise ValueError("seed_role must be replication or factor")
     if (
@@ -201,24 +174,14 @@ def _analyze_campaign(
         if "method" in plan_table.column_names
         else set()
     )
-    if (
-        len(methods) != 1
-        or (registered is None and method not in _UNREGISTERED_METHODS)
-        or methods != {method}
-    ):
+    if registered is None or methods != {method}:
         actual = next(iter(methods), "missing") if len(methods) <= 1 else "mixed"
         raise ValueError(
             f"plan method {actual} is incompatible with requested method {method}"
         )
-    if (
-        registered is None or registered.requires_complete
-    ) and completeness_threshold != 1.0:
+    if registered.requires_complete and completeness_threshold != 1.0:
         raise ValueError(f"{method.title()} completeness_threshold must equal 1.0")
-    opened: OpenedPlan = (
-        registered.open(plan_table, options)
-        if registered is not None
-        else _open_unregistered(plan_table, method, options, structured_factors)
-    )
+    opened = registered.open(plan_table, options)
     sealed_scientific_contract = opened.scientific_contract
     indicator_identities = tuple(_current_indicator_identities(indicators))
     analysis_software = read_software_identity()
@@ -475,58 +438,6 @@ def _validate_scientific_indicator_definitions(
         raise ValueError(
             "current primary indicator definition does not match the sealed scientific plan"
         )
-
-
-# The methods that are not in ``METHODS`` yet, and what ``analyze`` does for them.
-_UNREGISTERED_METHODS = frozenset({"multiscramble_sobol"})
-
-
-def _open_unregistered(
-    plan: pa.Table,
-    method: str,
-    options: _AnalysisOptions,
-    structured_factors: dict[str, dict[str, list[str]]],
-) -> OpenedPlan:
-    """Validate every sealed row before run-state or indicator access."""
-
-    _multiscramble_sobol_tables(plan, [], options.confidence_level, structured_factors)
-    design = json.loads(plan.schema.metadata[b"multiScrambleSobolDesign"])
-    return _UnregisteredPlan(
-        design["scientificContract"],
-        design["numericalEngine"],
-        plan,
-        method,
-        options,
-        structured_factors,
-    )
-
-
-@dataclass(frozen=True)
-class _UnregisteredPlan:
-    scientific_contract: dict | None
-    numerical_engine: dict | None
-    plan: pa.Table
-    method: str
-    options: _AnalysisOptions
-    structured_factors: dict[str, dict[str, list[str]]]
-    definition: None = None
-    pilot: bool = False
-
-    def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
-        plan = self.plan
-        indices, by_scramble, convergence, diagnostics = _multiscramble_sobol_tables(
-            plan, observations, self.options.confidence_level, self.structured_factors
-        )
-        outputs: dict[str, pa.Table | bytes] = {
-            "sensitivity": indices,
-            "byScramble": by_scramble,
-            "convergence": convergence,
-            "diagnostics": diagnostics,
-        }
-        outputs["levelSummary"], outputs["varianceShare"] = level_tables(
-            plan, observations, self.method
-        )
-        return MethodTables(outputs, indices, convergence)
 
 
 def _failure_ids(campaign_root: Path, incomplete: set[str]) -> set[str]:

@@ -7,7 +7,7 @@ import os
 import re
 import stat
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -22,7 +22,6 @@ from eqasim_sa.core.campaign_folder import (
     links_are_ours,
     owned_regular,
 )
-from eqasim_sa.core.charter import validate_scientific_stopping
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import OutputDeclaration, validate_output_name
 from eqasim_sa.core.methods.common import (
@@ -30,7 +29,6 @@ from eqasim_sa.core.methods.common import (
     MAX_PLAN_POSITIONS,
     _json,
     design_id,
-    validate_scientific_software_binding,
 )
 from eqasim_sa.core.methods.design import (
     CanonicalMorrisDesign,
@@ -39,18 +37,13 @@ from eqasim_sa.core.methods.design import (
     MultiScrambleSobolDesign,
     SobolDesign,
 )
-from eqasim_sa.core.methods.method import Cost, Position, Sealed
-from eqasim_sa.core.methods.multiscramble_sobol_plan import (
-    MULTISCRAMBLE_SOBOL_DOMAIN,
-    _multiscramble_definition,
-    _multiscramble_sobol_positions,
-    validate_multiscramble_scientific_contract,
-)
+from eqasim_sa.core.methods.method import Cost
 from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.methods.structured import (
     FIXED,
     NAME,
     _structured_json,
+    plan_schema_version,
 )
 from eqasim_sa.core.ledger import RESERVED_COLUMNS
 from eqasim_sa.core.run import (
@@ -136,12 +129,9 @@ def estimate_plan(
         )
     if isinstance(workers, bool) or not isinstance(workers, int) or workers <= 0:
         raise ValueError("workers must be a strictly positive integer")
-    registered = METHODS.get(method)
-    if registered is not None:
-        formula, inputs = registered.formula, formula_inputs
-        registered.check_cost(Cost(inputs, design_positions))
-    else:
-        formula, inputs = _unregistered_formula(design_positions, method, formula_inputs)
+    if method not in METHODS:
+        raise ValueError(f"unsupported estimate method: {method}")
+    METHODS[method].check_cost(Cost(formula_inputs, design_positions))
     count, runs = len(observations), len(set(run_ids))
     durations, durable_bytes, scratch_bytes = zip(*observations)
     mean_duration = sum(durations) / count
@@ -158,8 +148,8 @@ def estimate_plan(
         "status": "estimated",
         "estimateVersion": 2,
         "method": method,
-        "formula": formula,
-        "formulaInputs": inputs,
+        "formula": METHODS[method].formula,
+        "formulaInputs": formula_inputs,
         "designPositions": design_positions,
         "runs": runs,
         "calibrationRuns": count,
@@ -172,25 +162,6 @@ def estimate_plan(
         "estimatedScratchBytes": scratch,
         "error": None,
     }
-
-
-def _unregistered_formula(
-    design_positions: int, method: str, formula_inputs: dict | None
-) -> tuple[str, dict]:
-    """Formula and checked inputs of a method that is not in ``METHODS`` yet."""
-
-    inputs = formula_inputs
-    if method != "multiscramble_sobol":
-        raise ValueError(f"unsupported estimate method: {method}")
-    if (
-        not isinstance(inputs, dict)
-        or set(inputs) != {"D", "N", "S"}
-        or any(type(value) is not int or value <= 0 for value in inputs.values())
-    ):
-        raise ValueError("multi-scramble Sobol formula inputs D, N and S must be positive integers")
-    if design_positions != inputs["S"] * inputs["N"] * (2 * inputs["D"] + 2):
-        raise ValueError("multi-scramble Sobol designPositions must equal S*N*(2*D+2)")
-    return "S*N(2D+2)", inputs
 
 
 def _scalar(name: str, value: object) -> None:
@@ -212,19 +183,8 @@ def _scalar(name: str, value: object) -> None:
 Design = GridDesign | DiscreteOATDesign | CanonicalMorrisDesign | SobolDesign | MultiScrambleSobolDesign
 
 
-def _plan_positions(design: Design, names: tuple[str, ...]) -> int:
-    method = METHODS.get(design.method)
-    if method is not None:
-        return method.cost(design).positions
-    return (
-        len(design.scramble_seeds)
-        * design.base_sample_sizes[-1]
-        * (2 * len(names) + 2)
-    )
-
-
 def _validate_plan_allocation(design: Design, names: tuple[str, ...]) -> None:
-    positions = _plan_positions(design, names)
+    positions = METHODS[design.method].cost(design).positions
     if positions > MAX_PLAN_POSITIONS:
         raise ValueError(
             f"{design.method} allocation exceeds the safe cap of "
@@ -239,9 +199,7 @@ def _validate_plan_allocation(design: Design, names: tuple[str, ...]) -> None:
 
 
 def _validate(design: Design) -> tuple[str, ...]:
-    if design.method not in {
-        "grid", "discrete_oat", "canonical_morris", "sobol", "multiscramble_sobol"
-    }:
+    if design.method not in METHODS:
         raise ValueError(
             "method must be grid, discrete_oat, canonical_morris, sobol or multiscramble_sobol"
         )
@@ -255,14 +213,10 @@ def _validate(design: Design) -> tuple[str, ...]:
         raise TypeError("structured_factors must be a mapping")
     if set(design.structured_factors) - set(names):
         raise ValueError("structured_factors must name declared factors")
-    method = METHODS.get(design.method)
-    if method is not None:
-        method.check_factors(design)
-    if design.method == "multiscramble_sobol" and "seed" in design.factors:
-        raise ValueError("MultiScrambleSobolDesign factors must not contain the special factor seed")
+    method = METHODS[design.method]
+    method.check_factors(design)
     if not names:
         raise ValueError("at least one factor is required")
-    distinct_levels = method is None or method.distinct_levels
     for name in names:
         if (
             type(name) is not str
@@ -277,9 +231,9 @@ def _validate(design: Design) -> tuple[str, ...]:
             _scalar(name, value)
         if len({type(value) for value in values}) != 1:
             raise TypeError(f"factor {name!r} levels must have the same type")
-        if distinct_levels and len(values) < 2:
+        if method.distinct_levels and len(values) < 2:
             raise ValueError(f"factor {name!r} needs two or more values")
-        if distinct_levels and len(set(values)) != len(values):
+        if method.distinct_levels and len(set(values)) != len(values):
             raise ValueError(f"factor {name!r} values must be distinct")
         if name in design.structured_factors:
             configurations = design.structured_factors[name]
@@ -334,66 +288,10 @@ def _validate(design: Design) -> tuple[str, ...]:
     if context_identity.sha256 != design.context_hash:
         raise ValueError("context_hash does not match context_descriptor")
     _outputs_declaration(design)
-    if method is not None:
-        method.check_settings(design)
-        # Before ``validate``, whose computations may be expensive.
-        _validate_plan_allocation(design, names)
-        return method.validate(design)
-    if design.method == "multiscramble_sobol":
-        names = tuple(sorted((*names, "seed")))
-        dimensions = len(names)
-        if not 2 <= dimensions <= 10_600:
-            raise ValueError("multi-scramble Sobol requires 2 to 10600 factors including seed")
-        sizes = design.base_sample_sizes
-        if (
-            not isinstance(sizes, tuple)
-            or not sizes
-            or any(type(value) is not int or value < 2 or value & (value - 1) for value in sizes)
-            or tuple(sorted(set(sizes))) != sizes
-            or any(right != 2 * left for left, right in zip(sizes, sizes[1:]))
-        ):
-            raise ValueError("base_sample_sizes must be sorted powers of two at least 2, each doubling")
-        if (
-            not isinstance(design.scramble_seeds, tuple)
-            or len(design.scramble_seeds) < 4
-            or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in design.scramble_seeds)
-            or len(set(design.scramble_seeds)) != len(design.scramble_seeds)
-        ):
-            raise ValueError("scramble_seeds must contain at least four unique uint64 integers")
-        positions = len(design.scramble_seeds) * sizes[-1] * (2 * dimensions + 2)
-        if positions > 2**63 - 1:
-            raise ValueError("multi-scramble Sobol S*N*(2D+2) must fit in signed int64")
-        _validate_plan_allocation(design, names)
-        if set(design.distributions) != set(names):
-            raise ValueError("distributions must exactly match multi-scramble Sobol factors")
-        for name in names:
-            distribution = design.distributions[name]
-            if (
-                not isinstance(distribution, dict)
-                or set(distribution) != {"family", "transform", "provenance"}
-                or distribution["family"] != "discrete_uniform"
-                or distribution["transform"] != "identity"
-                or not isinstance(distribution["provenance"], str)
-                or not distribution["provenance"]
-            ):
-                raise ValueError(f"distribution for factor {name!r} is invalid")
-        if type(design.confidence_level) is not float or not math.isfinite(design.confidence_level) or not 0 < design.confidence_level < 1:
-            raise ValueError("confidence_level must be a finite float in (0,1)")
-        validate_multiscramble_scientific_contract(
-            design.scientific_contract,
-            {**design.factors, "seed": list(design.seeds)},
-            design.distributions,
-        )
-        validate_scientific_software_binding(
-            design.scientific_contract, design.context_descriptor
-        )
-        validate_scientific_stopping(
-            "multiscramble_sobol",
-            design.scientific_contract["charter"]["stopping"],
-            len(sizes),
-        )
-        return names
-    return names
+    method.check_settings(design)
+    # Before ``validate``, whose computations may be expensive.
+    _validate_plan_allocation(design, names)
+    return method.validate(design)
 
 
 def _outputs_declaration(design: Design) -> bytes:
@@ -430,13 +328,11 @@ def _table(design: Design, names: tuple[str, ...]) -> pa.Table:
                 b"structuredFactors": _structured_json(design.structured_factors),
             }
         )
-    method = METHODS.get(design.method)
-    if method is not None:
-        domain, sealed = method.domain, method.seal(design, names)
-        positions = method.positions(sealed.definition)
-    else:
-        domain, sealed, positions = _unregistered_plan(design, names)
-    metadata[b"planSchemaVersion"] = sealed.schema_version
+    method = METHODS[design.method]
+    sealed = method.seal(design, names)
+    metadata[b"planSchemaVersion"] = plan_schema_version(
+        design.structured_factors, sealed.schema_version
+    )
     metadata.update(sealed.metadata)
     columns = tuple(name for name in names if name != "seed")
     scalar_types = {int: pa.int64(), float: pa.float64(), str: pa.string()}
@@ -446,8 +342,8 @@ def _table(design: Design, names: tuple[str, ...]) -> pa.Table:
         + [scalar_types[type(design.factors[n][0])] for n in columns]
     )
     rows, identifiers, runs, resolved_runs = [], set(), {}, {}
-    for levels, seed, role, preimage in positions:
-        identifier = design_id(domain, preimage)
+    for levels, seed, role, preimage in method.positions(sealed.definition):
+        identifier = design_id(method.domain, preimage)
         if identifier in identifiers:
             raise RuntimeError("designId collision between distinct design positions")
         identifiers.add(identifier)
@@ -493,36 +389,6 @@ def _table(design: Design, names: tuple[str, ...]) -> pa.Table:
         pa.array([row[i] for row in rows], type=kind) for i, kind in enumerate(types)
     ]
     return pa.Table.from_arrays(arrays, schema=schema)
-
-
-def _unregistered_plan(
-    design: Design, names: tuple[str, ...]
-) -> tuple[bytes, Sealed, Iterator[Position]]:
-    """Domain, metadata and rows of a method that is not in ``METHODS`` yet."""
-
-    definition = _multiscramble_definition(design, names)
-    metadata = {
-        b"multiScrambleSobolDesignVersion": b"3",
-        b"multiScrambleSobolDesign": _json(definition),
-    }
-    return (
-        MULTISCRAMBLE_SOBOL_DOMAIN,
-        Sealed(b"3" if design.structured_factors else b"2", metadata, None),
-        _unregistered_positions(
-            names, _multiscramble_sobol_positions(design, names, definition)
-        ),
-    )
-
-
-def _unregistered_positions(
-    names: tuple[str, ...], positions: Iterator[tuple]
-) -> Iterator[Position]:
-    for all_values, role, definition in positions:
-        logical = dict(zip(names, all_values))
-        seed = logical.pop("seed")
-        yield Position(
-            tuple(logical.values()), seed, role, {"design": definition, "role": role}
-        )
 
 
 def resolve_config(
@@ -638,16 +504,10 @@ def load_run_specs(
     if platform.is_link(path) or not path.is_file():
         raise ValueError("plan.parquet must be a regular non-symlink file")
     names = _validate(design)
-    method = METHODS.get(design.method)
-    accepts_reordered_rows = (
-        method.accepts_reordered_rows
-        if method is not None
-        else design.method == "multiscramble_sobol"
-    )
     actual = _read_published_plan(path)
     expected = _table(design, names)
     same = expected.equals(actual)
-    if accepts_reordered_rows and expected.schema.equals(
+    if METHODS[design.method].accepts_reordered_rows and expected.schema.equals(
         actual.schema, check_metadata=True
     ):
         expected_rows = {row["designId"]: row for row in expected.to_pylist()}
@@ -907,13 +767,9 @@ def build_plan(design: Design) -> PlanResult:
     """Create or verify an immutable deterministic plan for a campaign."""
 
     names = _validate(design)
-    design_positions = _plan_positions(design, names)
-    method = METHODS.get(design.method)
-    if method is not None:
-        scientific, label = method.scientific, method.label
-    else:
-        scientific, label = True, design.method
-    if scientific:
+    method = METHODS[design.method]
+    design_positions = method.cost(design).positions
+    if method.scientific:
         try:
             budget = design.scientific_contract["charter"]["budget"]
             allowed = _available_scientific_runs(
@@ -923,7 +779,7 @@ def build_plan(design: Design) -> PlanResult:
             raise ValueError("scientific_contract must contain charter budget") from error
         if allowed == 0 or design_positions > allowed:
             raise ValueError(
-                f"{label} design positions {design_positions} "
+                f"{method.label} design positions {design_positions} "
                 f"exceed scientific execution budget {allowed}"
             )
     candidate = _table(design, names)

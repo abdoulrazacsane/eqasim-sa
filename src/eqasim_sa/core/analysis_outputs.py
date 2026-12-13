@@ -2,7 +2,7 @@
 
 from typing import Mapping
 
-from eqasim_sa.core.figures.catalogue import METHODS
+from eqasim_sa.core.methods.registry import METHODS
 
 
 def _same_file(filename: str, *methods: str) -> dict[str, str]:

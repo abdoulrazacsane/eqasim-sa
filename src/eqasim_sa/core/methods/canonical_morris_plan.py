@@ -84,6 +84,14 @@ def _canonical_replication_seed(
     return unsigned if unsigned < 2**63 else unsigned - 2**64
 
 
+class SeedCollision(RuntimeError):
+    """Two blocks derive the same replication seed."""
+
+
+class UnchangedStep(ValueError):
+    """A step of a trajectory does not change exactly one value of the supports."""
+
+
 @dataclass(frozen=True)
 class CanonicalMorrisDefinition:
     """What draws the positions, and what their ``designId`` binds.
@@ -230,7 +238,7 @@ def _canonical_morris_positions(
                 if before != after
             ]
             if len(changed) != 1:
-                raise ValueError(
+                raise UnchangedStep(
                     "canonical Morris mapped step endpoints must differ in exactly one factor"
                 )
         for replication, base_seed in enumerate(design["replicationBaseSeeds"]):
@@ -238,7 +246,7 @@ def _canonical_morris_positions(
                 design_seed, base_seed, trajectory_id, replication
             )
             if seed in actual_seeds:
-                raise RuntimeError("canonical Morris derived seed collision between blocks")
+                raise SeedCollision("canonical Morris derived seed collision between blocks")
             actual_seeds.add(seed)
             for rank, values in enumerate(mapped):
                 role = trajectory_role(

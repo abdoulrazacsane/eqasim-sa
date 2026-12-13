@@ -30,6 +30,7 @@ from eqasim_sa.core.methods.sobol_plan import (
 )
 from eqasim_sa.core.methods.structured import (
     FIXED,
+    plan_schema_version,
     validate_structured_factor_supports,
     validate_structured_plan_metadata,
 )
@@ -147,7 +148,7 @@ class Sobol:
         structured = design.structured_factors
         sealed = {**drawn, "structuredFactors": structured} if structured else drawn
         return Sealed(
-            b"3" if structured else b"1",
+            b"1",
             {b"sobolDesignVersion": b"1", b"sobolDesign": _json(sealed)},
             SobolDefinition(drawn),
         )
@@ -333,7 +334,7 @@ def _sealed_definition(
         required |= {b"structuredFactorsVersion", b"structuredFactors"}
     if (
         set(metadata) != required
-        or metadata.get(b"planSchemaVersion") != (b"3" if structured else b"1")
+        or metadata.get(b"planSchemaVersion") != plan_schema_version(structured, b"1")
         or metadata.get(b"canonicalizationVersion") != b"1"
         or metadata.get(b"sobolDesignVersion") != b"1"
     ):

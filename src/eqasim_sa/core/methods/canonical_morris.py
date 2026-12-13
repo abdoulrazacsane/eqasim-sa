@@ -23,6 +23,8 @@ from eqasim_sa.core.methods.canonical_morris_plan import (
     MAX_CANONICAL_MORRIS_CANDIDATES,
     MAX_CANONICAL_MORRIS_DISTANCE_TERMS,
     CanonicalMorrisDefinition,
+    SeedCollision,
+    UnchangedStep,
     _canonical_definition,
     _canonical_morris_positions,
     _selected_trajectories,
@@ -619,9 +621,9 @@ def _sealed_positions(definition: CanonicalMorrisDefinition) -> Iterator[Positio
 
     try:
         yield from _canonical_morris_positions(definition)
-    except RuntimeError as error:
+    except SeedCollision as error:
         raise ValueError("canonical Morris derived seed collision between blocks") from error
-    except ValueError as error:
+    except UnchangedStep as error:
         raise ValueError(
             "canonical Morris mapped step must change exactly its named factor"
         ) from error

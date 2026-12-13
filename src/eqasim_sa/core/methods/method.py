@@ -20,8 +20,8 @@ class Position(NamedTuple):
 class Sealed:
     """What a method adds to the metadata of its plan.
 
-    ``schema_version`` is 3 when the design has structured factors, whatever the
-    method. The common code seals the structured factors themselves.
+    ``schema_version`` is the one of a plan without structured factors. The common
+    code seals the structured factors, and the version that announces them.
     """
 
     schema_version: bytes
@@ -51,7 +51,12 @@ class MethodTables:
 
 
 class OpenedPlan(Protocol):
-    """A sealed plan, read again and validated. Its attributes are read-only."""
+    """A sealed plan, read again and validated. Its attributes are read-only.
+
+    So are their contents: ``definition``, ``scientific_contract`` and
+    ``numerical_engine`` may be parts of one sealed design, which ``tables`` reads
+    and the analysis publishes. A caller that needs another value copies them.
+    """
 
     @property
     def definition(self) -> object:
