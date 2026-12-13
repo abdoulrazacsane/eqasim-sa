@@ -175,6 +175,7 @@ def test_scientific_run_refuses_no_seal_before_design_or_simulation(
     meta = meta_config(
         charter=scientific_charter(tmp_path / "charter"),
         execution=execution(data_path=None),
+        meta_config_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
     )
     loads(monkeypatch, meta)
     monkeypatch.setattr(

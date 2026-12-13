@@ -1162,6 +1162,7 @@ def test_sobol_capacity_warning_is_exact_and_precedes_backend_submission(
         outputs=PERSONS,
         factors={"a": [1, 2]},
         seeds=(1, 2),
+        meta_config_sha256=hashlib.sha256(meta_path.read_bytes()).hexdigest(),
     )
     loads(monkeypatch, meta)
     monkeypatch.setattr(planned_campaign, "_design", lambda *args: object())
@@ -1232,6 +1233,7 @@ def test_sobol_capacity_warning_is_absent_when_work_fits_or_is_complete(
         execution=execution(workers=2),
         outputs=PERSONS,
         seeds=(1, 2),
+        meta_config_sha256=hashlib.sha256(meta_path.read_bytes()).hexdigest(),
     )
     loads(monkeypatch, meta)
     monkeypatch.setattr(planned_campaign, "_design", lambda *args: object())
@@ -1720,6 +1722,27 @@ def test_run_refuses_resume_on_another_machine_before_execution(
     with pytest.raises(ValueError, match="prepare a new campaign on this machine"):
         run_from_meta_config(meta)
     assert not runs[0].exists()
+
+
+def test_run_on_another_machine_deletes_no_leftover_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    meta, _ = _completed_spy_campaign(tmp_path, monkeypatch)
+    missing, completed = sorted((tmp_path / "campaign" / "runs").glob("*.parquet"))
+    missing.unlink()
+    archives = tmp_path / "campaign" / "archives"
+    leftover = archives / f".b{completed.stem}-0a1b2c3d"
+    shutil.copytree(archives / completed.stem, leftover)
+    files = {path.name: path.read_bytes() for path in leftover.iterdir()}
+    with monkeypatch.context() as patch:
+        patch.setenv("EQASIM_RUNTIME_OTHER", "machine")
+        with pytest.raises(ValueError, match="prepare a new campaign on this machine"):
+            run_from_meta_config(meta)
+    assert files
+    assert {path.name: path.read_bytes() for path in leftover.iterdir()} == files
+    # The machine of the campaign does delete it.
+    assert run_from_meta_config(meta)["completed"] == 1
+    assert not leftover.exists()
 
 
 def test_analysis_does_not_compare_to_local_machine(

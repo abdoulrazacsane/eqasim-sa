@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import shutil
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -97,7 +98,8 @@ def test_the_use_chooses_how_the_configuration_is_read(
 ) -> None:
     path = tmp_path / "meta.yml"
     path.write_text("sealed\n", encoding="utf-8")
-    meta, seen = meta_config(), []
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    meta, seen = meta_config(meta_config_sha256=digest), []
     monkeypatch.setattr(
         planned_campaign,
         "load_meta_config",
@@ -113,10 +115,11 @@ def test_run_refuses_a_configuration_that_changes_while_it_is_read(
 ) -> None:
     path = tmp_path / "meta.yml"
     path.write_text("sealed\n", encoding="utf-8")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
 
     def load(path: Path, **options: object):  # type: ignore[no-untyped-def]
         path.write_text("changed\n", encoding="utf-8")
-        return meta_config()
+        return meta_config(meta_config_sha256=digest)
 
     monkeypatch.setattr(planned_campaign, "load_meta_config", load)
 
@@ -124,6 +127,35 @@ def test_run_refuses_a_configuration_that_changes_while_it_is_read(
         RuntimeError, match="^meta-config changed while preparing execution$"
     ):
         PlannedCampaign.open(path, Use.RUN)
+
+
+def test_run_refuses_a_configuration_changed_and_changed_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A SLURM worker would refuse, after submission, the digest of other bytes."""
+
+    path, _ = _completed_spy_campaign(tmp_path, monkeypatch)
+    marker = sorted((tmp_path / "campaign" / "runs").glob("*.parquet"))[0]
+    marker.unlink()
+    first, real = path.read_bytes(), planned_campaign.load_meta_config
+
+    def load(path: Path, **options: object):  # type: ignore[no-untyped-def]
+        path.write_bytes(first + b"# other bytes\n")
+        try:
+            return real(path, **options)
+        finally:
+            path.write_bytes(first)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(planned_campaign, "load_meta_config", load)
+        with pytest.raises(
+            RuntimeError, match="^meta-config changed while preparing execution$"
+        ):
+            run_from_meta_config(path)
+
+    assert path.read_bytes() == first
+    assert not marker.exists()
+    assert run_from_meta_config(path)["completed"] == 1
 
 
 def test_only_run_follows_a_link_to_the_configuration(tmp_path: Path) -> None:
@@ -187,6 +219,51 @@ def test_check_reads_the_plan_again_to_estimate(
     }
     assert set(failed) == {"diskSpace"}
     assert "mismatch" in failed["diskSpace"]
+
+
+def test_check_requires_only_the_bytes_that_are_not_stored_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, _ = _completed_spy_campaign(tmp_path, monkeypatch)
+    campaign = tmp_path / "campaign"
+    missing, completed = sorted((campaign / "runs").glob("*.parquet"))
+    missing.unlink()
+    stored = (campaign / "plan.parquet", completed) + tuple(
+        (campaign / "archives" / completed.stem).iterdir()
+    )
+
+    payload = check_from_meta_config(path, (), False)
+
+    assert payload["requiredDiskBytes"] > 0
+    assert payload["requiredDiskBytes"] == payload["estimatedDiskBytes"] - sum(
+        item.stat().st_size for item in stored
+    )
+
+
+def test_check_reads_every_configuration_within_its_time_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = []
+    # The target last: the variables that its runs saw are still set for the check.
+    for name in ("calibration", "target"):
+        (tmp_path / name).mkdir()
+        paths.insert(0, _completed_spy_campaign(tmp_path / name, monkeypatch)[0])
+    real, deadlines = planned_campaign.load_meta_config, {}
+
+    def load(path: Path, **options):  # type: ignore[no-untyped-def]
+        deadlines[path] = options["deadline"]
+        return real(path, **options)
+
+    monkeypatch.setattr(planned_campaign, "load_meta_config", load)
+
+    started = time.monotonic()
+    payload = check_from_meta_config(paths[0], (paths[1],), False)
+
+    assert payload["status"] == "valid"
+    assert list(deadlines) == paths
+    assert None not in deadlines.values()
+    assert len(set(deadlines.values())) == 1
+    assert started + 55 <= deadlines[paths[0]] <= time.monotonic() + 55
 
 
 def test_campaign_without_execution_block(tmp_path: Path) -> None:

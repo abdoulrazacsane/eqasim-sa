@@ -117,6 +117,9 @@ In detail:
 - When a design built directly in Python has several mistakes, another one may be
   reported first: the settings of a method are checked together, before the size
   of the design. The command line reports the same one as before.
+- `run` now refuses at once, with "meta-config changed while preparing
+  execution", a configuration that was changed while it was read and then changed
+  back. A SLURM run accepted it.
 
 ### Fixed
 

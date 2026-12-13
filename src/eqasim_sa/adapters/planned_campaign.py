@@ -1,5 +1,6 @@
 """Open a planned campaign: configuration, design, sealed plan and runs."""
 
+import hashlib
 import os
 from enum import Enum
 from functools import cached_property
@@ -65,7 +66,11 @@ class PlannedCampaign:
             raise FileNotFoundError(f"meta-config not found: {path}") from None
         content = source.read_bytes()
         meta = load_meta_config(source, deadline=deadline)
-        if source.read_bytes() != content:
+        # The loader may have read other bytes, replaced since by the first ones.
+        if (
+            source.read_bytes() != content
+            or hashlib.sha256(content).hexdigest() != meta.meta_config_sha256
+        ):
             raise RuntimeError("meta-config changed while preparing execution")
         return cls(meta, source, deadline)
 

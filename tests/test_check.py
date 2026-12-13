@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 from contextlib import nullcontext
@@ -739,7 +740,13 @@ def test_run_rejects_slurm_off_linux_before_importing_backend(
 
     meta_file = tmp_path / "meta.yml"
     meta_file.write_text("x", encoding="utf-8")
-    loads(monkeypatch, meta_config(execution=execution(backend="slurm")))
+    loads(
+        monkeypatch,
+        meta_config(
+            execution=execution(backend="slurm"),
+            meta_config_sha256=hashlib.sha256(meta_file.read_bytes()).hexdigest(),
+        ),
+    )
     monkeypatch.setattr(sys, "platform", "win32")
     with pytest.raises(ValueError, match="requires Linux"):
         application.run_from_meta_config(meta_file)
