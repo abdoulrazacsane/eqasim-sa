@@ -10,6 +10,7 @@ from eqasim_sa.adapters.eqasim.artifacts import (
     KNOWN_OUTPUTS,
     is_csv_file,
 )
+from eqasim_sa.adapters.method_config import METHOD_CONFIGS
 
 DEFAULT_INVOCATION: tuple[str, ...] = ("uv", "run", "--locked", "python", "-m", "synpp")
 _SYNPP_MODULE = ("-m", "synpp")
@@ -18,9 +19,8 @@ _KEY_ORDER = (
     "campaign", "campaign_root", "charter", "model", "experiment", "parameters",
     "analysis", "outputs", "analyses", "indicators", "execution", "calibration",
 )
-_SEEDED_METHODS = {"discrete_oat", "canonical_morris", "sobol"}
-_BOOTSTRAP_METHODS = {"sobol", "canonical_morris"}
-_CONFIDENCE_METHODS = {"sobol", "canonical_morris", "multiscramble_sobol"}
+# For the methods that have the setting.
+_ANALYSIS_DEFAULTS = {"bootstrap_resamples": 999, "confidence_level": 0.95}
 UNKNOWN_OUTPUT_SEPARATOR = ","
 
 
@@ -73,9 +73,13 @@ def resolve_meta_config_document(
 
     experiment = resolved.get("experiment")
     method = experiment.get("method") if isinstance(experiment, dict) else None
-    if not isinstance(method, str):
-        method = None
-    if isinstance(experiment, dict) and method in _SEEDED_METHODS and isinstance(campaign, str):
+    settings = METHOD_CONFIGS.get(method) if isinstance(method, str) else None
+    if (
+        isinstance(experiment, dict)
+        and settings is not None
+        and "design_seed" in settings.EXPERIMENT_KEYS
+        and isinstance(campaign, str)
+    ):
         experiment.setdefault("design_seed", default_design_seed(campaign))
 
     parameters = resolved.get("parameters")
@@ -89,10 +93,9 @@ def resolve_meta_config_document(
         analysis = resolved["analysis"] = {}
     if isinstance(analysis, dict):
         analysis.setdefault("completeness_threshold", 1.0)
-        if method in _BOOTSTRAP_METHODS:
-            analysis.setdefault("bootstrap_resamples", 999)
-        if method in _CONFIDENCE_METHODS:
-            analysis.setdefault("confidence_level", 0.95)
+        for key, default in _ANALYSIS_DEFAULTS.items():
+            if settings is not None and key in settings.ANALYSIS_KEYS:
+                analysis.setdefault(key, default)
 
     outputs = resolved.get("outputs")
     if isinstance(outputs, dict):

@@ -1,0 +1,2351 @@
+{
+ "valid_campaign": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"unchanged\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"no completed calibration run yet: run campaign demo first\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 4, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/3dec6365116cf7f9ee9f39f56623119f.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/714bee421d8b6856794fa3208e6caa19.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/915d2f5b6bbf343f6845de3c229a4477.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/c4495e681b4e5c22ac1242e8fd832121.lock",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/age.csv",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/persons.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/age.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/persons.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/age.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/persons.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/age.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/persons.csv",
+    "study/campaigns/demo/runs/3dec6365116cf7f9ee9f39f56623119f.parquet",
+    "study/campaigns/demo/runs/714bee421d8b6856794fa3208e6caa19.parquet",
+    "study/campaigns/demo/runs/915d2f5b6bbf343f6845de3c229a4477.parquet",
+    "study/campaigns/demo/runs/c4495e681b4e5c22ac1242e8fd832121.parquet",
+    "study/scratch/esa/demo/w0/c5767876c2c19.json",
+    "study/scratch/esa/demo/w0/c5767876c2c19/",
+    "study/scratch/esa/demo/w0/lease.lock",
+    "study/scratch/esa/demo/w0/s5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19/",
+    "study/scratch/esa/demo/w1/lease.lock",
+    "study/scratch/esa/demo/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/scratch/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"diskSpace\", \"status\": \"passed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"freeDiskBytes\": <number>, \"freeScratchBytes\": <number>, \"missingDiskBytes\": <number>, \"missingScratchBytes\": <number>, \"requiredDiskBytes\": <number>, \"status\": \"valid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"calibrationRuns\": 4, \"designPositions\": 4, \"error\": null, \"estimateVersion\": 2, \"estimatedComputeHours\": <number>, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"formula\": \"R*prod(L)\", \"formulaInputs\": {\"L\": {\"a\": 2}, \"R\": 2}, \"meanDurableBytesPerRun\": <number>, \"meanDurationSeconds\": <number>, \"method\": \"grid\", \"observedScratchBytesPerWorker\": <number>, \"runs\": 4, \"status\": \"estimated\", \"workers\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 4, \"completionRate\": 1.0, \"error\": null, \"expected\": 4, \"failed\": 0, \"indicators\": 1, \"inferenceStatus\": \"demonstration_noninferential\", \"missing\": 0, \"outputs\": {\"capturedRunSet\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/captured-run-set.json\", \"dispersion\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/replication-dispersion.parquet\", \"governedReport\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/governed-report.json\", \"indicators\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/indicators.parquet\", \"levelSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/level-summary.parquet\", \"outputSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/output-summary.parquet\", \"varianceShare\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/factor-variance-share.parquet\"}, \"runs\": 4, \"sensitivityMethod\": null, \"status\": \"completed\", \"values\": 4, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/analysis.lock",
+    "study/campaigns/demo/analysis-generation.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/captured-run-set.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/factor-variance-share.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/governed-report.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/indicators.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/level-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/output-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/replication-dispersion.parquet",
+    "study/campaigns/demo/analysis/staging/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"directory\": \"<root>/study/campaigns/demo/figures/<sha256 2>\", \"figures\": [{\"file\": \"output-summary.png\", \"indicator\": null, \"name\": \"output-summary\", \"omitted\": [], \"sources\": [{\"role\": \"outputSummary\", \"sha256\": \"<sha256 3>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"grid-response-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"grid-response\", \"omitted\": [], \"sources\": [{\"role\": \"dispersion\", \"sha256\": \"<sha256 5>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"by-level-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"by-level\", \"omitted\": [], \"sources\": [{\"role\": \"levelSummary\", \"sha256\": \"<sha256 6>\"}, {\"role\": \"varianceShare\", \"sha256\": \"<sha256 7>\"}]}], \"generationId\": \"<sha256 2>\", \"skipped\": [], \"status\": \"completed\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/figures/<sha256>/by-level-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/figures.json",
+    "study/campaigns/demo/figures/<sha256>/grid-response-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/output-summary.png"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 0, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo --descriptive-only",
+   "exitCode": 0,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 4, \"completionRate\": 1.0, \"error\": null, \"expected\": 4, \"failed\": 0, \"indicators\": 1, \"inferenceStatus\": \"descriptive_noninferential\", \"missing\": 0, \"outputs\": {\"capturedRunSet\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 8>/captured-run-set.json\", \"dispersion\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 8>/replication-dispersion.parquet\", \"governedReport\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 8>/governed-report.json\", \"indicators\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 8>/indicators.parquet\", \"outputSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 8>/output-summary.parquet\"}, \"runs\": 4, \"sensitivityMethod\": null, \"status\": \"completed\", \"values\": 4, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/analysis/generations/<sha256>/captured-run-set.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/governed-report.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/indicators.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/output-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/replication-dispersion.parquet"
+   ],
+   "removed": [],
+   "changed": [
+    "study/campaigns/demo/analysis-generation.json"
+   ]
+  },
+  {
+   "command": "check demo --smoke",
+   "exitCode": 0,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"diskSpace\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"smoke\", \"status\": \"passed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"freeDiskBytes\": <number>, \"freeScratchBytes\": <number>, \"missingDiskBytes\": <number>, \"missingScratchBytes\": <number>, \"requiredDiskBytes\": <number>, \"status\": \"valid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": [
+    "record.json"
+   ]
+  },
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"unchanged\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "absent_plan": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": \"campaign demo has no plan yet: run plan first\", \"name\": \"sealedPlan\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": \"campaign demo has no plan yet: run plan first\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"campaign demo has no plan yet: run plan first\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"plan.parquet must be a regular non-symlink file\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "plan.parquet must be a regular non-symlink file\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"plan.parquet must be a regular non-symlink file\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "plan_of_another_context": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 4, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/3dec6365116cf7f9ee9f39f56623119f.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/714bee421d8b6856794fa3208e6caa19.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/915d2f5b6bbf343f6845de3c229a4477.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/c4495e681b4e5c22ac1242e8fd832121.lock",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/age.csv",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/persons.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/age.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/persons.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/age.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/persons.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/age.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/persons.csv",
+    "study/campaigns/demo/runs/3dec6365116cf7f9ee9f39f56623119f.parquet",
+    "study/campaigns/demo/runs/714bee421d8b6856794fa3208e6caa19.parquet",
+    "study/campaigns/demo/runs/915d2f5b6bbf343f6845de3c229a4477.parquet",
+    "study/campaigns/demo/runs/c4495e681b4e5c22ac1242e8fd832121.parquet",
+    "study/scratch/esa/demo/w0/c5767876c2c19.json",
+    "study/scratch/esa/demo/w0/c5767876c2c19/",
+    "study/scratch/esa/demo/w0/lease.lock",
+    "study/scratch/esa/demo/w0/s5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19/",
+    "study/scratch/esa/demo/w1/lease.lock",
+    "study/scratch/esa/demo/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/scratch/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"contextHash\": null, \"designPositions\": 0, \"error\": \"plan differs; choose a new campaign_root\", \"path\": null, \"status\": \"failed\", \"uniqueRuns\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": \"eqasim source changed since plan (eqasimSourceSha256)\", \"name\": \"sealedPlan\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": \"eqasim source changed since plan (eqasimSourceSha256)\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"eqasim source changed since plan (eqasimSourceSha256)\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 4, \"completionRate\": 1.0, \"error\": null, \"expected\": 4, \"failed\": 0, \"indicators\": 1, \"inferenceStatus\": \"demonstration_noninferential\", \"missing\": 0, \"outputs\": {\"capturedRunSet\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/captured-run-set.json\", \"dispersion\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/replication-dispersion.parquet\", \"governedReport\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/governed-report.json\", \"indicators\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/indicators.parquet\", \"levelSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/level-summary.parquet\", \"outputSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/output-summary.parquet\", \"varianceShare\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/factor-variance-share.parquet\"}, \"runs\": 4, \"sensitivityMethod\": null, \"status\": \"completed\", \"values\": 4, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/analysis.lock",
+    "study/campaigns/demo/analysis-generation.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/captured-run-set.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/factor-variance-share.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/governed-report.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/indicators.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/level-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/output-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/replication-dispersion.parquet",
+    "study/campaigns/demo/analysis/staging/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"directory\": \"<root>/study/campaigns/demo/figures/<sha256 2>\", \"figures\": [{\"file\": \"output-summary.png\", \"indicator\": null, \"name\": \"output-summary\", \"omitted\": [], \"sources\": [{\"role\": \"outputSummary\", \"sha256\": \"<sha256 3>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"grid-response-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"grid-response\", \"omitted\": [], \"sources\": [{\"role\": \"dispersion\", \"sha256\": \"<sha256 5>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"by-level-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"by-level\", \"omitted\": [], \"sources\": [{\"role\": \"levelSummary\", \"sha256\": \"<sha256 6>\"}, {\"role\": \"varianceShare\", \"sha256\": \"<sha256 7>\"}]}], \"generationId\": \"<sha256 2>\", \"skipped\": [], \"status\": \"completed\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/figures/<sha256>/by-level-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/figures.json",
+    "study/campaigns/demo/figures/<sha256>/grid-response-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/output-summary.png"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"eqasim source changed since plan (eqasimSourceSha256)\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "plan_of_other_factors": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"contextHash\": null, \"designPositions\": 0, \"error\": \"plan differs; choose a new campaign_root\", \"path\": null, \"status\": \"failed\", \"uniqueRuns\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 3\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": \"plan schema, metadata, context, designId, factors, seed, or runId mismatch\", \"name\": \"sealedPlan\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": \"plan schema, metadata, context, designId, factors, seed, or runId mismatch\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"plan schema, metadata, context, designId, factors, seed, or runId mismatch\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"plan schema, metadata, context, designId, factors, seed, or runId mismatch\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "no analysis-generation.json in <root>/study/campaigns/demo: run `eqasim-sa analyze` first\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"plan schema, metadata, context, designId, factors, seed, or runId mismatch\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "another_machine": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 4, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/3dec6365116cf7f9ee9f39f56623119f.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/714bee421d8b6856794fa3208e6caa19.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/915d2f5b6bbf343f6845de3c229a4477.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/c4495e681b4e5c22ac1242e8fd832121.lock",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/age.csv",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/persons.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/age.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/persons.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/age.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/persons.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/age.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/persons.csv",
+    "study/campaigns/demo/runs/3dec6365116cf7f9ee9f39f56623119f.parquet",
+    "study/campaigns/demo/runs/714bee421d8b6856794fa3208e6caa19.parquet",
+    "study/campaigns/demo/runs/915d2f5b6bbf343f6845de3c229a4477.parquet",
+    "study/campaigns/demo/runs/c4495e681b4e5c22ac1242e8fd832121.parquet",
+    "study/scratch/esa/demo/w0/c5767876c2c19.json",
+    "study/scratch/esa/demo/w0/c5767876c2c19/",
+    "study/scratch/esa/demo/w0/lease.lock",
+    "study/scratch/esa/demo/w0/s5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19/",
+    "study/scratch/esa/demo/w1/lease.lock",
+    "study/scratch/esa/demo/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/scratch/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": \"campaign runs were executed on another machine or with other inputs: environment differs (differing: environment_sha256); prepare a new campaign on this machine\", \"name\": \"same_machine\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"diskSpace\", \"status\": \"passed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"freeDiskBytes\": <number>, \"freeScratchBytes\": <number>, \"missingDiskBytes\": <number>, \"missingScratchBytes\": <number>, \"requiredDiskBytes\": <number>, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"calibrationRuns\": 3, \"designPositions\": 4, \"error\": null, \"estimateVersion\": 2, \"estimatedComputeHours\": <number>, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"formula\": \"R*prod(L)\", \"formulaInputs\": {\"L\": {\"a\": 2}, \"R\": 2}, \"meanDurableBytesPerRun\": <number>, \"meanDurationSeconds\": <number>, \"method\": \"grid\", \"observedScratchBytesPerWorker\": <number>, \"runs\": 4, \"status\": \"estimated\", \"workers\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"campaign completeness 0.75 is below threshold 1: missing=1, failed=0\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "no analysis-generation.json in <root>/study/campaigns/demo: run `eqasim-sa analyze` first\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"campaign runs were executed on another machine or with other inputs: environment differs (differing: environment_sha256); prepare a new campaign on this machine\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "absent_execution": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": \"campaign demo has no plan yet: run plan first\", \"name\": \"sealedPlan\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": \"execution section is required for check\", \"name\": \"eqasimEnvironment\", \"status\": \"failed\"}, {\"error\": \"campaign demo has no plan yet: run plan first\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"campaign demo has no plan yet: run plan first\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"plan.parquet must be a regular non-symlink file\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "plan.parquet must be a regular non-symlink file\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"execution section is required for run\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": \"execution section is required for check\", \"name\": \"eqasimEnvironment\", \"status\": \"failed\"}, {\"error\": \"execution section is required for estimate\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"execution section is required for estimate\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"campaign completeness 0 is below threshold 1: missing=4, failed=0\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "no analysis-generation.json in <root>/study/campaigns/demo: run `eqasim-sa analyze` first\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"execution section is required for run\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 4, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/3dec6365116cf7f9ee9f39f56623119f.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/714bee421d8b6856794fa3208e6caa19.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/915d2f5b6bbf343f6845de3c229a4477.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/c4495e681b4e5c22ac1242e8fd832121.lock",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/age.csv",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/persons.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/age.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/persons.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/age.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/persons.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/age.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/persons.csv",
+    "study/campaigns/demo/runs/3dec6365116cf7f9ee9f39f56623119f.parquet",
+    "study/campaigns/demo/runs/714bee421d8b6856794fa3208e6caa19.parquet",
+    "study/campaigns/demo/runs/915d2f5b6bbf343f6845de3c229a4477.parquet",
+    "study/campaigns/demo/runs/c4495e681b4e5c22ac1242e8fd832121.parquet",
+    "study/scratch/esa/demo/w0/c5767876c2c19.json",
+    "study/scratch/esa/demo/w0/c5767876c2c19/",
+    "study/scratch/esa/demo/w0/lease.lock",
+    "study/scratch/esa/demo/w0/s5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19/",
+    "study/scratch/esa/demo/w1/lease.lock",
+    "study/scratch/esa/demo/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/scratch/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": \"execution section is required for check\", \"name\": \"eqasimEnvironment\", \"status\": \"failed\"}, {\"error\": \"execution section is required for estimate\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"execution section is required for estimate\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 4, \"completionRate\": 1.0, \"error\": null, \"expected\": 4, \"failed\": 0, \"indicators\": 1, \"inferenceStatus\": \"demonstration_noninferential\", \"missing\": 0, \"outputs\": {\"capturedRunSet\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/captured-run-set.json\", \"dispersion\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/replication-dispersion.parquet\", \"governedReport\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/governed-report.json\", \"indicators\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/indicators.parquet\", \"levelSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/level-summary.parquet\", \"outputSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/output-summary.parquet\", \"varianceShare\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/factor-variance-share.parquet\"}, \"runs\": 4, \"sensitivityMethod\": null, \"status\": \"completed\", \"values\": 4, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/analysis.lock",
+    "study/campaigns/demo/analysis-generation.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/captured-run-set.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/factor-variance-share.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/governed-report.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/indicators.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/level-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/output-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/replication-dispersion.parquet",
+    "study/campaigns/demo/analysis/staging/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"directory\": \"<root>/study/campaigns/demo/figures/<sha256 2>\", \"figures\": [{\"file\": \"output-summary.png\", \"indicator\": null, \"name\": \"output-summary\", \"omitted\": [], \"sources\": [{\"role\": \"outputSummary\", \"sha256\": \"<sha256 3>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"grid-response-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"grid-response\", \"omitted\": [], \"sources\": [{\"role\": \"dispersion\", \"sha256\": \"<sha256 5>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"by-level-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"by-level\", \"omitted\": [], \"sources\": [{\"role\": \"levelSummary\", \"sha256\": \"<sha256 6>\"}, {\"role\": \"varianceShare\", \"sha256\": \"<sha256 7>\"}]}], \"generationId\": \"<sha256 2>\", \"skipped\": [], \"status\": \"completed\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/figures/<sha256>/by-level-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/figures.json",
+    "study/campaigns/demo/figures/<sha256>/grid-response-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/output-summary.png"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"execution section is required for run\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "three_problems": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 4, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/3dec6365116cf7f9ee9f39f56623119f.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/714bee421d8b6856794fa3208e6caa19.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/915d2f5b6bbf343f6845de3c229a4477.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/c4495e681b4e5c22ac1242e8fd832121.lock",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/age.csv",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/persons.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/age.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/persons.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/age.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/persons.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/age.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/persons.csv",
+    "study/campaigns/demo/runs/3dec6365116cf7f9ee9f39f56623119f.parquet",
+    "study/campaigns/demo/runs/714bee421d8b6856794fa3208e6caa19.parquet",
+    "study/campaigns/demo/runs/915d2f5b6bbf343f6845de3c229a4477.parquet",
+    "study/campaigns/demo/runs/c4495e681b4e5c22ac1242e8fd832121.parquet",
+    "study/scratch/esa/demo/w0/c5767876c2c19.json",
+    "study/scratch/esa/demo/w0/c5767876c2c19/",
+    "study/scratch/esa/demo/w0/lease.lock",
+    "study/scratch/esa/demo/w0/s5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19/",
+    "study/scratch/esa/demo/w1/lease.lock",
+    "study/scratch/esa/demo/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/scratch/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": \"synpp environment probe failed: cannot start invocation 'absent-eqasim-command -m synpp': FileNotFoundError\", \"name\": \"eqasimEnvironment\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": \"execution executable is not resolvable: absent-eqasim-command\", \"name\": \"same_machine\", \"status\": \"failed\"}, {\"error\": \"campaign calibration has no plan yet: run plan first\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": \"eqasim source changed since plan (eqasimSourceSha256)\", \"name\": \"sealedPlan\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": \"synpp environment probe failed: cannot start invocation 'absent-eqasim-command -m synpp': FileNotFoundError\", \"name\": \"eqasimEnvironment\", \"status\": \"failed\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": \"eqasim source changed since plan (eqasimSourceSha256)\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "refused_configuration": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"contextHash\": null, \"designPositions\": 0, \"error\": \"unknown factor: 'absent'\", \"path\": null, \"status\": \"failed\", \"uniqueRuns\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "unknown factor: 'absent'\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": \"unknown factors: ['absent']\", \"name\": \"metaConfig\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"sealedPlan\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"uniqueConfigSeedPairs\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"eqasimEnvironment\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"unknown factor: 'absent'\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"plan.parquet must be a regular non-symlink file\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "plan.parquet must be a regular non-symlink file\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"unknown factor: 'absent'\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "refused_design": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"contextHash\": null, \"designPositions\": 0, \"error\": \"no current method satisfies the scientific contract; grid is demonstration-only\", \"path\": null, \"status\": \"failed\", \"uniqueRuns\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "charter:\n",
+    "  status: scientific\n",
+    "  stochastic:\n",
+    "    target: conditional_mean\n",
+    "    random_source: simulator_seed\n",
+    "    intrinsic_variance: report\n",
+    "    common_random_numbers: within_trajectory\n",
+    "    allocation:\n",
+    "      phase: pilot\n",
+    "      variance_quantile: 0.9\n",
+    "      target_mcse: 0.01\n",
+    "      minimum_replications: 2\n",
+    "      maximum_replications: 10\n",
+    "      selected_replications: null\n",
+    "      provenance: null\n",
+    "  decision:\n",
+    "    claim: Identify inputs requiring further study\n",
+    "    use: diagnostic\n",
+    "    setting: Nantes population synthesis validation\n",
+    "    objective: screening\n",
+    "    estimand: Expected total-variation distance over simulation seeds\n",
+    "    primary_indicator: tv_distance(age, ref=ref)\n",
+    "  uncertainty:\n",
+    "    dependence:\n",
+    "      kind: independent\n",
+    "      rationale: No dependence is assumed for this design\n",
+    "    inventory:\n",
+    "      parameters:\n",
+    "      - name: a\n",
+    "        status: varied\n",
+    "        provenance: Campaign declaration\n",
+    "        rationale: Included in the uncertainty account\n",
+    "      data:\n",
+    "      - name: survey\n",
+    "        status: fixed\n",
+    "        provenance: Campaign declaration\n",
+    "        rationale: Included in the uncertainty account\n",
+    "      structures:\n",
+    "      - name: model\n",
+    "        status: excluded\n",
+    "        provenance: Campaign declaration\n",
+    "        rationale: Included in the uncertainty account\n",
+    "      scenarios: []\n",
+    "      numerics: []\n",
+    "  budget:\n",
+    "    maximum_runs: 100\n",
+    "    reserve_fraction: 0.1\n",
+    "  stopping:\n",
+    "    criteria:\n",
+    "    - metric: rank_stability\n",
+    "      threshold: 0.05\n",
+    "      consecutive_checks: 2\n",
+    "  robustness:\n",
+    "    checks:\n",
+    "    - name: seed sensitivity\n",
+    "      rationale: Verify conclusions across simulation seeds\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "    distribution:\n",
+    "      family: discrete_uniform\n",
+    "      transform: identity\n",
+    "      provenance: Declared design domain\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  age:\n",
+    "    category: c\n",
+    "    simulated: s\n",
+    "    references:\n",
+    "    - ref\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- tv_distance:\n",
+    "    output: age\n",
+    "    reference: ref\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": \"no current method satisfies the scientific contract; grid is demonstration-only\", \"name\": \"metaConfig\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"sealedPlan\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"uniqueConfigSeedPairs\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"eqasimEnvironment\", \"status\": \"failed\"}, {\"error\": \"meta-config unavailable\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"no current method satisfies the scientific contract; grid is demonstration-only\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"no current method satisfies the scientific contract; grid is demonstration-only\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "no analysis-generation.json in <root>/study/campaigns/demo: run `eqasim-sa analyze` first\n",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"completed\": 0, \"error\": \"no current method satisfies the scientific contract; grid is demonstration-only\", \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"failed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ],
+ "interrupted_plan": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"note\": \"no completed runs with execution evidence\", \"status\": \"skipped\"}, {\"error\": \"no completed calibration run yet: run campaign demo first\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/transactions/"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"no completed calibration run yet: run campaign demo first\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/transactions/"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 1,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 0, \"completionRate\": null, \"error\": \"campaign completeness 0 is below threshold 1: missing=4, failed=0\", \"expected\": 0, \"failed\": 0, \"indicators\": 0, \"inferenceStatus\": null, \"missing\": 0, \"outputs\": {}, \"runs\": 0, \"sensitivityMethod\": null, \"status\": \"failed\", \"values\": 0, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/transactions/"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 1,
+   "stdout": [],
+   "stderr": "no analysis-generation.json in <root>/study/campaigns/demo: run `eqasim-sa analyze` first\n",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/transactions/"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"unchanged\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/transactions/"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 4, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/3dec6365116cf7f9ee9f39f56623119f.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/714bee421d8b6856794fa3208e6caa19.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/915d2f5b6bbf343f6845de3c229a4477.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/c4495e681b4e5c22ac1242e8fd832121.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/age.csv",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/persons.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/age.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/persons.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/age.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/persons.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/age.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/persons.csv",
+    "study/campaigns/demo/runs/3dec6365116cf7f9ee9f39f56623119f.parquet",
+    "study/campaigns/demo/runs/714bee421d8b6856794fa3208e6caa19.parquet",
+    "study/campaigns/demo/runs/915d2f5b6bbf343f6845de3c229a4477.parquet",
+    "study/campaigns/demo/runs/c4495e681b4e5c22ac1242e8fd832121.parquet",
+    "study/scratch/esa/demo/w0/c5767876c2c19.json",
+    "study/scratch/esa/demo/w0/c5767876c2c19/",
+    "study/scratch/esa/demo/w0/lease.lock",
+    "study/scratch/esa/demo/w0/s5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19/",
+    "study/scratch/esa/demo/w1/lease.lock",
+    "study/scratch/esa/demo/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>",
+    "study/scratch/"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  }
+ ],
+ "leftover_archive": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 4, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/3dec6365116cf7f9ee9f39f56623119f.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/714bee421d8b6856794fa3208e6caa19.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/915d2f5b6bbf343f6845de3c229a4477.lock",
+    "study/campaigns/demo/.eqasim-sa/locks/runs/c4495e681b4e5c22ac1242e8fd832121.lock",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/age.csv",
+    "study/campaigns/demo/archives/3dec6365116cf7f9ee9f39f56623119f/persons.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/age.csv",
+    "study/campaigns/demo/archives/714bee421d8b6856794fa3208e6caa19/persons.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/age.csv",
+    "study/campaigns/demo/archives/915d2f5b6bbf343f6845de3c229a4477/persons.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/age.csv",
+    "study/campaigns/demo/archives/c4495e681b4e5c22ac1242e8fd832121/persons.csv",
+    "study/campaigns/demo/runs/3dec6365116cf7f9ee9f39f56623119f.parquet",
+    "study/campaigns/demo/runs/714bee421d8b6856794fa3208e6caa19.parquet",
+    "study/campaigns/demo/runs/915d2f5b6bbf343f6845de3c229a4477.parquet",
+    "study/campaigns/demo/runs/c4495e681b4e5c22ac1242e8fd832121.parquet",
+    "study/scratch/esa/demo/w0/c5767876c2c19.json",
+    "study/scratch/esa/demo/w0/c5767876c2c19/",
+    "study/scratch/esa/demo/w0/lease.lock",
+    "study/scratch/esa/demo/w0/s5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19.json",
+    "study/scratch/esa/demo/w1/c5767876c2c19/",
+    "study/scratch/esa/demo/w1/lease.lock",
+    "study/scratch/esa/demo/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/scratch/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"unchanged\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "show-config demo",
+   "exitCode": 0,
+   "stdout": [
+    "campaign: demo\n",
+    "campaign_root: ../campaigns/demo\n",
+    "model:\n",
+    "  root: ../../model\n",
+    "  config: config.yml\n",
+    "  data_manifest: ../manifest.json\n",
+    "  lockfile: ../../model/uv.lock\n",
+    "experiment:\n",
+    "  method: grid\n",
+    "  seeds:\n",
+    "  - 41\n",
+    "  - 42\n",
+    "parameters:\n",
+    "  a:\n",
+    "    values:\n",
+    "    - 1\n",
+    "    - 2\n",
+    "analysis:\n",
+    "  completeness_threshold: 1.0\n",
+    "outputs:\n",
+    "  persons:\n",
+    "    file: '{prefix}persons.csv'  # nantes_persons.csv\n",
+    "    separator: ;\n",
+    "  age:\n",
+    "    category: Age class\n",
+    "    simulated: Proportion_EQASIM\n",
+    "    file: analysis_population/{prefix}age.csv  # analysis_population/nantes_age.csv\n",
+    "    separator: ','\n",
+    "indicators:\n",
+    "- share:\n",
+    "    output: age\n",
+    "    category: 65+\n",
+    "execution:\n",
+    "  backend: local\n",
+    "  workers: 2\n",
+    "  scratch: ../scratch\n",
+    "  invocation:\n",
+    "  - <python>\n",
+    "  - <spy>\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"diskSpace\", \"status\": \"passed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"freeDiskBytes\": <number>, \"freeScratchBytes\": <number>, \"missingDiskBytes\": <number>, \"missingScratchBytes\": <number>, \"requiredDiskBytes\": <number>, \"status\": \"valid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"calibrationRuns\": 4, \"designPositions\": 4, \"error\": null, \"estimateVersion\": 2, \"estimatedComputeHours\": <number>, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"formula\": \"R*prod(L)\", \"formulaInputs\": {\"L\": {\"a\": 2}, \"R\": 2}, \"meanDurableBytesPerRun\": <number>, \"meanDurationSeconds\": <number>, \"method\": \"grid\", \"observedScratchBytesPerWorker\": <number>, \"runs\": 4, \"status\": \"estimated\", \"workers\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "analyze demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"analyses\": {}, \"completed\": 4, \"completionRate\": 1.0, \"error\": null, \"expected\": 4, \"failed\": 0, \"indicators\": 1, \"inferenceStatus\": \"demonstration_noninferential\", \"missing\": 0, \"outputs\": {\"capturedRunSet\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/captured-run-set.json\", \"dispersion\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/replication-dispersion.parquet\", \"governedReport\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/governed-report.json\", \"indicators\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/indicators.parquet\", \"levelSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/level-summary.parquet\", \"outputSummary\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/output-summary.parquet\", \"varianceShare\": \"<root>/study/campaigns/demo/analysis/generations/<sha256 2>/factor-variance-share.parquet\"}, \"runs\": 4, \"sensitivityMethod\": null, \"status\": \"completed\", \"values\": 4, \"warnings\": []}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/analysis.lock",
+    "study/campaigns/demo/analysis-generation.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/captured-run-set.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/factor-variance-share.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/governed-report.json",
+    "study/campaigns/demo/analysis/generations/<sha256>/indicators.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/level-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/output-summary.parquet",
+    "study/campaigns/demo/analysis/generations/<sha256>/replication-dispersion.parquet",
+    "study/campaigns/demo/analysis/staging/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plot demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"directory\": \"<root>/study/campaigns/demo/figures/<sha256 2>\", \"figures\": [{\"file\": \"output-summary.png\", \"indicator\": null, \"name\": \"output-summary\", \"omitted\": [], \"sources\": [{\"role\": \"outputSummary\", \"sha256\": \"<sha256 3>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"grid-response-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"grid-response\", \"omitted\": [], \"sources\": [{\"role\": \"dispersion\", \"sha256\": \"<sha256 5>\"}, {\"role\": \"governedReport\", \"sha256\": \"<sha256 4>\"}]}, {\"file\": \"by-level-share_age__65__.png\", \"indicator\": \"share(age, 65+)\", \"name\": \"by-level\", \"omitted\": [], \"sources\": [{\"role\": \"levelSummary\", \"sha256\": \"<sha256 6>\"}, {\"role\": \"varianceShare\", \"sha256\": \"<sha256 7>\"}]}], \"generationId\": \"<sha256 2>\", \"skipped\": [], \"status\": \"completed\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/figures/<sha256>/by-level-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/figures.json",
+    "study/campaigns/demo/figures/<sha256>/grid-response-share_age__65__.png",
+    "study/campaigns/demo/figures/<sha256>/output-summary.png"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 0, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 0}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [
+    "study/campaigns/demo/archives/.b3dec6365116cf7f9ee9f39f56623119f-<token>/age.csv",
+    "study/campaigns/demo/archives/.b3dec6365116cf7f9ee9f39f56623119f-<token>/persons.csv"
+   ],
+   "changed": []
+  }
+ ],
+ "several_configurations": [
+  {
+   "command": "init",
+   "exitCode": 0,
+   "stdout": [
+    "{\"elapsedSeconds\": <number>, \"error\": null, \"initVersion\": 4, \"kept\": [], \"manifest\": \"manifest.json\", \"metaConfigs\": {\"calibration\": \"configs/00-calibration.yml\", \"discrete_oat\": \"configs/02-discrete-oat.yml\", \"grid\": \"configs/01-grid.yml\", \"sobol\": \"configs/03-sobol.yml\"}, \"next\": null, \"projectFile\": \"eqasim-sa.yml\", \"projectName\": \"study\", \"readme\": \"README.md\", \"restored\": [], \"status\": \"initialized\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/.gitattributes",
+    "study/README.md",
+    "study/campaigns/",
+    "study/configs/00-calibration.yml",
+    "study/configs/01-grid.yml",
+    "study/configs/02-discrete-oat.yml",
+    "study/configs/03-sobol.yml",
+    "study/manifest.json",
+    "study/scratch/"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 4, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 4}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/demo/.eqasim-sa/transactions/",
+    "study/campaigns/demo/plan.parquet"
+   ],
+   "removed": [
+    "study/campaigns/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "estimate demo --calibration calibration",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"campaign calibration has no plan yet: run plan first\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo --calibration calibration",
+   "exitCode": 1,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"note\": \"no completed runs with execution evidence\", \"status\": \"skipped\"}, {\"error\": \"campaign calibration has no plan yet: run plan first\", \"name\": \"diskSpace\", \"status\": \"failed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"freeDiskBytes\": null, \"freeScratchBytes\": null, \"missingDiskBytes\": null, \"missingScratchBytes\": null, \"requiredDiskBytes\": null, \"status\": \"invalid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "plan calibration",
+   "exitCode": 0,
+   "stdout": [
+    "{\"contextHash\": \"<sha256 1>\", \"designPositions\": 2, \"error\": null, \"path\": \"plan.parquet\", \"status\": \"created\", \"uniqueRuns\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/calibration/.eqasim-sa/locks/plan.lock",
+    "study/campaigns/calibration/.eqasim-sa/transactions/",
+    "study/campaigns/calibration/plan.parquet"
+   ],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo --calibration calibration",
+   "exitCode": 1,
+   "stdout": [
+    "{\"calibrationRuns\": null, \"designPositions\": null, \"error\": \"no completed calibration run yet: run the calibration campaign calibration first\", \"estimateVersion\": 2, \"estimatedComputeHours\": null, \"estimatedDiskBytes\": null, \"estimatedScratchBytes\": null, \"formula\": null, \"formulaInputs\": null, \"meanDurableBytesPerRun\": null, \"meanDurationSeconds\": null, \"method\": null, \"observedScratchBytesPerWorker\": null, \"runs\": null, \"status\": \"failed\", \"workers\": null}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "run calibration",
+   "exitCode": 0,
+   "stdout": [
+    "{\"completed\": 2, \"error\": null, \"failed\": 0, \"failures\": [], \"skipped\": 0, \"status\": \"completed\", \"total\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "record.json",
+    "study/campaigns/calibration/.eqasim-sa/locks/runs/9963679cfbf916b203f42e90cccf295d.lock",
+    "study/campaigns/calibration/.eqasim-sa/locks/runs/c9539f81eada28fcc6452b278a5a8751.lock",
+    "study/campaigns/calibration/archives/9963679cfbf916b203f42e90cccf295d/age.csv",
+    "study/campaigns/calibration/archives/9963679cfbf916b203f42e90cccf295d/persons.csv",
+    "study/campaigns/calibration/archives/c9539f81eada28fcc6452b278a5a8751/age.csv",
+    "study/campaigns/calibration/archives/c9539f81eada28fcc6452b278a5a8751/persons.csv",
+    "study/campaigns/calibration/runs/9963679cfbf916b203f42e90cccf295d.parquet",
+    "study/campaigns/calibration/runs/c9539f81eada28fcc6452b278a5a8751.parquet",
+    "study/scratch/esa/calibration/w0/c5767876c2c19.json",
+    "study/scratch/esa/calibration/w0/c5767876c2c19/",
+    "study/scratch/esa/calibration/w0/lease.lock",
+    "study/scratch/esa/calibration/w0/s5767876c2c19.json",
+    "study/scratch/esa/calibration/w1/c5767876c2c19.json",
+    "study/scratch/esa/calibration/w1/c5767876c2c19/",
+    "study/scratch/esa/calibration/w1/lease.lock",
+    "study/scratch/esa/calibration/w1/s5767876c2c19.json"
+   ],
+   "removed": [
+    "study/scratch/"
+   ],
+   "changed": []
+  },
+  {
+   "command": "estimate demo --calibration calibration",
+   "exitCode": 0,
+   "stdout": [
+    "{\"calibrationRuns\": 2, \"designPositions\": 4, \"error\": null, \"estimateVersion\": 2, \"estimatedComputeHours\": <number>, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"formula\": \"R*prod(L)\", \"formulaInputs\": {\"L\": {\"a\": 2}, \"R\": 2}, \"meanDurableBytesPerRun\": <number>, \"meanDurationSeconds\": <number>, \"method\": \"grid\", \"observedScratchBytesPerWorker\": <number>, \"runs\": 4, \"status\": \"estimated\", \"workers\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo --calibration calibration",
+   "exitCode": 0,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"note\": \"no completed runs with execution evidence\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"diskSpace\", \"status\": \"passed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"freeDiskBytes\": <number>, \"freeScratchBytes\": <number>, \"missingDiskBytes\": <number>, \"missingScratchBytes\": <number>, \"requiredDiskBytes\": <number>, \"status\": \"valid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "estimate demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"calibrationRuns\": 2, \"designPositions\": 4, \"error\": null, \"estimateVersion\": 2, \"estimatedComputeHours\": <number>, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"formula\": \"R*prod(L)\", \"formulaInputs\": {\"L\": {\"a\": 2}, \"R\": 2}, \"meanDurableBytesPerRun\": <number>, \"meanDurationSeconds\": <number>, \"method\": \"grid\", \"observedScratchBytesPerWorker\": <number>, \"runs\": 4, \"status\": \"estimated\", \"workers\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/transactions/"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  },
+  {
+   "command": "estimate demo --calibration demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"calibrationRuns\": 2, \"designPositions\": 4, \"error\": null, \"estimateVersion\": 2, \"estimatedComputeHours\": <number>, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"formula\": \"R*prod(L)\", \"formulaInputs\": {\"L\": {\"a\": 2}, \"R\": 2}, \"meanDurableBytesPerRun\": <number>, \"meanDurationSeconds\": <number>, \"method\": \"grid\", \"observedScratchBytesPerWorker\": <number>, \"runs\": 4, \"status\": \"estimated\", \"workers\": 2}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  },
+  {
+   "command": "check demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"note\": \"no completed runs with execution evidence\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"diskSpace\", \"status\": \"passed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"freeDiskBytes\": <number>, \"freeScratchBytes\": <number>, \"missingDiskBytes\": <number>, \"missingScratchBytes\": <number>, \"requiredDiskBytes\": <number>, \"status\": \"valid\"}\n"
+   ],
+   "stderr": "",
+   "created": [
+    "study/campaigns/demo/.eqasim-sa/transactions/"
+   ],
+   "removed": [
+    "study/campaigns/demo/.eqasim-sa/transactions/.t<token>"
+   ],
+   "changed": [
+    "study/campaigns/demo/plan.parquet"
+   ]
+  },
+  {
+   "command": "check demo --calibration demo",
+   "exitCode": 0,
+   "stdout": [
+    "{\"checkVersion\": 2, \"checks\": [{\"error\": null, \"name\": \"metaConfig\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"sealedPlan\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"uniqueConfigSeedPairs\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"eqasimEnvironment\", \"note\": \"synpp probe skipped: invocation does not end with -m synpp\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"backend\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"path_length\", \"note\": \"estimated path length <number> is within the limit of <number>\", \"status\": \"passed\"}, {\"error\": null, \"name\": \"same_machine\", \"note\": \"no completed runs with execution evidence\", \"status\": \"skipped\"}, {\"error\": null, \"name\": \"diskSpace\", \"status\": \"passed\"}], \"elapsedSeconds\": <number>, \"error\": null, \"estimatedDiskBytes\": <number>, \"estimatedScratchBytes\": <number>, \"freeDiskBytes\": <number>, \"freeScratchBytes\": <number>, \"missingDiskBytes\": <number>, \"missingScratchBytes\": <number>, \"requiredDiskBytes\": <number>, \"status\": \"valid\"}\n"
+   ],
+   "stderr": "",
+   "created": [],
+   "removed": [],
+   "changed": []
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+# Frozen references: the same bytes in every checkout, whatever core.autocrlf is.
+tests/fixtures/method-references/**/*.json text eol=lf
+tests/fixtures/method-references/**/*.parquet binary
+tests/fixtures/command-outputs.json text eol=lf

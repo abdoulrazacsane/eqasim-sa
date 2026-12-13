@@ -5,6 +5,7 @@ import subprocess
 import os
 import socket
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,13 +18,15 @@ if sys.platform == "win32":
         allow_module_level=True,
     )
 
-from eqasim_sa.core.indicators import OutputDeclaration
+from eqasim_sa.adapters import planned_campaign
 from eqasim_sa.adapters.backends import slurm  # noqa: E402
 from eqasim_sa.adapters.backends.slurm import EqasimSlurmJob, SlurmBackend  # noqa: E402
+from eqasim_sa.adapters.planned_campaign import PlannedCampaign
 from eqasim_sa.adapters.worker import Indexed, WorkerBatch
 from eqasim_sa.core.run import RunResult, RunSpec
 from eqasim_sa.core.software_identity import read_software_identity
 from tests.conftest import make_symlink
+from tests.meta_config_factory import execution, loads, meta_config, scientific_charter
 
 
 def slurm_state(root: Path) -> Path:
@@ -417,7 +420,6 @@ def test_remote_job_is_named_serializable_and_revalidates_context(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from eqasim_sa.adapters.backends import slurm
     from eqasim_sa.adapters.eqasim import execution as eqasim_execution
 
     deceptive = tmp_path / "must-not-select-workdir"
@@ -451,24 +453,19 @@ def test_remote_job_is_named_serializable_and_revalidates_context(
     meta_sha256 = hashlib.sha256(meta_bytes).hexdigest()
     node_scratch = tmp_path / "node-scratch"
     node_scratch.mkdir()
-    meta = SimpleNamespace(
+    meta = meta_config(
         context_descriptor=descriptor,
         context_hash=context_hash,
-        execution=SimpleNamespace(
+        execution=execution(
             backend="slurm", invocation=("python",), scratch=node_scratch
         ),
         model_config=tmp_path / "config.yml",
         model_root=tmp_path,
-        campaign="demo",
         model_document={"config": {}},
-        model_bytes=b"config",
         campaign_root=tmp_path,
-        structured_factors={},
-        outputs={"persons": OutputDeclaration("{prefix}persons.csv", ";")},
         software_identity=software_identity,
-        eqasim_sa_sha256=software_identity.sha256,
     )
-    monkeypatch.setattr(slurm, "load_meta_config", lambda path: meta)
+    loads(monkeypatch, meta)
     settings_calls = []
 
     def settings(*args):  # type: ignore[no-untyped-def]
@@ -500,9 +497,7 @@ def test_remote_job_is_named_serializable_and_revalidates_context(
             or RunResult("id", "completed")
         ),
     )
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.enforce_same_machine", lambda *args: None
-    )
+    monkeypatch.setattr(PlannedCampaign, "require_same_machine", lambda self: None)
     spec = RunSpec("demo", {"config": {}}, 1, context_hash, {})
     job = EqasimSlurmJob(
         meta_path, context_hash, meta_sha256, software_identity.sha256
@@ -538,10 +533,10 @@ def test_remote_job_is_named_serializable_and_revalidates_context(
         )
     ]
 
-    meta.charter = SimpleNamespace(status="scientific")
+    loads(monkeypatch, replace(meta, charter=scientific_charter(tmp_path / "charter")))
     with pytest.raises(ValueError, match="effective data_path and execution seal"):
         job(batch)
-    del meta.charter
+    loads(monkeypatch, meta)
 
     with pytest.raises(ValueError, match="contextHash"):
         EqasimSlurmJob(
@@ -562,8 +557,6 @@ def test_remote_job_rejects_meta_config_byte_changes_before_reload(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from eqasim_sa.adapters.backends import slurm
-
     meta_path = tmp_path / "meta.yml"
     original = b"campaign: original\n"
     meta_path.write_bytes(original)
@@ -576,12 +569,12 @@ def test_remote_job_rejects_meta_config_byte_changes_before_reload(
     meta_path.write_bytes(b"campaign: changed\n")
     reloaded = False
 
-    def load(path):  # type: ignore[no-untyped-def]
+    def load(path, **options):  # type: ignore[no-untyped-def]
         nonlocal reloaded
         reloaded = True
         raise AssertionError("changed meta-config was reloaded")
 
-    monkeypatch.setattr(slurm, "load_meta_config", load)
+    monkeypatch.setattr(planned_campaign, "load_meta_config", load)
     spec = RunSpec("demo", {"config": {}}, 1, "context", {})
     with pytest.raises(ValueError, match="meta-config.*changed"):
         job(WorkerBatch(0, (Indexed(0, spec),)))
@@ -589,11 +582,11 @@ def test_remote_job_rejects_meta_config_byte_changes_before_reload(
 
     meta_path.write_bytes(original)
 
-    def mutate_during_reload(path):  # type: ignore[no-untyped-def]
+    def mutate_during_reload(path, **options):  # type: ignore[no-untyped-def]
         meta_path.write_bytes(b"campaign: changed during reload\n")
         return object()
 
-    monkeypatch.setattr(slurm, "load_meta_config", mutate_during_reload)
+    monkeypatch.setattr(planned_campaign, "load_meta_config", mutate_during_reload)
     with pytest.raises(ValueError, match="changed during remote reload"):
         job(WorkerBatch(0, (Indexed(0, spec),)))
 

@@ -1,0 +1,23 @@
+{
+ "analysisOptions": {
+  "bootstrapResamples": null,
+  "campaign": "references",
+  "completenessThreshold": 1.0,
+  "confidenceLevel": null,
+  "convergenceCheckpoints": null,
+  "descriptiveOnly": false,
+  "method": "discrete_oat",
+  "screeningTopK": null,
+  "seedRole": "replication"
+ },
+ "numericalEngine": null,
+ "outputs": {
+  "capturedRunSet": "captured-run-set.json",
+  "dispersion": "replication-dispersion.parquet",
+  "governedReport": "governed-report.json",
+  "indicators": "indicators.parquet",
+  "outputSummary": "output-summary.parquet",
+  "sensitivity": "discrete-oat-effects.parquet"
+ },
+ "sensitivityMethod": "discrete_oat"
+}

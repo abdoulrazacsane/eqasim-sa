@@ -1,11 +1,15 @@
 import copy
 import hashlib
+import itertools
 import json
 import re
+import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -19,19 +23,30 @@ from eqasim_sa.adapters import checks as check_service
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters import application
 from eqasim_sa.adapters.application import analyze_from_meta_config, plan_from_meta_config
+from eqasim_sa.adapters.planned_campaign import PlannedCampaign
 from eqasim_sa.adapters.worker import Indexed, WorkerBatch
 from eqasim_sa.core.analyze import analyze
-from eqasim_sa.core.methods.multiscramble_sobol import _multiscramble_sobol_tables
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.sobol import SobolOptions
+from eqasim_sa.core.methods.grid import GridOptions
 from eqasim_sa.core.plan import DiscreteOATDesign, GridDesign, SobolDesign, build_plan, load_run_specs
 from eqasim_sa.core.run import RunResult, RunSpec, compute_run_id
 from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import SimulationError
+from eqasim_sa.utils.arrow import read_parquet
+from tests.meta_config_factory import execution, loads, meta_config
 from tests.test_multiscramble_sobol_plan import multiscramble_meta_document
 from tests.test_multiscramble_sobol_plan import multiscramble_design
 from tests.test_plan import meta_fixture
-from tests.provenance_helpers import write_csv
-from tests.provenance_helpers import scientific_indicator, write_verified_run
+from tests.provenance_helpers import (
+    design_options,
+    scientific_indicator,
+    tv_table,
+    write_artifact,
+    write_verified_run,
+)
+from tests.test_sealed_analysis import campaign as spy_campaign
 
 
 CONFIGURATIONS = {
@@ -337,6 +352,8 @@ def test_grid_analysis_rejects_noncanonical_structured_metadata(tmp_path: Path) 
             (),
             campaign="demo",
             completeness_threshold=0.0,
+            method="grid",
+            options=GridOptions(),
         )
 
 
@@ -419,10 +436,33 @@ def test_grid_analysis_rejects_structured_factor_semantic_tampering(
             (),
             campaign="demo",
             completeness_threshold=0.0,
+            method="grid",
+            options=GridOptions(),
         )
 
 
-def _structured_sobol_campaign(root: Path) -> Path:
+LABELS = ["default", "reduced", "age_priority"]
+SOBOL_SEEDS = (11, 12, 13)
+
+
+def _additive(row: dict) -> float:
+    return (LABELS.index(row["matching_attributes"]) + row["seed"] / 16) / 4
+
+
+def _structured_sobol_campaign(
+    root: Path,
+    *,
+    structured: bool = True,
+    factors: dict | None = None,
+    base_sample_size: int = 8,
+    response: Callable[[dict], float] = _additive,
+) -> Path:
+    """A complete campaign; ``structured=False`` uses the labels as plain strings.
+
+    ``response`` gives the indicator of a plan row, in [0, 1].
+    """
+
+    factors = {"matching_attributes": LABELS, **(factors or {})}
     descriptor = {
         "eqasimSourceSha256": "a",
         "dataManifestSha256": "b",
@@ -430,26 +470,31 @@ def _structured_sobol_campaign(root: Path) -> Path:
         "eqasimSaVersion": "0.3.0",
     }
     encoded = json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode()
-    support = ["default", "reduced", "age_priority"]
     design = SobolDesign(
-        {"config": {"matching_attributes": CONFIGURATIONS["default"]}},
-        {"matching_attributes": support},
-        (11, 12, 13),
+        {
+            "config": {
+                **{name: values[0] for name, values in factors.items()},
+                "matching_attributes": CONFIGURATIONS["default"]
+                if structured
+                else "default",
+            }
+        },
+        factors,
+        SOBOL_SEEDS,
         hashlib.sha256(b"eqasim-sa:context:v3\0" + encoded).hexdigest(),
         descriptor,
         root,
-        base_sample_size=8,
+        base_sample_size=base_sample_size,
         design_seed=20260814,
-        structured_factors={"matching_attributes": copy.deepcopy(CONFIGURATIONS)},
+        structured_factors={"matching_attributes": copy.deepcopy(CONFIGURATIONS)}
+        if structured
+        else {},
     )
     build_plan(design)
     table = pq.read_table(root / "plan.parquet")
     for row in {row["runId"]: row for row in table.to_pylist()}.values():
-        value = float(support.index(row["matching_attributes"]) + row["seed"] / 10)
-        write_csv(
-            pa.table({"synthetic": [value]}),
-            root / "archives" / row["runId"] / "age.csv",
-        )
+        archive = root / "archives" / row["runId"]
+        write_artifact(archive, "age", tv_table(response(row)))
         write_verified_run(
             root,
             RunRecord(
@@ -459,15 +504,302 @@ def _structured_sobol_campaign(root: Path) -> Path:
                 design.context_hash,
                 "node",
                 1.0,
-                {"matching_attributes": row["matching_attributes"]},
+                {name: row[name] for name in sorted(factors)},
             ),
         )
     return root
 
 
-def test_structured_sobol_cli_preflight_rejects_payload_only_tampering(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _analyze_structured_sobol(root: Path):  # type: ignore[no-untyped-def]
+    return analyze(
+        root,
+        (scientific_indicator("age"),),
+        campaign="demo",
+        completeness_threshold=1.0,
+        seed_role="factor",
+        method="sobol",
+        options=SobolOptions(bootstrap_resamples=10, confidence_level=0.95),
+    )
+
+
+def test_structured_sobol_analysis_equals_the_one_with_plain_labels(
+    tmp_path: Path,
 ) -> None:
+    """Both plans draw the same points and give them the same observations.
+
+    The intervals are not compared: their resampling is seeded by the sealed
+    design, which holds the payloads of a structured factor.
+    """
+
+    structured, plain = (
+        _analyze_structured_sobol(
+            _structured_sobol_campaign(tmp_path / name, structured=flag)
+        )
+        for name, flag in (("structured", True), ("plain", False))
+    )
+
+    assert structured.completed == structured.expected == plain.completed
+    assert set(structured.outputs) == set(plain.outputs)
+    compared = {
+        "sensitivity": ["indicator", "factor", "rank", "first_order", "total_order"],
+        "secondOrder": ["indicator", "factor_a", "factor_b", "second_order"],
+        "sobolSummary": ["indicator", "sum_first_order"],
+        "varianceShare": ["indicator", "factor", "eta2"],
+    }
+    for role, columns in compared.items():
+        left, right = (
+            read_parquet(result.outputs[role]).select(columns)
+            for result in (structured, plain)
+        )
+        assert left.num_rows and left.equals(right), role
+    levels = read_parquet(structured.outputs["levelSummary"])
+    assert levels.equals(read_parquet(plain.outputs["levelSummary"]))
+    assert set(CONFIGURATIONS) <= set(levels["level"].to_pylist())
+
+
+# Neither the labels nor the values of ``a`` are declared in sorted order.
+INTERACTION_DOMAINS = {
+    "a": [3, 1],
+    "matching_attributes": LABELS,
+    "seed": list(SOBOL_SEEDS),
+}
+
+
+def _interaction(row: dict) -> float:
+    """Each factor has its own effect, and the label interacts with ``a``."""
+
+    label = LABELS.index(row["matching_attributes"])
+    a = INTERACTION_DOMAINS["a"].index(row["a"])
+    return (4 * label + 3 * a + 6 * label * a + row["seed"] - 11) / 32
+
+
+def _rebuilt_indices(plan: pa.Table) -> dict[str, tuple[float, float]]:
+    """S1 and ST of ``_interaction``, from the factor columns and the roles alone.
+
+    The hybrids are rebuilt from the A and B rows: AB is A with the factor
+    taken from B, BA is B with the factor taken from A. The rows that carry the
+    AB and BA roles must hold these points.
+    """
+
+    names = list(INTERACTION_DOMAINS)
+    points = {
+        row["role"]: {name: row[name] for name in names} for row in plan.to_pylist()
+    }
+    size = sum(role.startswith("A:row:") for role in points)
+    a_rows, b_rows = (
+        [points[f"{matrix}:row:{index}"] for index in range(size)] for matrix in "AB"
+    )
+    f_a, f_b = (
+        np.array([_interaction(row) for row in rows]) for rows in (a_rows, b_rows)
+    )
+    both = np.concatenate((f_a, f_b))
+    mean, variance = both.mean(), both.var()
+    result = {}
+    for name in names:
+        ab_rows = [{**a, name: b[name]} for a, b in zip(a_rows, b_rows)]
+        ba_rows = [{**b, name: a[name]} for a, b in zip(a_rows, b_rows)]
+        for matrix, rows in (("AB", ab_rows), ("BA", ba_rows)):
+            for index, row in enumerate(rows):
+                assert points[f"{matrix}:factor:{name}:row:{index}"] == row
+        f_ab, f_ba = (
+            np.array([_interaction(row) for row in rows]) for rows in (ab_rows, ba_rows)
+        )
+        # Saltelli (2010) for S1 and Jansen (1999) for ST, each averaged over
+        # the two orientations of the pair (A, B).
+        first = (
+            np.mean((f_b - mean) * (f_ab - f_a)) + np.mean((f_a - mean) * (f_ba - f_b))
+        ) / (2 * variance)
+        total = (np.mean((f_a - f_ab) ** 2) + np.mean((f_b - f_ba) ** 2)) / (
+            4 * variance
+        )
+        result[name] = float(first), float(total)
+    return result
+
+
+def _exact_indices() -> dict[str, tuple[float, float]]:
+    """S1 and ST of ``_interaction`` over its whole grid, every point equally likely."""
+
+    names = list(INTERACTION_DOMAINS)
+    values = np.array(
+        [
+            _interaction(dict(zip(names, point)))
+            for point in itertools.product(*INTERACTION_DOMAINS.values())
+        ]
+    ).reshape([len(domain) for domain in INTERACTION_DOMAINS.values()])
+    result = {}
+    for axis, name in enumerate(names):
+        others = tuple(other for other in range(len(names)) if other != axis)
+        result[name] = (
+            float(values.mean(axis=others).var() / values.var()),
+            float(values.var(axis=axis).mean() / values.var()),
+        )
+    return result
+
+
+@pytest.mark.parametrize("structured", [True, False], ids=["structured", "plain"])
+def test_sobol_indices_match_an_independent_calculation(
+    tmp_path: Path, structured: bool
+) -> None:
+    root = _structured_sobol_campaign(
+        tmp_path / "sobol",
+        structured=structured,
+        factors={"a": INTERACTION_DOMAINS["a"]},
+        base_sample_size=1024,
+        response=_interaction,
+    )
+
+    table = read_parquet(_analyze_structured_sobol(root).outputs["sensitivity"])
+    published = {
+        row["factor"]: (row["first_order"], row["total_order"])
+        for row in table.to_pylist()
+    }
+
+    rebuilt = _rebuilt_indices(pq.read_table(root / "plan.parquet"))
+    exact = _exact_indices()
+    assert set(published) == set(rebuilt) == set(exact)
+    for name, indices in published.items():
+        # The same sum, up to the rounding of the archived values.
+        assert indices == pytest.approx(rebuilt[name], rel=0, abs=1e-12), name
+        # The sampling error at N = 1024: over 60 design seeds, its largest value
+        # for any of these six indices was 0.0072.
+        assert indices == pytest.approx(exact[name], rel=0, abs=0.015), name
+
+
+LABEL_SCRIPT = """\
+import pandas
+
+LABELS = ["default", "reduced", "age_priority"]
+
+
+def compute(files, parameters):
+    label = parameters["factors"]["matching_attributes"]
+    return pandas.DataFrame(
+        {"value": [LABELS.index(label) + parameters["seed"] / 1000]}
+    )
+"""
+
+
+def test_structured_sobol_campaign_works_from_plan_to_plot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("EQASIM_SPY_RECORD", str(tmp_path / "record.json"))
+    monkeypatch.setenv("EQASIM_SPY_CASE", "complete-references")
+    meta, model_config = spy_campaign(tmp_path)
+    model = yaml.safe_load(model_config.read_text())
+    model["config"]["matching_attributes"] = CONFIGURATIONS["default"]
+    model_config.write_text(yaml.safe_dump(model, sort_keys=False))
+    script = tmp_path / "label.py"
+    script.write_text(LABEL_SCRIPT)
+    document = yaml.safe_load(meta.read_text())
+    document["campaign_root"] = str(tmp_path / "campaign")
+    document["model"]["root"] = str(tmp_path / "model")
+    document["model"]["data_manifest"] = str(tmp_path / "manifest.json")
+    document["experiment"] = {
+        "method": "sobol",
+        "seeds": [101, 102, 103],
+        "base_sample_size": 4,
+        "design_seed": 20260814,
+    }
+    document["parameters"] = {
+        "matching_attributes": {"configurations": copy.deepcopy(CONFIGURATIONS)}
+    }
+    document["analysis"] = {
+        "completeness_threshold": 1.0,
+        "bootstrap_resamples": 19,
+        "confidence_level": 0.95,
+    }
+    document["analyses"] = {"label": {"script": str(script), "inputs": ["age"]}}
+    document["indicators"] = [{"value": {"output": "label", "column": "value"}}]
+    document["execution"]["python"] = [sys.executable]
+    configs = tmp_path / "study" / "configs"
+    configs.mkdir(parents=True)
+    (configs / "structured.yml").write_text(yaml.safe_dump(document, sort_keys=False))
+    (tmp_path / "model" / "eqasim-sa.yml").write_text(
+        "study: ../study\ndata_path: ../data\n"
+    )
+    monkeypatch.chdir(tmp_path / "model")
+
+    def command(name: str) -> dict:
+        monkeypatch.setattr(sys, "argv", ["eqasim-sa", name, "structured"])
+        status = application.main()
+        captured = capsys.readouterr()
+        assert status == 0, captured
+        return json.loads(captured.out)
+
+    planned = command("plan")
+    assert planned["uniqueRuns"] > 3
+    assert command("run")["completed"] == planned["uniqueRuns"]
+    analyzed = command("analyze")
+    drawn = command("plot")
+
+    assert analyzed["status"] == "completed"
+    outputs = {role: Path(path) for role, path in analyzed["outputs"].items()}
+    assert outputs["levelSummary"].name == "level-summary.parquet"
+    assert outputs["varianceShare"].name == "factor-variance-share.parquet"
+    levels = read_parquet(outputs["levelSummary"]).to_pylist()
+    assert {
+        row["level"] for row in levels if row["factor"] == "matching_attributes"
+    } == set(CONFIGURATIONS)
+    shares = {
+        row["factor"]: row["eta2"]
+        for row in read_parquet(outputs["varianceShare"]).to_pylist()
+    }
+    assert shares["matching_attributes"] > 0.9
+    ranking = read_parquet(outputs["sensitivity"]).to_pylist()
+    assert ranking[0]["factor"] == "matching_attributes"
+    assert drawn["skipped"] == []
+    assert {figure["name"] for figure in drawn["figures"]} == {
+        "output-summary",
+        "sobol-indices",
+        "by-level",
+    }
+
+
+TAMPERINGS = ["generic", "method", "both", "designId", "value"]
+
+
+def _tampered_structured_sobol(table: pa.Table, target: str) -> pa.Table:
+    """Alter one sealed copy of the configurations, both, or one cell of a row."""
+
+    metadata = dict(table.schema.metadata or {})
+    if target in {"designId", "value"}:
+        rows = table.to_pylist()
+        if target == "designId":
+            rows[0]["designId"] = "f" * 32
+        else:
+            rows[0]["matching_attributes"] = next(
+                label
+                for label in CONFIGURATIONS
+                if label != rows[0]["matching_attributes"]
+            )
+        return pa.Table.from_pylist(rows, schema=table.schema)
+    changed = json.loads(metadata[b"structuredFactors"])
+    changed["matching_attributes"]["reduced"] = ["payload-only-tamper"]
+    if target in {"generic", "both"}:
+        metadata[b"structuredFactors"] = json.dumps(
+            changed, separators=(",", ":")
+        ).encode()
+    if target in {"method", "both"}:
+        method = json.loads(metadata[b"sobolDesign"])
+        method["structuredFactors"] = changed
+        metadata[b"sobolDesign"] = json.dumps(
+            method, sort_keys=True, separators=(",", ":")
+        ).encode()
+    return table.replace_schema_metadata(metadata)
+
+
+@pytest.mark.parametrize("configuration", ["kept", "altered_too"])
+@pytest.mark.parametrize("target", TAMPERINGS)
+def test_structured_sobol_cli_preflight_rejects_tampering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    configuration: str,
+) -> None:
+    """The command line rebuilds the plan from the configuration. A payload
+    enters only the ``runId`` of the runs that use its label: that is enough to
+    refuse a configuration altered like the plan, since runs use ``reduced``."""
+
     meta = structured_meta(tmp_path)
     document = yaml.safe_load(meta.read_text())
     document["experiment"] = {
@@ -487,9 +819,12 @@ def test_structured_sobol_cli_preflight_rejects_payload_only_tampering(
     document["indicators"] = [{"tv_distance": {"output": "age", "reference": "ref"}}]
     meta.write_text(yaml.safe_dump(document, sort_keys=False))
     plan_from_meta_config(meta)
-    loaded = load_meta_config(meta)
-    path = loaded.campaign_root / "plan.parquet"
-    pq.write_table(_tamper_payload_metadata(pq.read_table(path)), path)
+    path = load_meta_config(meta).campaign_root / "plan.parquet"
+    pq.write_table(_tampered_structured_sobol(pq.read_table(path), target), path)
+    if configuration == "altered_too":
+        configurations = document["parameters"]["matching_attributes"]["configurations"]
+        configurations["reduced"] = ["payload-only-tamper"]
+        meta.write_text(yaml.safe_dump(document, sort_keys=False))
     called = []
     monkeypatch.setattr(application, "analyze", lambda *args, **kwargs: called.append(1))
 
@@ -532,45 +867,42 @@ def test_structured_sobol_analysis_rejects_structured_support_tampering(
             completeness_threshold=1.0,
             seed_role="factor",
             method="sobol",
-            bootstrap_resamples=10,
-            confidence_level=0.95,
+            options=SobolOptions(bootstrap_resamples=10, confidence_level=0.95),
         )
 
 
-@pytest.mark.parametrize("target", ["generic", "method", "both"])
-def test_structured_sobol_direct_analysis_rejects_payload_only_tampering(
-    tmp_path: Path, target: str
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        ("generic", "structuredFactors do not match"),
+        ("method", "structuredFactors do not match"),
+        ("designId", "sealed role, designId"),
+        ("value", "sealed role, designId"),
+    ],
+)
+def test_structured_sobol_direct_analysis_rejects_tampering(
+    tmp_path: Path, target: str, message: str
 ) -> None:
     root = _structured_sobol_campaign(tmp_path / "sobol")
     path = root / "plan.parquet"
-    table = pq.read_table(path)
-    metadata = dict(table.schema.metadata or {})
-    generic = json.loads(metadata[b"structuredFactors"])
-    method = json.loads(metadata[b"sobolDesign"])
-    changed = copy.deepcopy(generic)
-    changed["matching_attributes"]["reduced"] = ["payload-only-tamper"]
-    if target in {"generic", "both"}:
-        metadata[b"structuredFactors"] = json.dumps(
-            changed, separators=(",", ":")
-        ).encode()
-    if target in {"method", "both"}:
-        method["structuredFactors"] = changed
-        metadata[b"sobolDesign"] = json.dumps(
-            method, sort_keys=True, separators=(",", ":")
-        ).encode()
-    pq.write_table(table.replace_schema_metadata(metadata), path)
+    pq.write_table(_tampered_structured_sobol(pq.read_table(path), target), path)
 
-    with pytest.raises(ValueError, match="Sobol|structured|designId"):
-        analyze(
-            root,
-            (scientific_indicator("age"),),
-            campaign="demo",
-            completeness_threshold=1.0,
-            seed_role="factor",
-            method="sobol",
-            bootstrap_resamples=10,
-            confidence_level=0.95,
-        )
+    with pytest.raises(ValueError, match=message):
+        _analyze_structured_sobol(root)
+
+
+def test_structured_sobol_direct_analysis_leaves_two_equally_altered_copies_to_the_command_line(
+    tmp_path: Path,
+) -> None:
+    """The analysis reads labels, not payloads, and ``designId`` does not bind
+    the payloads. ``test_structured_sobol_cli_preflight_rejects_tampering``
+    holds the refusal."""
+
+    root = _structured_sobol_campaign(tmp_path / "sobol")
+    path = root / "plan.parquet"
+    pq.write_table(_tampered_structured_sobol(pq.read_table(path), "both"), path)
+
+    assert _analyze_structured_sobol(root).missing == 0
 
 
 def _structured_multiscramble_design(root: Path):  # type: ignore[no-untyped-def]
@@ -616,7 +948,9 @@ def test_multiscramble_direct_analysis_rejects_payload_only_tampering(
     damaged = table.replace_schema_metadata(metadata)
 
     with pytest.raises(ValueError, match="multi-scramble Sobol|structured|designId"):
-        _multiscramble_sobol_tables(damaged, [], design.confidence_level)
+        METHODS["multiscramble_sobol"].open(
+            damaged, design_options(design)
+        )
 
 
 def test_unstructured_plan_keeps_v1_schema_and_exact_bytes(tmp_path: Path) -> None:
@@ -769,27 +1103,24 @@ def test_slurm_callable_preserves_structured_snapshot_without_list_cli(
             "reduced": ["sex"],
         }
     }
-    meta = SimpleNamespace(
+    meta = meta_config(
         context_descriptor=descriptor,
         context_hash=context_hash,
-        execution=SimpleNamespace(
+        execution=execution(
             backend="slurm",
             invocation=("ignored",),
             scratch=tmp_path / "node-scratch",
         ),
         model_config=tmp_path / "model" / "config.yml",
         model_root=tmp_path / "model",
-        campaign="demo",
         model_document=base,
         model_bytes=(tmp_path / "model" / "config.yml").read_bytes(),
         campaign_root=campaign,
         structured_factors=mapping,
-        outputs={"persons": OutputDeclaration("{prefix}persons.csv", ";")},
         software_identity=software_identity,
-        eqasim_sa_sha256=software_identity.sha256,
     )
     meta.execution.scratch.mkdir()
-    monkeypatch.setattr(slurm, "load_meta_config", lambda path: meta)
+    loads(monkeypatch, meta)
     observed: list[tuple[list[str], dict]] = []
 
     def construct(*args, **kwargs):  # type: ignore[no-untyped-def]
@@ -809,9 +1140,7 @@ def test_slurm_callable_preserves_structured_snapshot_without_list_cli(
     resolved = copy.deepcopy(base)
     resolved["config"]["matching_attributes"] = ["sex"]
     resolved["config"]["random_seed"] = 41
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.enforce_same_machine", lambda *args: None
-    )
+    monkeypatch.setattr(PlannedCampaign, "require_same_machine", lambda self: None)
     spec = RunSpec("demo", resolved, 41, context_hash, {"matching_attributes": "reduced"})
     digest = hashlib.sha256(meta_path.read_bytes()).hexdigest()
 
@@ -842,23 +1171,19 @@ def test_public_smoke_check_preserves_structured_snapshot_without_list_cli(
             "reduced": ["sex"],
         }
     }
-    software_identity = read_software_identity()
-    meta = SimpleNamespace(
+    meta = meta_config(
         seeds=(41, 42),
         model_config=tmp_path / "model" / "config.yml",
         campaign_root=campaign,
         model_root=tmp_path / "model",
-        execution=SimpleNamespace(invocation=("ignored",), scratch=scratch),
+        execution=execution(invocation=("ignored",), scratch=scratch),
         model_document=base,
         model_bytes=(tmp_path / "model" / "config.yml").read_bytes(),
         structured_factors=mapping,
-        outputs={"persons": OutputDeclaration("{prefix}persons.csv", ";")},
-        software_identity=software_identity,
-        context_hash="c" * 64,
     )
     resolved = copy.deepcopy(base)
     resolved["config"]["matching_attributes"] = ["sex"]
-    spec = RunSpec("demo", resolved, 41, "c" * 64, {"matching_attributes": "reduced"})
+    spec = RunSpec("demo", resolved, 41, meta.context_hash, {"matching_attributes": "reduced"})
     payload = {"status": "valid", "checks": []}
     monkeypatch.setattr(
         check_service,

@@ -15,11 +15,11 @@ import numpy as np
 from eqasim_sa.adapters.application import analyze_from_meta_config, plan_from_meta_config
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.analyze import analyze
-from eqasim_sa.core.methods.canonical_morris import (
-    _canonical_morris_tables,
-    _replication_allocation,
-)
+from eqasim_sa.core.methods.canonical_morris import _replication_allocation, CanonicalMorrisOptions
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.discrete_oat import DiscreteOATOptions
+from eqasim_sa.core.methods.grid import GridOptions
 from eqasim_sa.core.plan import build_plan
 from eqasim_sa.core.sensitivity import morris_statistics
 from tests.test_analyze import (
@@ -29,9 +29,11 @@ from tests.test_analyze import (
     root_relative,
 )
 from tests.test_canonical_morris_plan import canonical_design, canonical_meta, discrete_design
+from tests.meta_config_factory import loads
 from tests.provenance_helpers import write_csv
 from tests.provenance_helpers import (
     context_hash,
+    design_options,
     execution_evidence,
     scientific_context_descriptor,
     scientific_indicator,
@@ -83,15 +85,14 @@ def _tables(tmp_path: Path, **changes):  # type: ignore[no-untyped-def]
     return design, table, _rows(table)
 
 
+def _open(design, table, **changes):  # type: ignore[no-untyped-def]
+    options = replace(design_options(design), **changes)
+    return METHODS["canonical_morris"].open(table, options)
+
+
 def _analyze_tables(design, table, rows):  # type: ignore[no-untyped-def]
-    return _canonical_morris_tables(
-        table,
-        rows,
-        design.bootstrap_resamples,
-        design.confidence_level,
-        design.convergence_checkpoints,
-        design.screening_top_k,
-    )
+    outputs = _open(design, table).tables(rows).outputs
+    return tuple(outputs[role] for role in ("sensitivity", "convergence", "rankReversals"))
 
 
 def test_canonical_point_statistics_use_salib_with_replication_mean_outputs(
@@ -201,7 +202,7 @@ def test_canonical_exact_ties_use_average_ranks_fractional_top_k_and_tie_probabi
     values = {
         row["runId"]: row["a"] + row["b"] for row in table.to_pylist()
     }
-    rows = [(run_id, "tie", value) for run_id, value in values.items()]
+    rows = [(run_id, VALUE, value) for run_id, value in values.items()]
     ranking, _, reversals = _analyze_tables(design, table, rows)
 
     assert ranking["rank"].to_pylist() == [1.5, 1.5]
@@ -288,7 +289,7 @@ def test_canonical_refuses_discrete_oat_plans(tmp_path: Path) -> None:
     build_plan(discrete)
     table = pq.read_table(discrete.campaign_root / "plan.parquet")
     with pytest.raises(ValueError, match="canonical Morris.*metadata"):
-        _canonical_morris_tables(table, [], 101, 0.95, (2,), 1)
+        METHODS["canonical_morris"].open(table, CanonicalMorrisOptions(101, 0.95, (2,), 1))
 
 
 @pytest.mark.parametrize(
@@ -298,7 +299,7 @@ def test_canonical_refuses_discrete_oat_plans(tmp_path: Path) -> None:
 def test_canonical_analyzer_rejects_sealed_settings_below_scientific_minima(
     tmp_path: Path, setting: str, value: object
 ) -> None:
-    design, table, rows = _tables(tmp_path)
+    design, table, _ = _tables(tmp_path)
     metadata = dict(table.schema.metadata)
     sealed = json.loads(metadata[b"canonicalMorrisDesign"])
     sealed[setting] = value
@@ -307,13 +308,11 @@ def test_canonical_analyzer_rejects_sealed_settings_below_scientific_minima(
     ).encode()
     damaged = table.replace_schema_metadata(metadata)
     with pytest.raises(ValueError, match="sealed analysis settings|bootstrap_resamples"):
-        _canonical_morris_tables(
+        _open(
+            design,
             damaged,
-            rows,
-            sealed["bootstrapResamples"],
-            design.confidence_level,
-            tuple(sealed["convergenceCheckpoints"]),
-            design.screening_top_k,
+            bootstrap_resamples=sealed["bootstrapResamples"],
+            convergence_checkpoints=tuple(sealed["convergenceCheckpoints"]),
         )
 
 
@@ -339,14 +338,7 @@ def test_canonical_analyzer_revalidates_sealed_stopping_contract(
     ).encode()
 
     with pytest.raises(ValueError, match=message):
-        _canonical_morris_tables(
-            table.replace_schema_metadata(metadata),
-            [],
-            design.bootstrap_resamples,
-            design.confidence_level,
-            design.convergence_checkpoints,
-            design.screening_top_k,
-        )
+        _open(design, table.replace_schema_metadata(metadata))
 
 
 def test_discrete_oat_analyzer_preserves_adjacent_effects_under_new_identity(
@@ -387,6 +379,7 @@ def test_discrete_oat_analyzer_preserves_adjacent_effects_under_new_identity(
         campaign="test",
         completeness_threshold=1.0,
         method="discrete_oat",
+        options=DiscreteOATOptions(),
     )
     assert result.sensitivity_method == "discrete_oat"
     assert result.outputs["sensitivity"].name == "discrete-oat-effects.parquet"
@@ -439,10 +432,7 @@ def test_ranking_publishes_sigma_over_mu_star_last_and_convergence_unchanged(
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=design.bootstrap_resamples,
-        confidence_level=design.confidence_level,
-        convergence_checkpoints=design.convergence_checkpoints,
-        screening_top_k=design.screening_top_k,
+        options=design_options(design),
     )
     ranking = pq.read_table(result.outputs["sensitivity"])
     assert ranking.column_names[-1] == "sigma_over_mu_star"
@@ -488,10 +478,7 @@ def test_canonical_descriptive_only_publishes_partial_or_empty_outputs_without_i
         "campaign": "test",
         "completeness_threshold": 1.0,
         "method": "canonical_morris",
-        "bootstrap_resamples": design.bootstrap_resamples,
-        "confidence_level": design.confidence_level,
-        "convergence_checkpoints": design.convergence_checkpoints,
-        "screening_top_k": design.screening_top_k,
+        "options": design_options(design),
     }
 
     with pytest.raises(ValueError, match="below threshold"):
@@ -547,10 +534,7 @@ def test_complete_canonical_descriptive_only_is_explicitly_noninferential(
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=design.bootstrap_resamples,
-        confidence_level=design.confidence_level,
-        convergence_checkpoints=design.convergence_checkpoints,
-        screening_top_k=design.screening_top_k,
+        options=design_options(design),
         descriptive_only=True,
     )
 
@@ -583,10 +567,12 @@ def test_canonical_analyze_rejects_scientific_minimum_boundaries(
             campaign="test",
             completeness_threshold=1.0,
             method="canonical_morris",
-            bootstrap_resamples=bootstrap_resamples,
-            confidence_level=design.confidence_level,
-            convergence_checkpoints=checkpoints,
-            screening_top_k=design.screening_top_k,
+            options=CanonicalMorrisOptions(
+                bootstrap_resamples=bootstrap_resamples,
+                confidence_level=design.confidence_level,
+                convergence_checkpoints=checkpoints,
+                screening_top_k=design.screening_top_k,
+            ),
         )
 
 
@@ -600,10 +586,7 @@ def test_canonical_transactionally_publishes_noise_allocation_and_manifest_v9(
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=design.bootstrap_resamples,
-        confidence_level=design.confidence_level,
-        convergence_checkpoints=design.convergence_checkpoints,
-        screening_top_k=design.screening_top_k,
+        options=design_options(design),
     )
     assert result.outputs["sensitivity"].name == "canonical-morris-ranking.parquet"
     assert result.outputs["convergence"].name == "canonical-morris-convergence.parquet"
@@ -764,15 +747,7 @@ def test_canonical_noise_floor_requires_sealed_primary_indicator(tmp_path: Path)
     design, table, rows = _tables(tmp_path)
     wrong_rows = [(run_id, "other", value) for run_id, _, value in rows]
     with pytest.raises(ValueError, match="primary indicator"):
-        _canonical_morris_tables(
-            table,
-            wrong_rows,
-            design.bootstrap_resamples,
-            design.confidence_level,
-            design.convergence_checkpoints,
-            design.screening_top_k,
-            include_noise_floor=True,
-        )
+        _analyze_tables(design, table, wrong_rows)
 
 
 def test_canonical_production_publishes_noise_without_allocation(tmp_path: Path) -> None:
@@ -790,10 +765,7 @@ def test_canonical_production_publishes_noise_without_allocation(tmp_path: Path)
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=design.bootstrap_resamples,
-        confidence_level=design.confidence_level,
-        convergence_checkpoints=design.convergence_checkpoints,
-        screening_top_k=design.screening_top_k,
+        options=design_options(design),
     )
     assert result.outputs["noiseFloor"].is_file()
     assert result.outputs.get("replicationAllocation") is None
@@ -839,10 +811,7 @@ def test_canonical_publication_failure_restores_all_outputs(
             campaign="test",
             completeness_threshold=1.0,
             method="canonical_morris",
-            bootstrap_resamples=design.bootstrap_resamples,
-            confidence_level=design.confidence_level,
-            convergence_checkpoints=design.convergence_checkpoints,
-            screening_top_k=design.screening_top_k,
+            options=design_options(design),
         )
     assert {path: path.read_bytes() for path in previous} == previous
 
@@ -874,10 +843,7 @@ def test_canonical_allocation_failure_rolls_back_new_outputs(
             campaign="test",
             completeness_threshold=1.0,
             method="canonical_morris",
-            bootstrap_resamples=design.bootstrap_resamples,
-            confidence_level=design.confidence_level,
-            convergence_checkpoints=design.convergence_checkpoints,
-            screening_top_k=design.screening_top_k,
+            options=design_options(design),
         )
     assert noise.read_bytes() == b"old-noise"
     assert allocation.read_bytes() == b"old-allocation"
@@ -890,6 +856,8 @@ def test_other_method_publishes_no_canonical_outputs(tmp_path: Path) -> None:
         (_age_indicator(),),
         campaign="test",
         completeness_threshold=0.0,
+        method="grid",
+        options=GridOptions(),
     )
     manifest = json.loads((root / "analysis-generation.json").read_text())
     assert result.outputs.get("noiseFloor") is None
@@ -917,19 +885,11 @@ def test_application_passes_sealed_canonical_analysis_and_exposes_extra_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root, seen = tmp_path / "campaign", {}
-    meta = SimpleNamespace(
+    meta = replace(
+        load_meta_config(canonical_meta(tmp_path / "source")),
         campaign_root=root,
-        indicators=(),
         campaign="scientific",
-        completeness_threshold=1.0,
-        seed_role="replication",
-        method="canonical_morris",
-        bootstrap_resamples=101,
-        confidence_level=0.95,
-        convergence_checkpoints=(2, 3),
-        screening_top_k=2,
         meta_config_sha256="a" * 64,
-        charter=SimpleNamespace(status="scientific"),
     )
     result = SimpleNamespace(
         outputs={
@@ -955,16 +915,14 @@ def test_application_passes_sealed_canonical_analysis_and_exposes_extra_paths(
         missing=0,
         failed=0,
     )
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_meta_config", lambda path, **kwargs: meta
-    )
+    loads(monkeypatch, meta)
     sealed_design = object()
     validation = {}
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application._design", lambda current: sealed_design
+        "eqasim_sa.adapters.planned_campaign._design", lambda current: sealed_design
     )
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application.load_run_specs",
+        "eqasim_sa.adapters.planned_campaign.load_run_specs",
         lambda path, design, campaign: validation.update(
             path=path, design=design, campaign=campaign
         ),
@@ -974,10 +932,7 @@ def test_application_passes_sealed_canonical_analysis_and_exposes_extra_paths(
         lambda *args, **kwargs: seen.update(kwargs) or result,
     )
     payload = analyze_from_meta_config(Path("meta.yml"), descriptive_only=True)
-    assert seen["bootstrap_resamples"] == 101
-    assert seen["confidence_level"] == 0.95
-    assert seen["convergence_checkpoints"] == (2, 3)
-    assert seen["screening_top_k"] == 2
+    assert seen["options"] == CanonicalMorrisOptions(101, 0.95, (2, 3), 2)
     assert seen["meta_config_sha256"] == "a" * 64
     assert seen["descriptive_only"] is True
     assert validation == {

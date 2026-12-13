@@ -16,6 +16,7 @@ from eqasim_sa.core.reporting import (
 from eqasim_sa.utils.filesystem import write_parquet_atomic
 from eqasim_sa.core.ledger import RunRecord
 from eqasim_sa.core.analyze import analyze
+from eqasim_sa.core.methods.grid import GridOptions
 from tests.test_analyze import _age_indicator, _write_verified_run, root_relative
 from tests.test_canonical_morris_analyze import _completed_campaign, _design
 from tests.test_multiscramble_sobol_plan import multiscramble_design
@@ -23,6 +24,7 @@ from eqasim_sa.core.plan import build_plan
 from tests.provenance_helpers import write_csv
 from tests.provenance_helpers import (
     GRID_CONTEXT_HASH,
+    design_options,
     execution_evidence,
     grid_plan_table,
     scientific_indicator,
@@ -119,6 +121,8 @@ def test_demonstration_publishes_noninferential_governed_artifacts_and_hashes(
         (_age_indicator(),),
         campaign="test",
         completeness_threshold=1.0,
+        method="grid",
+        options=GridOptions(),
     )
 
     assert result.inference_status == "demonstration_noninferential"
@@ -154,6 +158,8 @@ def test_demonstration_publishes_no_scientific_convergence_evidence(
         (_age_indicator(),),
         campaign="test",
         completeness_threshold=1.0,
+        method="grid",
+        options=GridOptions(),
     )
 
     assert result.outputs.get("convergenceEvidence") is None
@@ -374,10 +380,7 @@ def test_canonical_pilot_publishes_governed_evidence_exclusions_and_hashes(
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=design.bootstrap_resamples,
-        confidence_level=design.confidence_level,
-        convergence_checkpoints=design.convergence_checkpoints,
-        screening_top_k=design.screening_top_k,
+        options=design_options(design),
     )
 
     assert result.inference_status == "pilot_only"
@@ -421,10 +424,7 @@ def test_canonical_production_is_conditional_only_after_stopping_passes(
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=design.bootstrap_resamples,
-        confidence_level=design.confidence_level,
-        convergence_checkpoints=design.convergence_checkpoints,
-        screening_top_k=design.screening_top_k,
+        options=design_options(design),
     )
 
     assert result.inference_status == "conditional"
@@ -469,7 +469,7 @@ def test_multiscramble_exposes_scientific_status_and_nonactionable_seed(
         completeness_threshold=1.0,
         seed_role="factor",
         method="multiscramble_sobol",
-        confidence_level=design.confidence_level,
+        options=design_options(design),
     )
 
     assert result.inference_status == "conditional"
@@ -567,5 +567,7 @@ def test_governed_publication_failure_restores_all_reporting_outputs(
             (_age_indicator(),),
             campaign="test",
             completeness_threshold=1.0,
+            method="grid",
+            options=GridOptions(),
         )
     assert {path: path.read_bytes() for path in previous} == previous

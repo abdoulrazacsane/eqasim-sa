@@ -12,6 +12,7 @@ from eqasim_sa.core.figures import plot as plot_module
 from eqasim_sa.core.figures.common import ordered_indicators, stamp
 from eqasim_sa.core.figures.published import load_published_analysis
 from eqasim_sa.core.figures.render_summary import render_output_summary
+from eqasim_sa.core.methods.grid import GridOptions
 from tests.figures_helpers import StubAnalysis
 from tests.test_analyze import _age_indicator
 from tests.test_governed_reporting import _grid_with_duplicate_positions
@@ -20,7 +21,14 @@ from tests.test_governed_reporting import _grid_with_duplicate_positions
 @pytest.fixture
 def grid_analysis(tmp_path: Path, synthetic_indicator):
     root = _grid_with_duplicate_positions(tmp_path)
-    analyze(root, (_age_indicator(),), campaign="test", completeness_threshold=1.0)
+    analyze(
+        root,
+        (_age_indicator(),),
+        campaign="test",
+        completeness_threshold=1.0,
+        method="grid",
+        options=GridOptions(),
+    )
     return load_published_analysis(root)
 
 

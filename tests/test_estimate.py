@@ -3,13 +3,17 @@ import math
 import os
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pyarrow.parquet as pq
 import pytest
 
 from eqasim_sa.adapters import estimate as estimate_service
+from eqasim_sa.adapters import planned_campaign
+from eqasim_sa.adapters.meta_config import MetaConfig
+from eqasim_sa.adapters.method_config.common import MethodConfig
+from eqasim_sa.adapters.method_config.sobol import SobolExperiment
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.plan import (
     GridDesign,
     DiscreteOATDesign,
@@ -19,6 +23,7 @@ from eqasim_sa.core.plan import (
     load_run_specs,
 )
 from eqasim_sa.core.run import compute_run_id
+from tests.meta_config_factory import execution, loads, meta_config
 from tests.provenance_helpers import context_hash, write_verified_run
 from tests.conftest import make_symlink
 from tests.conftest import cli_project
@@ -85,7 +90,7 @@ def test_application_estimate_passes_grid_formula_inputs(
     from eqasim_sa.adapters import application
 
     target = campaign(tmp_path / "target")
-    monkeypatch.setattr(estimate_service, "load_meta_config", lambda path: target)
+    loads(monkeypatch, target)
 
     payload = application.estimate_from_meta_config(Path("target.yml"), ())
 
@@ -155,7 +160,7 @@ def test_estimate_without_completed_run_says_which_campaign_to_run(
             tmp_path / name, completed=False, name=name
         )
     monkeypatch.setattr(
-        "eqasim_sa.adapters.estimate.load_meta_config", metas.__getitem__
+        planned_campaign, "load_meta_config", lambda path, **options: metas[path]
     )
 
     with pytest.raises(ValueError) as caught:
@@ -164,6 +169,23 @@ def test_estimate_without_completed_run_says_which_campaign_to_run(
         )
 
     assert str(caught.value) == message
+
+
+def test_estimate_refuses_a_campaign_that_has_read_its_plan(tmp_path: Path) -> None:
+    """It would not read the plan again between its two looks at the file."""
+
+    meta = campaign(tmp_path / "target")
+    fresh = planned_campaign.PlannedCampaign(meta, Path("target.yml"))
+    payload, _ = estimate_service._estimate_state(fresh, ())
+    assert fresh.plan_read
+
+    with pytest.raises(RuntimeError) as caught:
+        estimate_service._estimate_state(fresh, ())
+    assert str(caught.value) == (
+        "estimate requires a campaign that has not read its plan"
+    )
+    again = planned_campaign.PlannedCampaign(meta, Path("target.yml"))
+    assert estimate_service._estimate_state(again, ())[0] == payload
 
 
 def test_estimate_plan_exposes_and_validates_sobol_formula() -> None:
@@ -196,7 +218,7 @@ def test_application_estimate_passes_discrete_oat_formula_inputs(
     from eqasim_sa.adapters import application
 
     target = campaign(tmp_path / "target", discrete_oat=True)
-    monkeypatch.setattr(estimate_service, "load_meta_config", lambda path: target)
+    loads(monkeypatch, target)
     seen = {}
     original = estimate_service.estimate_plan
 
@@ -239,7 +261,7 @@ def test_application_estimate_passes_sobol_formula_inputs_and_unique_runs(
     built = build_plan(design)
     spec = load_run_specs(root / "plan.parquet", design, "demo")[0]
     run_id = compute_run_id(spec.resolved_config, spec.seed)
-    marker = write_verified_run(
+    write_verified_run(
         root,
         RunRecord(
             run_id,
@@ -251,24 +273,19 @@ def test_application_estimate_passes_sobol_formula_inputs_and_unique_runs(
             spec.parameters,
         ),
     )
-    target = SimpleNamespace(
-        campaign="demo",
+    target = meta_config(
         campaign_root=root,
         model_document=design.base_config,
         factors=design.factors,
         seeds=design.seeds,
         context_hash=design.context_hash,
         context_descriptor=descriptor,
-        marker=marker,
-        execution=SimpleNamespace(workers=3),
-        calibration_meta_configs=(),
+        execution=execution(workers=3),
         outputs={},
         method="sobol",
-        trajectories=None,
-        design_seed=7,
-        base_sample_size=8,
+        method_config=MethodConfig(SobolExperiment(8, 7), SobolOptions(999, 0.95)),
     )
-    monkeypatch.setattr(estimate_service, "load_meta_config", lambda path: target)
+    loads(monkeypatch, target)
 
     payload = application.estimate_from_meta_config(Path("target.yml"), ())
 
@@ -285,7 +302,7 @@ def campaign(
     discrete_oat: bool = False,
     completed: bool = True,
     name: str = "demo",
-) -> SimpleNamespace:
+) -> MetaConfig:
     descriptor = {
         "eqasimSourceSha256": "a",
         "dataManifestSha256": "b",
@@ -309,7 +326,7 @@ def campaign(
     build_plan(design)
     spec = load_run_specs(root / "plan.parquet", design, "demo")[0]
     run_id = compute_run_id(spec.resolved_config, spec.seed)
-    marker = (
+    if completed:
         write_verified_run(
             root,
             RunRecord(
@@ -323,10 +340,7 @@ def campaign(
                 100,
             ),
         )
-        if completed
-        else None
-    )
-    return SimpleNamespace(
+    return meta_config(
         campaign=name,
         campaign_root=root,
         model_document=design.base_config,
@@ -334,14 +348,15 @@ def campaign(
         seeds=design.seeds,
         context_hash=design.context_hash,
         context_descriptor=descriptor,
-        marker=marker,
-        execution=SimpleNamespace(workers=3),
-        calibration_meta_configs=(),
+        execution=execution(workers=3),
         outputs={},
         method=design.method,
-        trajectories=getattr(design, "trajectories", None),
-        design_seed=getattr(design, "design_seed", None),
     )
+
+
+def completion_marker(meta: MetaConfig) -> Path:
+    (marker,) = (meta.campaign_root / "runs").glob("*.parquet")
+    return marker
 
 
 def test_application_estimate_collects_complete_runs_once_and_is_read_only(
@@ -360,7 +375,7 @@ def test_application_estimate_collects_complete_runs_once_and_is_read_only(
         Path("same.yml"): calibration,
     }
     monkeypatch.setattr(
-        "eqasim_sa.adapters.estimate.load_meta_config", metas.__getitem__
+        planned_campaign, "load_meta_config", lambda path, **options: metas[path]
     )
     before = {
         path: (path.read_bytes(), path.stat().st_mtime_ns)
@@ -377,9 +392,9 @@ def test_application_estimate_collects_complete_runs_once_and_is_read_only(
         sum(
             path.stat().st_size
             for path in (
-                target.marker,
+                completion_marker(target),
                 next((target.campaign_root / "archives").rglob("output.csv")),
-                calibration.marker,
+                completion_marker(calibration),
                 next((calibration.campaign_root / "archives").rglob("output.csv")),
             )
         )
@@ -399,9 +414,7 @@ def test_application_estimate_finishes_an_interrupted_plan_first(
     from eqasim_sa.adapters.application import estimate_from_meta_config
 
     meta = campaign(tmp_path / "campaign")
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.estimate.load_meta_config", lambda path: meta
-    )
+    loads(monkeypatch, meta)
     second_name = meta.campaign_root / ".eqasim-sa" / "transactions" / ".taaaaaaaa"
     os.link(meta.campaign_root / "plan.parquet", second_name)
 
@@ -434,10 +447,8 @@ def test_application_estimate_rejects_unsafe_archive(
         parquet.write_bytes(b"val")
     else:
         parquet.unlink()
-        make_symlink(parquet, meta.marker)
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.estimate.load_meta_config", lambda path: meta
-    )
+        make_symlink(parquet, completion_marker(meta))
+    loads(monkeypatch, meta)
     with pytest.raises(ValueError, match="archive"):
         estimate_from_meta_config(Path("meta.yml"), ())
 
@@ -449,9 +460,7 @@ def test_application_estimate_rejects_archive_mutation(
     from eqasim_sa.adapters.application import estimate_from_meta_config
 
     meta = campaign(tmp_path / "campaign")
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.estimate.load_meta_config", lambda path: meta
-    )
+    loads(monkeypatch, meta)
     from eqasim_sa.core import campaign_snapshot
 
     original = campaign_snapshot.completion_state
@@ -480,9 +489,7 @@ def test_application_estimate_rejects_target_plan_mutation(
     from eqasim_sa.adapters.application import estimate_from_meta_config
 
     meta = campaign(tmp_path / "campaign")
-    monkeypatch.setattr(
-        "eqasim_sa.adapters.estimate.load_meta_config", lambda path: meta
-    )
+    loads(monkeypatch, meta)
     original = pq.ParquetFile
     plan_reads = 0
 

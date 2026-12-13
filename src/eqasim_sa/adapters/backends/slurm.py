@@ -14,9 +14,8 @@ from typing import TypeVar
 import submitit
 
 from eqasim_sa.adapters.eqasim.execution import EqasimBatchExecutor
-from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.adapters.planned_campaign import PlannedCampaign, Use
 from eqasim_sa.adapters.worker import Indexed, WorkerBatch
-from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.utils.filesystem import (
     PublicationOutcomeUnknown,
     file_lease,
@@ -510,17 +509,12 @@ class EqasimSlurmJob:
         actual_sha256 = hashlib.sha256(self.meta_config_path.read_bytes()).hexdigest()
         if actual_sha256 != self.meta_config_sha256:
             raise ValueError("meta-config content changed before remote execution")
-        meta = load_meta_config(self.meta_config_path)
+        campaign = PlannedCampaign.open(self.meta_config_path, Use.WORKER)
+        meta = campaign.meta
         reloaded_sha256 = hashlib.sha256(self.meta_config_path.read_bytes()).hexdigest()
         if reloaded_sha256 != self.meta_config_sha256:
             raise ValueError("meta-config content changed during remote reload")
-        try:
-            context_identity = ExecutionContextIdentity.from_descriptor(
-                meta.context_descriptor
-            )
-            context_identity.require_sha256(meta.context_hash)
-        except ValueError:
-            raise ValueError("context descriptor does not match contextHash")
+        campaign.require_context()
         if (
             meta.context_hash != self.expected_context_hash
             or meta.eqasim_sa_sha256 != self.expected_eqasim_sa_sha256
@@ -532,9 +526,7 @@ class EqasimSlurmJob:
             raise ValueError("contextHash changed before remote execution")
         if meta.execution is None or meta.execution.backend != "slurm":
             raise ValueError("remote execution requires execution.backend slurm")
-        from eqasim_sa.adapters.application import enforce_same_machine
-
-        enforce_same_machine(meta)
+        campaign.require_same_machine()
         executor = EqasimBatchExecutor(meta)
         return executor.execute(batch)
 

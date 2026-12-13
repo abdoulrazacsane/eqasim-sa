@@ -9,7 +9,7 @@ import pytest
 import pyarrow.parquet as pq
 import yaml
 
-from eqasim_sa.adapters.application import _design
+from eqasim_sa.adapters.campaign_design import _design
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.plan import build_plan
 from tests.test_init import initialize
@@ -340,10 +340,13 @@ def test_renderer_outputs_loadable_buildable_protocols_with_exact_contract(
     screening_digest = _digest(
         _evidence_path(paths["screening"], "governed-report.json")
     )
-    assert pilot.trajectories == production.trajectories == 24
+    pilot_options = pilot.method_config.options
+    production_options = production.method_config.options
+    assert pilot.method_config.experiment.trajectories == 24
+    assert production.method_config.experiment.trajectories == 24
     assert pilot.seeds == tuple(SEED_POOL[:2])
-    assert pilot.convergence_checkpoints == (8, 16, 24)
-    assert production.convergence_checkpoints == (6, 12, 18, 24)
+    assert pilot_options.convergence_checkpoints == (8, 16, 24)
+    assert production_options.convergence_checkpoints == (6, 12, 18, 24)
     assert production.charter.stopping[0].consecutive_checks == 3
     assert production.charter.stochastic.allocation.selected_replications == 4
     assert production.seeds == tuple(SEED_POOL[:4])

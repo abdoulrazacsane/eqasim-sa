@@ -11,7 +11,7 @@ import pyarrow as pa
 
 from eqasim_sa.core.analysis_publication import MANIFEST_VERSION
 from eqasim_sa.core.campaign_folder import ANALYSIS_DIRECTORY
-from eqasim_sa.core.figures.catalogue import METHODS
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.utils.arrow import read_parquet
 
 GENERATION_ID = re.compile(r"[0-9a-f]{64}")
@@ -66,13 +66,13 @@ def _recorded_method(manifest: dict) -> str | None:
         method = manifest["provenance"]["analysisOptions"]["method"]
     except (KeyError, TypeError):
         return None
-    return method if method in METHODS else None
+    return method if isinstance(method, str) and method in METHODS else None
 
 
 def _version_8_advice(method: str) -> str:
     # These plans seal the sha256 of eqasim-sa itself, and analyze refuses them
     # with any other eqasim-sa.
-    if method in {"canonical_morris", "multiscramble_sobol"}:
+    if METHODS[method].scientific:
         return (
             f"a {method} plan can only be analyzed by the eqasim-sa that made it: "
             "make a new plan in a new campaign_root, then run and analyze it"

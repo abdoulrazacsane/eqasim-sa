@@ -21,10 +21,14 @@ from eqasim_sa.adapters.eqasim.source_fingerprint import model_source_sha256
 from eqasim_sa.adapters.eqasim.simulator import EqasimSimulator
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
 from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.plan import GridDesign, build_plan
 from eqasim_sa.core.run import compute_run_id
 from eqasim_sa.core.plan import load_run_specs
 from eqasim_sa.adapters.campaign_design import _design
+from eqasim_sa.adapters.method_config.discrete_oat import DiscreteOATExperiment
+from eqasim_sa.adapters.method_config.sobol import SobolExperiment
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.utils.filesystem import file_lease
 from tests.provenance_helpers import (
     context_hash as provenance_context_hash,
@@ -324,10 +328,7 @@ def test_sobol_rejects_int64_cardinality_before_qmc_allocation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        __import__(
-            "eqasim_sa.core.methods.sobol_plan", fromlist=["qmc"]
-        ).qmc,
-        "Sobol",
+        "scipy.stats.qmc.Sobol",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("QMC allocated")),
     )
     with pytest.raises(ValueError, match=r"N\(2D\+2\).*int64"):
@@ -341,7 +342,7 @@ def test_sobol_design_api_reserves_seed_and_requires_two_seed_values(
         build_plan(
             sobol_design(tmp_path / "reserved", factors={"a": [1, 2], "seed": [3, 4]})
         )
-    with pytest.raises(ValueError, match="Sobol.*seed.*at least two"):
+    with pytest.raises(ValueError, match="^seeds requires at least two values for sobol$"):
         build_plan(sobol_design(tmp_path / "single", seeds=(101,)))
 
 
@@ -354,8 +355,8 @@ def test_sobol_meta_config_preserves_seed_factor_and_analysis_contract(
     assert loaded.method == "sobol" and loaded.seed_role == "factor"
     assert loaded.factors == {"a": [1, 2], "b": ["x", "y"]}
     assert loaded.seeds == (101, 102, 103)
-    assert loaded.base_sample_size == 4 and loaded.design_seed == 20260814
-    assert loaded.bootstrap_resamples == 19 and loaded.confidence_level == 0.95
+    assert loaded.method_config.experiment == SobolExperiment(4, 20260814)
+    assert loaded.method_config.options == SobolOptions(19, 0.95)
 
 
 def test_sobol_meta_config_defaults_design_seed_and_analysis(tmp_path: Path) -> None:
@@ -372,8 +373,8 @@ def test_sobol_meta_config_defaults_design_seed_and_analysis(tmp_path: Path) -> 
         text = text.replace(line, "")
     meta.write_text(text)
     loaded = load_meta_config(meta)
-    assert loaded.design_seed == default_design_seed("demo")
-    assert loaded.bootstrap_resamples == 999 and loaded.confidence_level == 0.95
+    assert loaded.method_config.experiment.design_seed == default_design_seed("demo")
+    assert loaded.method_config.options == SobolOptions(999, 0.95)
 
 
 @pytest.mark.parametrize(
@@ -806,8 +807,7 @@ def test_discrete_oat_meta_config_preserves_explicit_design_contract(tmp_path: P
     loaded = load_meta_config(meta)
 
     assert loaded.method == "discrete_oat"
-    assert loaded.trajectories == 2
-    assert loaded.design_seed == 20260814
+    assert loaded.method_config.experiment == DiscreteOATExperiment(2, 20260814)
     assert loaded.seed_role == "replication"
     assert loaded.seeds == (41, 42)
 
@@ -1026,12 +1026,9 @@ def test_context_descriptor_must_match_hash(
     from dataclasses import replace
 
     import eqasim_sa.adapters.application as application
+    from tests.meta_config_factory import loads
 
-    monkeypatch.setattr(
-        application,
-        "load_meta_config",
-        lambda path: replace(original, context_hash="c" * 64),
-    )
+    loads(monkeypatch, replace(original, context_hash="c" * 64))
     with pytest.raises(ValueError, match="descriptor"):
         application.plan_from_meta_config(meta)
 
@@ -1068,18 +1065,16 @@ def test_adapter_adds_no_requirements_and_keeps_the_eqasim_run_list(
 def test_design_id_collision_prevents_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import eqasim_sa.core.plan as plan_module
-
-    real = plan_module.hashlib.sha256
+    real = hashlib.sha256
 
     class Collision:
         def hexdigest(self) -> str:
             return "0" * 64
 
     monkeypatch.setattr(
-        plan_module.hashlib,
+        hashlib,
         "sha256",
-        lambda data: Collision() if data.startswith(plan_module.DOMAIN) else real(data),
+        lambda data: Collision() if data.startswith(METHODS["grid"].domain) else real(data),
     )
     with pytest.raises(RuntimeError, match="collision"):
         build_plan(design(tmp_path / "campaign", factors={"a": [1, 2]}, seeds=(1,)))

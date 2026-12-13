@@ -222,6 +222,11 @@ INVENTORY_CATEGORIES = (
     "numerics",
 )
 INT64_MAX = 2**63 - 1
+# What each scientific method evaluates at its checkpoints.
+STOPPING_METRICS = {
+    "canonical_morris": "rank_stability",
+    "multiscramble_sobol": "ci_width",
+}
 
 
 def validate_scientific_stopping(
@@ -232,13 +237,11 @@ def validate_scientific_stopping(
     """Validate the stopping declaration that a scientific method can evaluate."""
     if type(checkpoint_count) is not int or checkpoint_count <= 0:
         raise ValueError("scientific stopping checkpoint count must be positive")
-    supported = {
-        "canonical_morris": ("rank_stability", checkpoint_count - 1),
-        "multiscramble_sobol": ("ci_width", checkpoint_count),
-    }
-    if method not in supported:
+    if method not in STOPPING_METRICS:
         raise ValueError(f"scientific stopping is not supported for method {method!r}")
-    metric, maximum_checks = supported[method]
+    metric = STOPPING_METRICS[method]
+    # The stability of the ranks compares two checkpoints.
+    maximum_checks = checkpoint_count - (metric == "rank_stability")
     if not isinstance(criteria, (list, tuple)) or len(criteria) != 1:
         raise ValueError(
             f"{method} stopping must declare exactly one {metric} criterion"

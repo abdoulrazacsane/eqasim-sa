@@ -53,6 +53,91 @@ In detail:
   `convergenceEvidence`, `governedReport`); a role that does not apply is
   absent instead of `null`.
 
+### Changed
+
+- `canonical_morris` refuses more than 1024 `levels`, with "experiment.levels
+  must be an even integer greater than or equal to 4 and at most 1024". SALib
+  draws the level grid as floating-point numbers, and `plan` checks that every
+  drawn point lies on it: from about 10,000 levels, whether a plan was accepted
+  depended on its `design_seed` ("SALib Morris sample is not on the declared
+  level grid"), and very large values stopped with a memory or index error that
+  did not name `levels`. At 1024 levels, the rounding stays about ten times
+  below the tolerance of that check. `analyze` refuses a plan that seals more
+  than 1024 levels, with "canonical Morris candidate definition is invalid".
+- `analyze` counts the rows of a `sobol` plan before it draws the sample again.
+  A plan whose sealed sample size was changed to another power of two is
+  refused at once with "Sobol plan cardinality is inconsistent", unless the new
+  size breaks a cap: it is then refused with "Sobol N(2D+2) must fit in signed
+  int64" or for the bootstrap work cap. A size that is not a power of two at
+  least 2 is still refused with "Sobol sealed design settings are invalid".
+  Before, some of them were refused for a factor without effective contrast.
+- `analyze` checks the columns of a `canonical_morris` plan and counts its rows
+  before it selects the trajectories again, which may be long. A plan that has
+  wrong columns or a wrong number of rows as well as wrong trajectories is now
+  always refused for its columns, then for its number of rows; it was refused for
+  its trajectories. The messages do not change.
+- `run` now refuses at once, with "meta-config changed while preparing
+  execution", a configuration that was changed while it was read and then changed
+  back. With SLURM, the job was submitted, then refused by its worker.
+
+#### Internal Python API (not public)
+
+The Python modules are internal and may change without notice.
+
+- The settings of each method, their limits and their reading from a
+  configuration are now next to the method. The command line keeps its messages,
+  and the published analyses keep their identifiers. The Python modules do
+  change:
+  - `analyze` takes `method` and `options`, both required, instead of
+    `bootstrap_resamples`, `confidence_level`, `convergence_checkpoints` and
+    `screening_top_k`. `options` is the object of the method: `GridOptions`,
+    `DiscreteOATOptions`, `SobolOptions`, `CanonicalMorrisOptions` or
+    `MultiScrambleSobolOptions`. The object of another method is refused with
+    "`<method>` analysis requires `<class>`".
+  - `MetaConfig.method_config`, with `experiment` and `options`, replaces
+    `trajectories`, `levels`, `candidate_trajectories`, `design_seed`,
+    `base_sample_size`, `base_sample_sizes`, `scramble_seeds`,
+    `bootstrap_resamples`, `confidence_level`, `convergence_checkpoints` and
+    `screening_top_k`.
+  - `engine_descriptor` becomes `morris_engine_descriptor` and
+    `multiscramble_engine_descriptor`.
+  - A setting outside its limits raises `SettingError`, a `ValueError` with the
+    `field` and the `reason`.
+- A design or an analysis built directly in Python is now refused with the text
+  of the configuration, without the YAML path:
+  - `canonical_morris`: "trajectories must be an integer at least 2" (was
+    "canonical Morris trajectories must be at least 2");
+    "candidate_trajectories must be an integer strictly greater than trajectories
+    and at most 500" or "candidate_trajectories exceeds canonical candidate count
+    `<count>`" (was one message, with the smaller of the two limits);
+    "canonical_morris pilot replication seed count ..." and "canonical_morris
+    production replication seed count ..." (was "canonical Morris pilot seed
+    count ..." and "canonical Morris production seed count ...");
+  - `sobol`: "seeds requires at least two values for sobol" (was "Sobol seed
+    requires at least two distinct values"); "base_sample_size must be a power of
+    two greater than or equal to 2" (was two messages);
+  - `multiscramble_sobol`: "multi-scramble Sobol allocation exceeds ..." (was
+    "multiscramble_sobol allocation exceeds ..."); "multiscramble_sobol
+    practical_tolerance must be ..." (was "multi-scramble Sobol
+    practical_tolerance must be ..."), also when a plan is read;
+  - the options of an analysis, and those that a design seals:
+    `bootstrap_resamples`, `confidence_level`,
+    `convergence_checkpoints`, `screening_top_k` and "completeness_threshold must
+    equal 1.0" no longer start with the name of the method; the messages on
+    `convergence_checkpoints` and `screening_top_k` now end as in the
+    configuration, with "ending at trajectories" and "no greater than factor
+    count".
+- When a design built directly in Python has several mistakes, another one may be
+  reported first: the settings of a method are checked together, before the size
+  of the design. The command line reports the same one as before.
+- When a `discrete_oat` design has several invalid factors, another one may be
+  reported first: the levels of every factor are now checked before any factor
+  name. The messages do not change, nor does what the command line reports.
+- When a `sobol` design has several mistakes, another one may be reported first:
+  a design without any factor is refused before its seeds, context and outputs
+  are checked, and a single seed after its context and outputs. The messages do
+  not change, nor does what the command line reports.
+
 ### Fixed
 
 - What an interrupted `plan`, `run`, or `analyze` leaves in the campaign folder
@@ -77,6 +162,11 @@ In detail:
   88% of cases with 2, 3 or 5 seeds, instead of 95%; the new one is 6.5, 2.2 and
   1.4 times as wide, also on the `grid-response` figure. The other columns do
   not change.
+- `analyze` refused every `sobol` campaign with a structured factor (named
+  configurations), with `Sobol sealed role, designId, context or projected value
+  is invalid`. It now accepts them. Plans do not change: for an existing
+  campaign, rerun `analyze`, without a new plan or run. Runs made by eqasim-sa
+  0.5.0 or earlier are still refused: make a new plan in a new `campaign_root`.
 - The bootstrap of `sobol` skips every constant resample. Because of rounding,
   some were kept, with indices equal to 0 or huge, and distorted the intervals of
   `sobol-indices.parquet`, `sobol-second-order.parquet` and
@@ -91,6 +181,7 @@ In detail:
 - The public interface is now stated in the release compatibility page: the
   command line and its JSON, the YAML files, and the published file formats.
   The Python modules are internal and may change without notice.
+- The development guide lists what a new sensitivity method touches.
 
 ### Limits
 

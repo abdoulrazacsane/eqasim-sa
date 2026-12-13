@@ -15,6 +15,7 @@ from eqasim_sa.core.figures.render_morris import (
 )
 from tests.figures_helpers import StubAnalysis
 from tests.test_canonical_morris_analyze import _completed_campaign
+from tests.provenance_helpers import design_options
 
 
 def _stub(role, table, status="pilot_only"):
@@ -307,10 +308,7 @@ def test_end_to_end_canonical_pilot(tmp_path: Path) -> None:
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=design.bootstrap_resamples,
-        confidence_level=design.confidence_level,
-        convergence_checkpoints=design.convergence_checkpoints,
-        screening_top_k=design.screening_top_k,
+        options=design_options(design),
     )
     analysis = load_published_analysis(design.campaign_root)
     for render in (

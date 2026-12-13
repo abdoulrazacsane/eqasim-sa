@@ -1,6 +1,7 @@
 import hashlib
 import os
 from collections.abc import Callable, Sequence
+from dataclasses import fields
 from pathlib import Path
 
 import pyarrow as pa
@@ -16,6 +17,11 @@ from eqasim_sa.core.indicators import (
     read_csv_table,
 )
 from eqasim_sa.core.ledger import ArtifactManifestEntry, RunRecord, write_run
+from eqasim_sa.core.methods.canonical_morris import CanonicalMorrisOptions
+from eqasim_sa.core.methods.discrete_oat import DiscreteOATOptions
+from eqasim_sa.core.methods.grid import GridOptions
+from eqasim_sa.core.methods.multiscramble_sobol import MultiScrambleSobolOptions
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import ExecutionEvidence
 
@@ -185,6 +191,23 @@ def archive_manifest(archive: Path) -> tuple[ArtifactManifestEntry, ...]:
         )
         for path in sorted(archive.iterdir(), key=lambda item: os.fsencode(item.name))
     )
+
+
+# The analysis settings of each method.
+OPTIONS_TYPES: dict[str, type] = {
+    "grid": GridOptions,
+    "discrete_oat": DiscreteOATOptions,
+    "sobol": SobolOptions,
+    "canonical_morris": CanonicalMorrisOptions,
+    "multiscramble_sobol": MultiScrambleSobolOptions,
+}
+
+
+def design_options(design) -> object:  # type: ignore[no-untyped-def]
+    """The analysis settings that a scientific ``design`` seals."""
+
+    expected = OPTIONS_TYPES[design.method]
+    return expected(**{item.name: getattr(design, item.name) for item in fields(expected)})
 
 
 def write_archive(root: Path, run_id: str) -> tuple[ArtifactManifestEntry, ...]:

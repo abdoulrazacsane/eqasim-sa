@@ -380,7 +380,7 @@ def create_execution_seal(
 
     if meta.execution is None:
         raise ValueError("execution section is required for an execution seal")
-    data_root = getattr(meta.execution, "data_path", None)
+    data_root = meta.execution.data_path
     if data_root is None:
         raise ValueError("effective execution data_path is required")
     return ExecutionSeal(

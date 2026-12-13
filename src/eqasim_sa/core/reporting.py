@@ -6,6 +6,7 @@ from typing import Mapping
 
 import pyarrow as pa
 
+from eqasim_sa.core.charter import STOPPING_METRICS
 from eqasim_sa.utils.arrow import rows_to_table
 
 def _output_summary_table(
@@ -109,13 +110,10 @@ def _convergence_evidence_table(
         metric = criterion["metric"]
         threshold = criterion["threshold"]
         required = criterion["consecutive_checks"]
-        supported = (method, metric) in {
-            ("canonical_morris", "rank_stability"),
-            ("multiscramble_sobol", "ci_width"),
-        }
+        supported = method in STOPPING_METRICS and metric == STOPPING_METRICS[method]
         values = []
         evaluation_failed = False
-        if supported and method == "canonical_morris":
+        if supported and metric == "rank_stability":
             grouped = {}
             all_grouped = {}
             for row in table_rows:

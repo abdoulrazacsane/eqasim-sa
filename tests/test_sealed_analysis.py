@@ -17,6 +17,7 @@ from eqasim_sa.adapters.application import (
 from eqasim_sa.adapters.data_manifest import generate_data_manifest
 from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.core.analyze import analyze
+from eqasim_sa.core.methods.grid import GridOptions
 import eqasim_sa.core.plan as plan_module
 
 SPY = Path(__file__).with_name("eqasim_spy.py")
@@ -241,6 +242,8 @@ def test_plan_without_model_document_is_rejected(tmp_path: Path, spy: None) -> N
             loaded.indicators,
             campaign=loaded.campaign,
             completeness_threshold=1.0,
+            method="grid",
+            options=GridOptions(),
         )
 
 

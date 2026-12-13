@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-METHODS = ("grid", "discrete_oat", "sobol", "canonical_morris", "multiscramble_sobol")
+from eqasim_sa.core.methods.registry import METHODS
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ FIGURES: tuple[FigureSpec, ...] = (
 
 
 def applicable_figures(method: str, roles: frozenset[str]) -> tuple[FigureSpec, ...]:
-    if method not in METHODS:
+    if not isinstance(method, str) or method not in METHODS:
         raise ValueError(f"unsupported method {method!r}; supported: {', '.join(METHODS)}")
     return tuple(
         spec

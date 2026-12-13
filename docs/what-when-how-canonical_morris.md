@@ -352,7 +352,7 @@ pilot alone.
 
 - The charter names the decision, estimand, and primary indicator.
 - Each support and the factor-independence assumption are justified.
-- `levels` is even and at least 4; `Delta` is not added to the YAML.
+- `levels` is even, from 4 to 1024; `Delta` is not added to the YAML.
 - Pilot and production have distinct names and roots.
 - Production uses only a pilot recommendation with `recommended` status.
 - Convergence criteria and robustness checks are read before any conclusion is written.

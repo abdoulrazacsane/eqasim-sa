@@ -1,39 +1,277 @@
-"""Validation and analysis for replicated-scramble Sobol designs."""
+"""The ``multiscramble_sobol`` method: Sobol indices from independent scrambles."""
 
-import hashlib
+import bisect
 import json
 import math
 import re
 import statistics
 from collections import Counter
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 
 import numpy as np
 import pyarrow as pa
-from scipy.stats import t as student_t
 
 from eqasim_sa.core.charter import validate_scientific_stopping
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
-from eqasim_sa.core.run import validate_model_document
-from eqasim_sa.core.methods.common import _json
+from eqasim_sa.core.methods.common import (
+    MAX_SOBOL_FACTORS,
+    _json,
+    allows,
+    as_tuple,
+    check_confidence_level,
+    check_options_type,
+    design_id,
+    is_sobol_sample_size,
+    validate_scientific_software_binding,
+)
+from eqasim_sa.core.methods.design import MultiScrambleSobolDesign
+from eqasim_sa.core.methods.method import (
+    Cost,
+    MethodTables,
+    Position,
+    Sealed,
+    SettingError,
+)
 from eqasim_sa.core.methods.multiscramble_sobol_plan import (
     MAX_MULTISCRAMBLE_DESIGN_POSITIONS,
     MAX_MULTISCRAMBLE_TABLE_CELLS,
     MULTISCRAMBLE_SOBOL_DOMAIN,
+    DuplicateRoles,
+    MultiScrambleSobolDefinition,
+    _multiscramble_definition,
+    _multiscramble_sobol_positions,
     validate_multiscramble_scientific_contract,
 )
-from eqasim_sa.core.methods.sobol_plan import (
-    validate_sobol_effective_hybrid_contrasts,
-)
 from eqasim_sa.core.methods.structured import (
+    FIXED,
+    plan_schema_version,
     validate_structured_factor_supports,
     validate_structured_plan_metadata,
 )
-from eqasim_sa.core.sensitivity import (
-    engine_descriptor,
-    sobol_symmetric_indices,
-    sobol_unit_positions,
-)
+
+
+@dataclass(frozen=True)
+class MultiScrambleSobolOptions:
+    """The level of the intervals between scrambles. The plan seals it."""
+
+    confidence_level: float
+
+
+def experiment_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``base_sample_sizes`` and ``scramble_seeds``, two tuples."""
+
+    sizes, scrambles = values["base_sample_sizes"], values["scramble_seeds"]
+    if (
+        not isinstance(sizes, tuple)
+        or not sizes
+        or not all(is_sobol_sample_size(value) for value in sizes)
+        or tuple(sorted(set(sizes))) != sizes
+        or any(right != 2 * left for left, right in zip(sizes, sizes[1:]))
+    ):
+        raise SettingError(
+            "base_sample_sizes", "must be sorted powers of two at least 2, each doubling"
+        )
+    if (
+        not isinstance(scrambles, tuple)
+        or len(scrambles) < 4
+        or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in scrambles)
+        or len(set(scrambles)) != len(scrambles)
+    ):
+        raise SettingError(
+            "scramble_seeds", "must contain at least four unique uint64 integers"
+        )
+
+
+def option_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``MultiScrambleSobolOptions``."""
+
+    check_confidence_level(values["confidence_level"])
+
+
+def design_limits(
+    base_sample_sizes: tuple[int, ...], scrambles: int, dimensions: int
+) -> None:
+    """The limits of the size of the design. ``dimensions`` includes the seed."""
+
+    check_dimensions(dimensions)
+    positions = scrambles * base_sample_sizes[-1] * (2 * dimensions + 2)
+    check_positions(positions)
+    check_cells(positions, dimensions)
+
+
+def check_dimensions(dimensions: int) -> None:
+    """The limits of the number of factors, the seed included."""
+
+    if not 2 <= dimensions <= MAX_SOBOL_FACTORS:
+        raise ValueError(
+            f"multi-scramble Sobol requires 2 to {MAX_SOBOL_FACTORS} factors "
+            "including seed"
+        )
+
+
+def check_positions(positions: int) -> None:
+    """The caps on the rows of the plan."""
+
+    if positions > 2**63 - 1:
+        raise ValueError("multi-scramble Sobol S*N*(2D+2) must fit in signed int64")
+    if positions > MAX_MULTISCRAMBLE_DESIGN_POSITIONS:
+        raise ValueError(
+            "multi-scramble Sobol allocation exceeds the safe cap of "
+            f"{MAX_MULTISCRAMBLE_DESIGN_POSITIONS} design positions"
+        )
+
+
+def check_cells(positions: int, dimensions: int) -> None:
+    """The cap on the rows times the columns of the plan."""
+
+    if positions * (dimensions + 5) > MAX_MULTISCRAMBLE_TABLE_CELLS:
+        raise ValueError(
+            "multi-scramble Sobol allocation exceeds the safe cap of "
+            f"{MAX_MULTISCRAMBLE_TABLE_CELLS} table cells"
+        )
+
+
+@dataclass(frozen=True)
+class _OpenedMultiScrambleSobol:
+    plan: pa.Table
+    definition: MultiScrambleSobolDefinition
+    pilot: bool = False
+
+    @property
+    def scientific_contract(self) -> dict:
+        return self.definition.design["scientificContract"]
+
+    @property
+    def numerical_engine(self) -> dict:
+        return self.definition.design["numericalEngine"]
+
+    def tables(self, observations: list[tuple[str, str, float]]) -> MethodTables:
+        from eqasim_sa.core.methods import levels
+
+        indices, by_scramble, convergence, diagnostics = _multiscramble_sobol_tables(
+            self, observations
+        )
+        outputs: dict[str, pa.Table | bytes] = {
+            "sensitivity": indices,
+            "byScramble": by_scramble,
+            "convergence": convergence,
+            "diagnostics": diagnostics,
+        }
+        # Without bootstrap: the uncertainty comes from the scrambles.
+        outputs["levelSummary"], outputs["varianceShare"] = levels.level_tables(
+            self.plan, observations, "multiscramble_sobol"
+        )
+        return MethodTables(outputs, indices, convergence)
+
+
+class MultiScrambleSobol:
+    """The ``multiscramble_sobol`` method. The seed is always one of its factors."""
+
+    name = "multiscramble_sobol"
+    label = "multiscramble_sobol"
+    request_subject = "Sobol"
+    domain = MULTISCRAMBLE_SOBOL_DOMAIN
+    seed_role: str | None = "factor"
+    scientific = True
+    requires_complete = True
+    requires_indicator = True
+    distinct_levels = True
+    distinct_runs = False
+    warns_capacity = True
+    accepts_reordered_rows = True
+    formula = "S*N(2D+2)"
+
+    def validate_options(self, options) -> None:  # type: ignore[no-untyped-def]
+        check_options_type(self, options, MultiScrambleSobolOptions)
+        option_limits(vars(options))
+
+    def check_factors(self, design: MultiScrambleSobolDesign) -> None:
+        if "seed" in design.factors:
+            raise ValueError(
+                "MultiScrambleSobolDesign factors must not contain the special factor seed"
+            )
+
+    def check_settings(self, design: MultiScrambleSobolDesign) -> None:
+        experiment_limits(vars(design))
+        design_limits(
+            design.base_sample_sizes, len(design.scramble_seeds), len(design.factors) + 1
+        )
+
+    def validate(self, design: MultiScrambleSobolDesign) -> tuple[str, ...]:
+        names = tuple(sorted((*design.factors, "seed")))
+        if set(design.distributions) != set(names):
+            raise ValueError("distributions must exactly match multi-scramble Sobol factors")
+        for name in names:
+            distribution = design.distributions[name]
+            if (
+                not isinstance(distribution, dict)
+                or set(distribution) != {"family", "transform", "provenance"}
+                or distribution["family"] != "discrete_uniform"
+                or distribution["transform"] != "identity"
+                or not isinstance(distribution["provenance"], str)
+                or not distribution["provenance"]
+            ):
+                raise ValueError(f"distribution for factor {name!r} is invalid")
+        option_limits(vars(design))
+        validate_multiscramble_scientific_contract(
+            design.scientific_contract,
+            {**design.factors, "seed": list(design.seeds)},
+            design.distributions,
+        )
+        validate_scientific_software_binding(
+            design.scientific_contract, design.context_descriptor
+        )
+        validate_scientific_stopping(
+            "multiscramble_sobol",
+            design.scientific_contract["charter"]["stopping"],
+            len(design.base_sample_sizes),
+        )
+        return names
+
+    def cost(self, design: MultiScrambleSobolDesign) -> Cost:
+        inputs = {
+            "D": len(design.factors) + 1,
+            "N": design.base_sample_sizes[-1],
+            "S": len(design.scramble_seeds),
+        }
+        return Cost(inputs, inputs["S"] * inputs["N"] * (2 * inputs["D"] + 2))
+
+    def check_cost(self, cost: Cost) -> None:
+        inputs = cost.inputs
+        if (
+            not isinstance(inputs, dict)
+            or set(inputs) != {"D", "N", "S"}
+            or any(type(value) is not int or value <= 0 for value in inputs.values())
+        ):
+            raise ValueError("multi-scramble Sobol formula inputs D, N and S must be positive integers")
+        if cost.positions != inputs["S"] * inputs["N"] * (2 * inputs["D"] + 2):
+            raise ValueError("multi-scramble Sobol designPositions must equal S*N*(2*D+2)")
+
+    def seal(self, design: MultiScrambleSobolDesign, names: tuple[str, ...]) -> Sealed:
+        sealed = _multiscramble_definition(design, names)
+        return Sealed(
+            b"2",
+            {
+                b"multiScrambleSobolDesignVersion": b"3",
+                b"multiScrambleSobolDesign": _json(sealed),
+            },
+            MultiScrambleSobolDefinition(sealed),
+        )
+
+    def positions(self, definition: MultiScrambleSobolDefinition) -> Iterator[Position]:
+        return _multiscramble_sobol_positions(definition)
+
+    def open(self, plan: pa.Table, options) -> _OpenedMultiScrambleSobol:  # type: ignore[no-untyped-def]
+        """Validate the metadata, then compare each row with its position.
+
+        The rows may be in any order: their roles identify them.
+        """
+
+        definition, context_hash = _sealed_definition(plan, options.confidence_level)
+        _validate_rows(plan, definition, context_hash)
+        return _OpenedMultiScrambleSobol(plan, definition)
 
 
 def _objective_average_ranks(
@@ -83,12 +321,15 @@ def _finite_population_variance(values: np.ndarray, indicator: str) -> float:
     return result
 
 
-def _multiscramble_sobol_tables(
-    plan: pa.Table,
-    rows: list[tuple[str, str, float]],
-    confidence_level: float,
-    structured: dict[str, dict[str, list[str]]] | None = None,
-) -> tuple[pa.Table, pa.Table, pa.Table, pa.Table]:
+def _sealed_definition(
+    plan: pa.Table, confidence_level: float
+) -> tuple[MultiScrambleSobolDefinition, str]:
+    """Validate the metadata, the number of rows and the columns; return the
+    definition and the context hash."""
+
+    from eqasim_sa.core.run import validate_model_document
+    from eqasim_sa.core.sensitivity import multiscramble_engine_descriptor
+
     metadata = plan.schema.metadata or {}
     required = {
         b"planSchemaVersion",
@@ -99,13 +340,12 @@ def _multiscramble_sobol_tables(
         b"multiScrambleSobolDesignVersion",
         b"multiScrambleSobolDesign",
     }
-    if structured is None:
-        structured = validate_structured_plan_metadata(dict(metadata))
+    structured = validate_structured_plan_metadata(dict(metadata))
     if structured:
         required |= {b"structuredFactorsVersion", b"structuredFactors"}
     if (
         set(metadata) != required
-        or metadata.get(b"planSchemaVersion") != (b"3" if structured else b"2")
+        or metadata.get(b"planSchemaVersion") != plan_schema_version(structured, b"2")
         or metadata.get(b"canonicalizationVersion") != b"1"
         or metadata.get(b"multiScrambleSobolDesignVersion") != b"3"
     ):
@@ -148,28 +388,23 @@ def _multiscramble_sobol_tables(
         )
     sizes, scramble_seeds = design["baseSampleSizes"], design["scrambleSeeds"]
     if (
-        not isinstance(sizes, list)
-        or not sizes
-        or any(type(value) is not int or value < 2 or value & (value - 1) for value in sizes)
-        or sorted(set(sizes)) != sizes
-        or any(right != 2 * left for left, right in zip(sizes, sizes[1:]))
+        not allows(
+            experiment_limits,
+            {
+                "base_sample_sizes": as_tuple(sizes),
+                "scramble_seeds": as_tuple(scramble_seeds),
+            },
+        )
         or design["maximumBaseSampleSize"] != sizes[-1]
-        or not isinstance(scramble_seeds, list)
-        or len(scramble_seeds) < 4
-        or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in scramble_seeds)
-        or len(set(scramble_seeds)) != len(scramble_seeds)
         or design["mapping"] != "equal-width-v1"
         or design["numericalEngine"]
-        != engine_descriptor(
-            "multiscramble_sobol",
+        != multiscramble_engine_descriptor(
             sample_size=sizes[-1],
             sample_seeds=scramble_seeds,
         )
         or design["saltelliEstimator"]
         != "symmetric-forward-reverse-salib-v1"
-        or type(design["confidenceLevel"]) is not float
-        or not math.isfinite(design["confidenceLevel"])
-        or not 0 < design["confidenceLevel"] < 1
+        or not allows(option_limits, {"confidence_level": design["confidenceLevel"]})
         or confidence_level != design["confidenceLevel"]
     ):
         raise ValueError("multi-scramble Sobol sealed settings are invalid")
@@ -208,13 +443,18 @@ def _multiscramble_sobol_tables(
         supports[name], distributions[name] = support, distribution
         support_types[name] = {int: pa.int64(), float: pa.float64(), str: pa.string()}[kind]
     names = tuple(supports)
-    if names != tuple(sorted(names)) or "seed" not in supports or not 2 <= len(names) <= 10_600:
+    if (
+        names != tuple(sorted(names))
+        or "seed" not in supports
+        or not allows(check_dimensions, len(names))
+    ):
         raise ValueError("multi-scramble Sobol factors must be sorted and include seed")
     positions = len(scramble_seeds) * sizes[-1] * (2 * len(names) + 2)
-    if positions > 2**63 - 1 or positions > MAX_MULTISCRAMBLE_DESIGN_POSITIONS:
+    if not allows(check_positions, positions):
         raise ValueError("multi-scramble Sobol design cardinality exceeds the allocation cap")
-    if positions * (len(names) + 5) > MAX_MULTISCRAMBLE_TABLE_CELLS:
+    if not allows(check_cells, positions, len(names)):
         raise ValueError("multi-scramble Sobol table cells exceed the allocation cap")
+    # Before the drawing, which a changed sample size could make very long.
     if len(plan) != positions:
         raise ValueError("multi-scramble Sobol plan cardinality is inconsistent")
     validate_multiscramble_scientific_contract(
@@ -234,16 +474,8 @@ def _multiscramble_sobol_tables(
         design["scientificContract"]["charter"]["stopping"],
         len(sizes),
     )
+    # The supports of the contract are equal to these: it was just checked.
     validate_structured_factor_supports(structured, supports)
-    contract_supports = {
-        parameter["name"]: parameter["support"]
-        for parameter in design["scientificContract"]["parameters"]
-    }
-    validate_structured_factor_supports(structured, contract_supports)
-    decision = design["scientificContract"]["charter"]["decision"]
-    objective = decision["objective"]
-    primary_indicator = decision["primary_indicator"]
-    tolerance = decision["practical_tolerance"]
     columns = tuple(name for name in names if name != "seed")
     expected_schema = pa.schema(
         [
@@ -260,80 +492,135 @@ def _multiscramble_sobol_tables(
         expected_schema
     ):
         raise ValueError("multi-scramble Sobol plan schema does not match sealed factors")
-    context_hash = context_identity.sha256
-    expected, projected_by_scramble = {}, {}
-    maximum = sizes[-1]
-    for scramble, seed in enumerate(scramble_seeds):
-        projected = [
-            (
-                role,
-                tuple(
-                    supports[name][math.floor(value * len(supports[name]))]
-                    for name, value in zip(names, point)
-                ),
-            )
-            for role, point in sobol_unit_positions(names, maximum, seed)
-        ]
-        by_role = dict(projected)
-        if len(by_role) != len(projected):
-            raise ValueError("multi-scramble Sobol SALib roles are duplicate")
-        pairs = [
-            by_role[f"A:row:{row}"] + by_role[f"B:row:{row}"]
-            for row in range(maximum)
-        ]
-        projected_by_scramble[scramble] = pairs
-        for checkpoint in sizes:
-            try:
-                validate_sobol_effective_hybrid_contrasts(
-                    pairs[:checkpoint], names
-                )
-            except ValueError as error:
-                raise ValueError(
-                    f"multi-scramble Sobol scramble {scramble}, checkpoint {checkpoint}: {error}"
-                ) from error
-        for role, position in projected:
-            sealed_role = f"scramble:{scramble}:{role}"
-            design_id = hashlib.sha256(
-                MULTISCRAMBLE_SOBOL_DOMAIN
-                + _json({"design": design, "role": sealed_role})
-            ).hexdigest()[:32]
-            expected[sealed_role] = position, design_id
-    locations, config_runs, run_configs = {}, {}, {}
-    for location in plan.to_pylist():
-        role = location["role"]
-        if role in locations or role not in expected:
+    return MultiScrambleSobolDefinition(design), context_identity.sha256
+
+
+def _sealed_positions(definition: MultiScrambleSobolDefinition) -> Iterator[Position]:
+    """The positions, with the error of the generator in the words of the reader."""
+
+    try:
+        yield from _multiscramble_sobol_positions(definition)
+    except DuplicateRoles as error:
+        raise ValueError("multi-scramble Sobol SALib roles are duplicate") from error
+
+
+def _validate_rows(
+    plan: pa.Table, definition: MultiScrambleSobolDefinition, context_hash: str
+) -> None:
+    """Compare each row with its position."""
+
+    # Seed, other values and designId of each role that no row has used yet.
+    expected = {
+        position.role: (
+            position.seed,
+            *position.values,
+            design_id(MULTISCRAMBLE_SOBOL_DOMAIN, position.preimage),
+        )
+        for position in _sealed_positions(definition)
+    }
+    columns = plan.column_names[len(FIXED) :]
+    config_runs: dict[tuple, str] = {}
+    run_configs: dict[str, tuple] = {}
+    rows = (row for batch in plan.to_batches(10_000) for row in batch.to_pylist())
+    for row in rows:
+        role, run_id = row["role"], row["runId"]
+        position = expected.pop(role, None)
+        if position is None:
             raise ValueError(
                 f"multi-scramble Sobol role is duplicate or invalid: {role!r}"
             )
-        position, design_id = expected[role]
-        actual = tuple(
-            location["seed"] if name == "seed" else location[name]
-            for name in names
-        )
-        run_id = location["runId"]
+        configuration = (row["seed"], *(row[name] for name in columns))
         if (
-            actual != position
-            or location["designId"] != design_id
-            or location["method"] != "multiscramble_sobol"
-            or location["contextHash"] != context_hash
+            (*configuration, row["designId"]) != position
+            or row["method"] != "multiscramble_sobol"
+            or row["contextHash"] != context_hash
         ):
             raise ValueError(
                 "multi-scramble Sobol role, designId, context, or mapped value is invalid"
             )
         if (
-            config_runs.setdefault(actual, run_id) != run_id
-            or run_configs.setdefault(run_id, actual) != actual
+            config_runs.setdefault(configuration, run_id) != run_id
+            or run_configs.setdefault(run_id, configuration) != configuration
         ):
             raise ValueError("multi-scramble Sobol runId relation is inconsistent")
-        locations[role] = location
-    if set(locations) != set(expected):
+    if expected:
         raise ValueError("multi-scramble Sobol roles are incomplete")
+
+
+@dataclass(frozen=True)
+class _Prefix:
+    """The first base rows of one scramble, whatever the indicator."""
+
+    effective: list[int]  # base rows where A and B differ, for each factor
+    positions: int
+    unique_runs: int
+    maximum_multiplicity: int
+
+
+def _prefixes(
+    opened: _OpenedMultiScrambleSobol, places: dict[str, int], run_ids: list[str]
+) -> dict[tuple[int, int], _Prefix]:
+    """The prefix of each ``(checkpoint, scramble)``. ``places`` gives the row of
+    each role in the plan."""
+
+    plan, design = opened.plan, opened.definition.design
+    sizes = design["baseSampleSizes"]
+    # How often each run appears in the base rows that each checkpoint adds.
+    added = [[Counter() for _ in sizes] for _ in design["scrambleSeeds"]]
+    for role, place in places.items():
+        scramble, row = int(role.split(":", 2)[1]), int(role.rsplit(":", 1)[1])
+        added[scramble][bisect.bisect_right(sizes, row)][run_ids[place]] += 1
+    prefixes = {}
+    for scramble, counters in enumerate(added):
+        a, b = (
+            pa.array(
+                [places[f"scramble:{scramble}:{base}:row:{row}"] for row in range(sizes[-1])]
+            )
+            for base in ("A", "B")
+        )
+        # For each factor, the effective contrasts up to each base row.
+        effective = [
+            np.cumsum(plan[name].take(a).to_numpy() != plan[name].take(b).to_numpy())
+            for name in opened.definition.names
+        ]
+        runs: Counter[str] = Counter()
+        for checkpoint, counter in zip(sizes, counters):
+            runs.update(counter)
+            prefixes[checkpoint, scramble] = _Prefix(
+                [int(counts[checkpoint - 1]) for counts in effective],
+                runs.total(),
+                len(runs),
+                max(runs.values()),
+            )
+    return prefixes
+
+
+def _multiscramble_sobol_tables(
+    opened: _OpenedMultiScrambleSobol, rows: list[tuple[str, str, float]]
+) -> tuple[pa.Table, pa.Table, pa.Table, pa.Table]:
+    """Indices at the last checkpoint, then estimates of each scramble, means over
+    the scrambles at each checkpoint, and diagnostics."""
+
+    from scipy.stats import t as student_t
+
+    from eqasim_sa.core.sensitivity import sobol_symmetric_indices
+
+    plan, design, names = opened.plan, opened.definition.design, opened.definition.names
+    sizes, scramble_seeds = design["baseSampleSizes"], design["scrambleSeeds"]
+    confidence_level = design["confidenceLevel"]
+    decision = design["scientificContract"]["charter"]["decision"]
+    objective = decision["objective"]
+    primary_indicator = decision["primary_indicator"]
+    tolerance = decision["practical_tolerance"]
     observations = {}
     for run_id, indicator, value in rows:
         if (run_id, indicator) in observations:
             raise ValueError("multiple indicator values for one multi-scramble Sobol runId")
         observations[run_id, indicator] = value
     indicators = tuple(sorted({indicator for _, indicator, _ in rows}))
+    places = {role: place for place, role in enumerate(plan["role"].to_pylist())}
+    run_ids = plan["runId"].to_pylist()
+    prefixes = _prefixes(opened, places, run_ids)
     estimates, by_scramble_rows, diagnostic_rows = {}, [], []
     for indicator in indicators:
         for checkpoint in sizes:
@@ -348,7 +635,7 @@ def _multiscramble_sobol_tables(
                     try:
                         return np.asarray(
                             [
-                                observations[locations[role]["runId"], indicator]
+                                observations[run_ids[places[role]], indicator]
                                 for role in roles
                             ],
                             dtype=np.float64,
@@ -372,13 +659,7 @@ def _multiscramble_sobol_tables(
                 output_variance = _finite_population_variance(
                     np.concatenate((f_a, f_b)), indicator
                 )
-                projected = projected_by_scramble[scramble][:checkpoint]
-                effective = [
-                    sum(point[index] != point[len(names) + index] for point in projected)
-                    for index in range(len(names))
-                ]
-                if any(count == 0 for count in effective):
-                    raise ValueError("multi-scramble Sobol ineffective projected contrast")
+                sample = prefixes[checkpoint, scramble]
                 for index, factor in enumerate(names):
                     first_order = float(first[index])
                     total_order = float(total[index])
@@ -396,22 +677,14 @@ def _multiscramble_sobol_tables(
                         "first_order": first_order,
                         "total_order": total_order,
                         "output_variance": output_variance,
-                        "effective_contrasts": effective[index],
-                        "effective_contrast_rate": effective[index] / checkpoint,
+                        "effective_contrasts": sample.effective[index],
+                        "effective_contrast_rate": sample.effective[index] / checkpoint,
                         "ST_minus_S": gap,
                         "first_order_out_of_range": bool(first_order < 0 or first_order > 1),
                         "total_order_out_of_range": bool(total_order < 0 or total_order > 1),
                     }
                     by_scramble_rows.append(item)
                     estimates[indicator, checkpoint, scramble, factor] = item
-                prefix_roles = [
-                    role
-                    for role in expected
-                    if role.startswith(f"scramble:{scramble}:")
-                    and int(role.rsplit(":", 1)[1]) < checkpoint
-                ]
-                prefix_run_ids = [locations[role]["runId"] for role in prefix_roles]
-                multiplicities = Counter(prefix_run_ids)
                 try:
                     sum_first_order = math.fsum(float(value) for value in first)
                 except OverflowError as error:
@@ -429,10 +702,10 @@ def _multiscramble_sobol_tables(
                         "first_order_out_of_range_count": int(np.sum((first < 0) | (first > 1))),
                         "total_order_out_of_range_count": int(np.sum((total < 0) | (total > 1))),
                         "negative_gap_count": int(np.sum(total < first)),
-                        "design_positions": len(prefix_run_ids),
-                        "unique_run_ids": len(multiplicities),
-                        "duplicate_fraction": 1 - len(multiplicities) / len(prefix_run_ids),
-                        "maximum_multiplicity": max(multiplicities.values()),
+                        "design_positions": sample.positions,
+                        "unique_run_ids": sample.unique_runs,
+                        "duplicate_fraction": 1 - sample.unique_runs / sample.positions,
+                        "maximum_multiplicity": sample.maximum_multiplicity,
                     }
                 )
     convergence_rows = []

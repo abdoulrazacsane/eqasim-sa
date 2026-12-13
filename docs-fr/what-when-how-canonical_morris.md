@@ -353,7 +353,7 @@ une conclusion du pilote seul.
 
 - La charte nomme la décision, l'estimand et l'indicateur principal.
 - Chaque support et l'indépendance des facteurs possèdent une justification.
-- `levels` est pair et au moins égal à 4 ; `Delta` n'est pas ajouté au YAML.
+- `levels` est pair, de 4 à 1024 ; `Delta` n'est pas ajouté au YAML.
 - Le pilote et la production ont des noms et des racines distincts.
 - La production reprend uniquement une recommandation pilote `recommended`.
 - Les critères de convergence et les contrôles de robustesse sont lus avant toute phrase de conclusion.

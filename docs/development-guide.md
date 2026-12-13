@@ -33,6 +33,8 @@ eqasim-sa/
 │   │   ├── application.py
 │   │   ├── meta_config.py
 │   │   ├── meta_config_defaults.py
+│   │   ├── method_config/    # the settings of each method
+│   │   ├── planned_campaign.py  # configuration, design, sealed plan, runs
 │   │   ├── project_file.py   # eqasim-sa.yml and configuration names
 │   │   ├── project_init.py
 │   │   ├── checks.py
@@ -65,10 +67,34 @@ owns stable capture and crash-conscious file commits;
 caches. Callers do not reproduce temporary-name, descriptor, rollback, or
 workspace-inventory logic.
 
+The name of a sensitivity method is written only in its module of
+`core/methods/`, in its module of `adapters/method_config/`, in the lists of
+what is published for it (`core/analysis_outputs.py`,
+`core/figures/catalogue.py`), in the stopping metrics of `core/charter.py` and
+in the starters of `adapters/project_init.py`; a test checks it. The limits of its settings are in
+`core/methods/` (`experiment_limits`, `option_limits`): the configuration only
+puts the YAML path before their messages. Elsewhere, use the registry
+`core/methods/registry.py` and the attributes of the method.
+
+`adapters/planned_campaign.py` opens a campaign for `plan`, `run`, `check`,
+`estimate`, `analyze`, `plot` and the SLURM worker: `PlannedCampaign.open(path,
+Use...)` reads the configuration with the options of that use, then `design`,
+`specs()`, `pending()` and `require_same_machine()` read the rest when a command
+asks for it. An object reads the sealed plan once: open another one when the plan
+may have changed. No module of `adapters/` imports `application.py`, a test checks
+it. In a test, `tests/meta_config_factory.py` gives a real `MetaConfig` without
+any file. `tests/fixtures/command-outputs.json` holds what each command showed
+before this module existed; never regenerate it to make a test pass.
+
 ```mermaid
 flowchart TD
     CLI[cli.py] --> APP[adapters/application.py]
-    APP --> META[adapters/meta_config.py]
+    APP --> OPEN[adapters/planned_campaign.py]
+    SLURM --> OPEN
+    OPEN --> META[adapters/meta_config.py]
+    OPEN --> CORE
+    META --> MC[adapters/method_config]
+    MC --> CORE
     APP --> CORE[core plan/run/analyze/ledger]
     APP --> LOCAL[local backend]
     APP --> SLURM[SLURM backend]
@@ -249,6 +275,48 @@ or absent) is unaffected.
 - Every Parquet read goes through `utils/arrow.py` (`read_parquet`, without
   Arrow threads) and CSV reads pass `use_threads=False`: a threaded read can
   hang the process at exit. `tests/test_arrow_threads.py` enforces it.
+
+## Add a sensitivity method
+
+A new method implements the `Method` protocol of `core/methods/method.py`. It
+touches these places, and the name of the method appears nowhere else in
+`src/` (see Architecture):
+
+- `core/methods/<name>.py`: an object with every member of `Method`, and the
+  functions `experiment_limits` and `option_limits`, plus `design_limits` for
+  the limits that depend on the factors; they raise `SettingError`. Planning
+  (`core/plan.py`) calls `check_factors`, then, after the checks common to
+  every method, `check_settings`, `cost` for the caps on positions and cells,
+  `validate`, `seal` and `positions`. `estimate` calls `cost`, then
+  `check_cost`. `analyze` calls `validate_options`, then `open` once the common
+  code has checked the plan file, then `tables` on the opened plan. Long
+  planning code may go into a `<name>_plan.py` next to it. Import scipy and
+  SALib inside the functions that use them: the registry must not load them.
+- `core/methods/design.py`: the design dataclass, with its `method` field; add
+  it to the `Design` union of `core/plan.py`.
+- `core/methods/registry.py`: one instance in `METHODS`, in the order users
+  read the methods.
+- `adapters/method_config/<name>.py`: the keys, the parsing and the checks of
+  its settings in a configuration (the `MethodSettings` protocol), registered in
+  `METHOD_CONFIGS` of `adapters/method_config/__init__.py`.
+- `core/analysis_outputs.py`: the file name of each role it publishes.
+- `core/figures/catalogue.py`: its figures, each with a renderer registered in
+  `RENDERERS` of `core/figures/plot.py`.
+- A scientific method: its stopping metric in `STOPPING_METRICS` of
+  `core/charter.py`; a new metric also needs its evaluation in
+  `_convergence_evidence_table` of `core/reporting.py`.
+- A method that publishes level tables (`levelSummary`, `varianceShare`): the
+  roles of its base rows in `_BASE_ROLES` of `core/methods/levels.py`.
+- A method with a starter: its configuration in `templates/` and its entry in
+  `INIT_CONFIGS` of `adapters/project_init.py`.
+- Tests: a case in `CASES` of `tests/method_references.py`, whose folder,
+  written by `python -m tests.method_references <new folder>`, is copied once
+  into `tests/fixtures/method-references/`; the other references are never
+  regenerated. Also its entries in the tables of `tests/method_helpers.py` and
+  `tests/test_methods.py`, and a `tests/test_method_<name>.py` with the
+  messages of its refusals.
+- Documentation: its settings in both YAML references (`docs/` and
+  `docs-fr/`), and an entry in `CHANGELOG.md`.
 
 ## Add an indicator kind
 

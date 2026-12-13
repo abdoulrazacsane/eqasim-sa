@@ -16,13 +16,15 @@ import pyarrow.parquet as pq
 import pytest
 
 import eqasim_sa.core.plan as plan_module
+from eqasim_sa.adapters import planned_campaign
 from eqasim_sa.adapters.application import analyze_from_meta_config, run_from_meta_config
 from eqasim_sa.adapters.backends.local import LocalBackend
 from eqasim_sa.adapters.data_manifest import generate_data_manifest
 from eqasim_sa.adapters.eqasim.config import EqasimSettings
 from eqasim_sa.adapters.eqasim.simulator import EqasimSimulator
 from eqasim_sa.adapters.execution_seal import create_execution_seal
-from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.adapters.meta_config import SlurmResources, load_meta_config
+from eqasim_sa.adapters.planned_campaign import PlannedCampaign, Use
 from eqasim_sa.adapters.worker import Indexed, WorkerBatch
 from eqasim_sa.core.indicators import OutputDeclaration
 from eqasim_sa.core.plan import GridDesign, build_plan, load_run_specs
@@ -32,6 +34,7 @@ from eqasim_sa.ports.simulator import ExecutionEvidence
 from tests.provenance_helpers import context_hash, scientific_context_descriptor
 from tests.conftest import make_symlink, pid_alive
 from tests.conftest import cli_project
+from tests.meta_config_factory import execution, loads, meta_config
 
 
 PERSONS = {"persons": OutputDeclaration("{prefix}persons.csv", ";")}
@@ -1144,42 +1147,28 @@ def test_sobol_capacity_warning_is_exact_and_precedes_backend_submission(
         )
         for value in (1, 2, 3, 4, 5)
     )
-    execution = SimpleNamespace(
-        backend=backend,
-        workers=2,
-        processes=1,
-        overrides={},
-        invocation=("spy",),
-        scratch=tmp_path,
-        slurm=SimpleNamespace(
-            timeout_min=1, mem_gb=None, partition=None, account=None, qos=None
-        ),
-    )
-    software_identity = read_software_identity()
-    meta = SimpleNamespace(
+    meta = meta_config(
         method="sobol",
-        campaign="demo",
         campaign_root=root,
-        execution=execution,
+        execution=execution(
+            backend=backend,
+            workers=2,
+            scratch=tmp_path,
+            slurm=SlurmResources(timeout_min=1),
+        ),
         model_config=tmp_path / "config.yml",
         model_root=tmp_path,
         model_document={"config": {}},
-        model_bytes=b"x",
-        context_hash="c" * 64,
         outputs=PERSONS,
         factors={"a": [1, 2]},
         seeds=(1, 2),
-        context_descriptor={"version": "test"},
-        base_sample_size=4,
-        design_seed=7,
-        software_identity=software_identity,
-        eqasim_sa_sha256=software_identity.sha256,
+        meta_config_sha256=hashlib.sha256(meta_path.read_bytes()).hexdigest(),
     )
-    monkeypatch.setattr(application, "load_meta_config", lambda path: meta)
-    monkeypatch.setattr(application, "_design", lambda *args: object())
-    monkeypatch.setattr(application, "load_run_specs", lambda *args: specs)
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "_design", lambda *args: object())
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: specs)
     monkeypatch.setattr(
-        application, "pending_run_specs", lambda *args: specs[:pending_count]
+        planned_campaign, "pending_run_specs", lambda *args: specs[:pending_count]
     )
     seen = []
 
@@ -1233,33 +1222,22 @@ def test_sobol_capacity_warning_is_absent_when_work_fits_or_is_complete(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from types import SimpleNamespace
-
-    from eqasim_sa.adapters import application
-
     root = tmp_path / "campaign"
     root.mkdir()
     pq.write_table(pa.table({"position": list(range(8))}), root / "plan.parquet")
     meta_path = tmp_path / "meta.yml"
     meta_path.write_text("sealed")
-    software_identity = read_software_identity()
-    meta = SimpleNamespace(
+    meta = meta_config(
         method="sobol",
-        campaign="demo",
         campaign_root=root,
-        execution=SimpleNamespace(backend="local", workers=2, overrides={}),
+        execution=execution(workers=2),
         outputs=PERSONS,
-        factors={},
         seeds=(1, 2),
-        context_hash="c" * 64,
-        context_descriptor={},
-        base_sample_size=2,
-        design_seed=1,
-        software_identity=software_identity,
+        meta_config_sha256=hashlib.sha256(meta_path.read_bytes()).hexdigest(),
     )
-    monkeypatch.setattr(application, "load_meta_config", lambda path: meta)
-    monkeypatch.setattr(application, "_design", lambda *args: object())
-    monkeypatch.setattr(application, "load_run_specs", lambda *args: ())
+    loads(monkeypatch, meta)
+    monkeypatch.setattr(planned_campaign, "_design", lambda *args: object())
+    monkeypatch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
     assert run_from_meta_config(meta_path)["total"] == 0
     assert capsys.readouterr().err == ""
 
@@ -1276,7 +1254,7 @@ def test_sobol_capacity_warning_io_failure_never_blocks_submission(
     monkeypatch.setattr(
         "builtins.print", lambda *args, **kwargs: (_ for _ in ()).throw(error)
     )
-    application._warn_sobol_capacity(24, 5, 5, backend, 2)
+    application._warn_capacity(24, 5, 5, backend, 2, "sobol")
 
 
 def test_execution_never_changes_plan(tmp_path: Path) -> None:
@@ -1746,14 +1724,37 @@ def test_run_refuses_resume_on_another_machine_before_execution(
     assert not runs[0].exists()
 
 
+def test_run_on_another_machine_deletes_no_leftover_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    meta, _ = _completed_spy_campaign(tmp_path, monkeypatch)
+    missing, completed = sorted((tmp_path / "campaign" / "runs").glob("*.parquet"))
+    missing.unlink()
+    archives = tmp_path / "campaign" / "archives"
+    leftover = archives / f".b{completed.stem}-0a1b2c3d"
+    shutil.copytree(archives / completed.stem, leftover)
+    files = {path.name: path.read_bytes() for path in leftover.iterdir()}
+    with monkeypatch.context() as patch:
+        patch.setenv("EQASIM_RUNTIME_OTHER", "machine")
+        with pytest.raises(ValueError, match="prepare a new campaign on this machine"):
+            run_from_meta_config(meta)
+    assert files
+    assert {path.name: path.read_bytes() for path in leftover.iterdir()} == files
+    # The machine of the campaign does delete it.
+    assert run_from_meta_config(meta)["completed"] == 1
+    assert not leftover.exists()
+
+
 def test_analysis_does_not_compare_to_local_machine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     meta, _ = _completed_spy_campaign(tmp_path, monkeypatch)
     monkeypatch.setenv("EQASIM_RUNTIME_OTHER", "machine")
     monkeypatch.setattr(
-        "eqasim_sa.adapters.application.current_machine_identity",
-        lambda *args: (_ for _ in ()).throw(AssertionError("identity compared")),
+        "eqasim_sa.adapters.planned_campaign.current_machine_identity",
+        lambda *args, **options: (_ for _ in ()).throw(
+            AssertionError("identity compared")
+        ),
     )
     analyze_from_meta_config(meta)
 
@@ -1767,27 +1768,28 @@ def test_analysis_without_data_tree(
     analyze_from_meta_config(meta)
 
 
+def _inspected(meta: Path) -> PlannedCampaign:
+    return PlannedCampaign.open(meta, Use.INSPECT)
+
+
 def test_check_reports_same_machine_for_completed_campaign(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from eqasim_sa.adapters.checks import _same_machine_item
-    from eqasim_sa.adapters.application import _design
-    from eqasim_sa.core.plan import load_run_specs
 
     meta, _ = _completed_spy_campaign(tmp_path, monkeypatch)
-    loaded = load_meta_config(meta)
-    specs = load_run_specs(
-        loaded.campaign_root / "plan.parquet", _design(loaded), loaded.campaign
-    )
-    assert _same_machine_item(loaded, specs)["status"] == "passed"
-    assert _same_machine_item(loaded, ()) == {
+    assert _same_machine_item(_inspected(meta))["status"] == "passed"
+    with monkeypatch.context() as patch:
+        patch.setattr(planned_campaign, "load_run_specs", lambda *args: ())
+        empty = _same_machine_item(_inspected(meta))
+    assert empty == {
         "name": "same_machine",
         "status": "skipped",
         "error": None,
         "note": "no runs in the plan",
     }
     monkeypatch.setenv("EQASIM_RUNTIME_OTHER", "machine")
-    item = _same_machine_item(loaded, specs)
+    item = _same_machine_item(_inspected(meta))
     assert item["status"] == "failed"
     assert "prepare a new campaign on this machine" in item["error"]
 
@@ -1803,23 +1805,20 @@ def test_check_does_not_hash_the_data_tree_and_needs_no_data_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from eqasim_sa.adapters import data_manifest
-    from eqasim_sa.adapters.application import _design
     from eqasim_sa.adapters.checks import _same_machine_item
-    from eqasim_sa.core.plan import load_run_specs
 
     meta, _ = _completed_spy_campaign(tmp_path, monkeypatch)
-    loaded = load_meta_config(meta)
-    specs = load_run_specs(
-        loaded.campaign_root / "plan.parquet", _design(loaded), loaded.campaign
-    )
     monkeypatch.setattr(
         data_manifest,
         "descriptor_sha256",
         lambda descriptor: (_ for _ in ()).throw(AssertionError("data hashed")),
     )
+    loaded = load_meta_config(meta)
     loaded = replace(loaded, execution=replace(loaded.execution, data_path=None))
-    assert _same_machine_item(loaded, specs)["status"] == "passed"
-    expired = _same_machine_item(loaded, specs, deadline=time.monotonic() - 1)
+    assert _same_machine_item(PlannedCampaign(loaded, meta))["status"] == "passed"
+    expired = _same_machine_item(
+        PlannedCampaign(loaded, meta, deadline=time.monotonic() - 1)
+    )
     assert expired["status"] == "failed" and "time budget" in expired["error"]
 
 
@@ -1835,7 +1834,7 @@ def test_slurm_job_refuses_other_machine_on_the_worker(
     runs = sorted((tmp_path / "campaign" / "runs").glob("*.parquet"))
     runs[0].unlink()
     loaded = load_meta_config(meta)
-    assert _same_machine_item(loaded, (object(),))["status"] == "skipped"
+    assert _same_machine_item(_inspected(meta))["status"] == "skipped"
     # The submitter never refuses: only the worker compares.
     monkeypatch.setenv("EQASIM_RUNTIME_OTHER", "login-node")
     monkeypatch.setattr(

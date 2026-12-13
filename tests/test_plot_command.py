@@ -14,6 +14,7 @@ from eqasim_sa.core.figures.catalogue import FIGURES
 from eqasim_sa.core.figures.common import FigureNotApplicable
 from eqasim_sa.core.figures.plot import RENDERERS, plot_campaign
 from eqasim_sa.core.figures.published import load_published_analysis
+from eqasim_sa.core.methods.grid import GridOptions
 from eqasim_sa.utils.filesystem import write_parquet_atomic
 from tests.test_analyze import _age_indicator
 from tests.provenance_helpers import GRID_CONTEXT_HASH, grid_plan_table, write_csv
@@ -49,7 +50,14 @@ def _published(tmp_path: Path) -> Path:
             root,
             RunRecord(run_id, "test", 1, GRID_CONTEXT_HASH, "node", 1.0, {"x": x}),
         )
-    analyze(root, (_age_indicator(),), campaign="test", completeness_threshold=1.0)
+    analyze(
+        root,
+        (_age_indicator(),),
+        campaign="test",
+        completeness_threshold=1.0,
+        method="grid",
+        options=GridOptions(),
+    )
     return root
 
 
@@ -139,7 +147,14 @@ def test_new_generation_gets_new_directory(tmp_path: Path) -> None:
     root = _published(tmp_path)
     first = plot_campaign(root, ())
     first_inventory = _inventory(Path(first["directory"]))
-    analyze(root, (_age_indicator(),), campaign="test", completeness_threshold=0.5)
+    analyze(
+        root,
+        (_age_indicator(),),
+        campaign="test",
+        completeness_threshold=0.5,
+        method="grid",
+        options=GridOptions(),
+    )
 
     second = plot_campaign(root, ())
 

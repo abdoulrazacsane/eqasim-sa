@@ -36,17 +36,15 @@ from eqasim_sa.adapters.meta_config_defaults import (
     resolve_meta_config_document,
 )
 from eqasim_sa.adapters.eqasim.simulator import DEDICATED, validate_transport
+from eqasim_sa.adapters.method_config import METHOD_CONFIGS
+from eqasim_sa.adapters.method_config.common import MethodConfig, yaml_path
 from eqasim_sa.core.charter import (
-    AllocationPhase,
     AnalysisCharter,
     CharterStatus,
-    ConditionalMeanStochastic,
-    FiniteSeedFactorStochastic,
     ParameterDistribution,
     charter_status,
     parse_charter,
     parse_distribution,
-    validate_scientific_stopping,
 )
 from eqasim_sa.core.analyses import ANALYSES_LOG_DIRECTORY, AnalysisDeclaration
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
@@ -70,18 +68,9 @@ from eqasim_sa.core.indicators import (
     validate_output_name,
     validate_separator,
 )
-from eqasim_sa.core.plan import (
-    MAX_CANONICAL_MORRIS_CANDIDATES,
-    SealedPlanInputs,
-    sealed_inputs,
-    MAX_CANONICAL_MORRIS_DISTANCE_TERMS,
-    canonical_morris_distance_terms,
-    validate_bootstrap_resamples,
-    validate_canonical_morris_bootstrap_work,
-    validate_discrete_oat_values,
-)
-from eqasim_sa.core.methods.multiscramble_sobol_plan import MAX_MULTISCRAMBLE_DESIGN_POSITIONS, MAX_MULTISCRAMBLE_TABLE_CELLS
-from eqasim_sa.core.methods.sobol_plan import validate_sobol_bootstrap_work
+from eqasim_sa.core.plan import SealedPlanInputs, sealed_inputs
+from eqasim_sa.core.methods.common import check_seed_factor
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.run import EXCLUDED_PATHS
 from eqasim_sa.core.software_identity import (
     SoftwareIdentity,
@@ -89,13 +78,6 @@ from eqasim_sa.core.software_identity import (
     verify_software_source_states,
 )
 
-EXPERIMENT_METHODS = (
-    "grid",
-    "discrete_oat",
-    "canonical_morris",
-    "sobol",
-    "multiscramble_sobol",
-)
 SCALARIZERS = {
     "tv_distance": lambda artifact, reference: TotalVariationIndicator(
         artifact, reference
@@ -126,26 +108,6 @@ EXECUTION_KEYS = (
     "machine_options",
     "slurm",
 )
-EXPERIMENT_KEYS = {
-    "grid": ("method", "seeds"),
-    "discrete_oat": ("method", "seeds", "trajectories", "design_seed"),
-    "canonical_morris": (
-        "method",
-        "seeds",
-        "levels",
-        "trajectories",
-        "candidate_trajectories",
-        "design_seed",
-    ),
-    "sobol": ("method", "seeds", "base_sample_size", "design_seed"),
-    "multiscramble_sobol": (
-        "method",
-        "seeds",
-        "base_sample_sizes",
-        "scramble_seeds",
-        "seeds_provenance",
-    ),
-}
 OUTPUT_KEYS = ("file", "separator", "category", "simulated", "references")
 ANALYSIS_KEYS = ("script", "inputs", "category", "simulated", "references")
 ANALYSIS_INPUT_SUFFIXES = (".csv", ".gpkg", ".parquet", ".geoparquet")
@@ -159,7 +121,6 @@ FORMAT_KINDS = {
 SPATIAL_SUFFIX_FORMATS = {".gpkg": "gpkg", ".geoparquet": "geoparquet"}
 DEFAULT_ANALYSIS_PYTHON = ("uv", "run", "--locked", "python")
 SYNPP_MODULE = ("-m", "synpp")
-SEED_FACTOR_METHODS = {"sobol", "multiscramble_sobol"}
 
 
 @dataclass(frozen=True)
@@ -203,17 +164,7 @@ class MetaConfig:
     seeds: tuple[int, ...]
     seed_role: str
     method: str
-    trajectories: int | None
-    levels: int | None
-    candidate_trajectories: int | None
-    design_seed: int | None
-    base_sample_size: int | None
-    base_sample_sizes: tuple[int, ...] | None
-    scramble_seeds: tuple[int, ...] | None
-    bootstrap_resamples: int | None
-    confidence_level: float | None
-    convergence_checkpoints: tuple[int, ...] | None
-    screening_top_k: int | None
+    method_config: MethodConfig
     completeness_threshold: float
     context_descriptor: dict[str, str]
     context_hash: str
@@ -964,34 +915,22 @@ def load_meta_config(
     experiment = _mapping(document["experiment"], "experiment")
     analysis = _mapping(document["analysis"], "analysis")
     method = experiment.get("method")
-    if not isinstance(method, str) or method not in EXPERIMENT_METHODS:
+    if not isinstance(method, str) or method not in METHOD_CONFIGS:
         raise ValueError(
             f"unsupported experiment.method {method!r}; expected one of "
-            f"{', '.join(EXPERIMENT_METHODS)}"
+            f"{', '.join(METHOD_CONFIGS)}"
         )
+    settings = METHOD_CONFIGS[method]
+    seed_is_factor = METHODS[method].seed_role == "factor"
     _require_keys(
         experiment,
         f"experiment ({method})",
-        EXPERIMENT_KEYS[method],
-        set(EXPERIMENT_KEYS[method]),
+        settings.EXPERIMENT_KEYS,
+        set(settings.EXPERIMENT_KEYS),
     )
-    seed_role = "factor" if method in SEED_FACTOR_METHODS else "replication"
-    analysis_keys = (
-        {
-            "completeness_threshold",
-            "bootstrap_resamples",
-            "confidence_level",
-            "convergence_checkpoints",
-            "screening_top_k",
-        }
-        if method == "canonical_morris"
-        else {"completeness_threshold", "confidence_level"}
-        if method == "multiscramble_sobol"
-        else {"completeness_threshold", "bootstrap_resamples", "confidence_level"}
-        if method == "sobol"
-        else {"completeness_threshold"}
+    _require_keys(
+        analysis, "analysis", settings.ANALYSIS_KEYS, set(settings.ANALYSIS_KEYS)
     )
-    _require_keys(analysis, "analysis", tuple(sorted(analysis_keys)), analysis_keys)
     completeness_threshold = analysis["completeness_threshold"]
     if type(completeness_threshold) is int and completeness_threshold in (0, 1):
         completeness_threshold = float(completeness_threshold)
@@ -1007,141 +946,27 @@ def load_meta_config(
     if "seed" in raw_parameters:
         raise ValueError("declare simulation seeds in experiment.seeds, not parameters.seed")
     status = charter_status(document.get("charter"))
-    if (
-        method in {"discrete_oat", "sobol"}
-        and status is not CharterStatus.DEMONSTRATION
-    ):
-        raise ValueError(f"{method} requires charter.status demonstration")
-    if method in {"canonical_morris", "multiscramble_sobol"} and status is not CharterStatus.SCIENTIFIC:
-        raise ValueError(f"{method} requires charter.status scientific")
+    if settings.CHARTER_STATUS not in (None, status):
+        raise ValueError(
+            f"{method} requires charter.status {settings.CHARTER_STATUS.value}"
+        )
     _require_keys(model, "model", MODEL_KEYS, {"root", "config", "data_manifest"})
-    trajectories, design_seed = (
-        experiment.get("trajectories"),
-        experiment.get("design_seed"),
-    )
-    levels = experiment.get("levels")
-    candidate_trajectories = experiment.get("candidate_trajectories")
-    base_sample_size = experiment.get("base_sample_size")
-    raw_base_sample_sizes = experiment.get("base_sample_sizes")
-    raw_scramble_seeds = experiment.get("scramble_seeds")
-    if method == "discrete_oat":
-        if type(trajectories) is not int or trajectories <= 0:
-            raise ValueError(
-                "experiment.trajectories must be a strictly positive integer"
-            )
-        if type(design_seed) is not int or not -(2**63) <= design_seed < 2**63:
-            raise ValueError("experiment.design_seed must be a signed int64")
-        if completeness_threshold != 1.0:
-            raise ValueError(
-                "adjacent OAT analysis.completeness_threshold must equal 1.0"
-            )
-    if method == "canonical_morris":
-        if type(levels) is not int or levels < 4 or levels % 2:
-            raise ValueError(
-                "experiment.levels must be an even integer greater than or equal to 4"
-            )
-        if type(trajectories) is not int or trajectories < 2:
-            raise ValueError("experiment.trajectories must be an integer at least 2")
-        if (
-            type(candidate_trajectories) is not int
-            or candidate_trajectories <= trajectories
-            or candidate_trajectories > MAX_CANONICAL_MORRIS_CANDIDATES
-        ):
-            raise ValueError(
-                "experiment.candidate_trajectories must be an integer strictly greater "
-                "than trajectories "
-                f"and at most {MAX_CANONICAL_MORRIS_CANDIDATES}"
-            )
-        if type(design_seed) is not int or not -(2**63) <= design_seed < 2**63:
-            raise ValueError("experiment.design_seed must be a signed int64")
-        if completeness_threshold != 1.0:
-            raise ValueError(
-                "canonical Morris analysis.completeness_threshold must equal 1.0"
-            )
-    if method == "sobol":
-        if (
-            type(base_sample_size) is not int
-            or base_sample_size < 2
-            or base_sample_size & (base_sample_size - 1)
-        ):
-            raise ValueError(
-                "experiment.base_sample_size must be a power of two greater than or equal to 2"
-            )
-        if type(design_seed) is not int or not 0 <= design_seed < 2**64:
-            raise ValueError(
-                "experiment.design_seed must be an unsigned 64-bit integer"
-            )
-        if completeness_threshold != 1.0:
-            raise ValueError("Sobol analysis.completeness_threshold must equal 1.0")
-    base_sample_sizes = scramble_seeds = None
-    if method == "multiscramble_sobol":
-        if (
-            not isinstance(raw_base_sample_sizes, list)
-            or not raw_base_sample_sizes
-            or any(type(value) is not int or value < 2 or value & (value - 1) for value in raw_base_sample_sizes)
-            or sorted(set(raw_base_sample_sizes)) != raw_base_sample_sizes
-            or any(right != 2 * left for left, right in zip(raw_base_sample_sizes, raw_base_sample_sizes[1:]))
-        ):
-            raise ValueError("experiment.base_sample_sizes must be sorted powers of two at least 2, each doubling")
-        if (
-            not isinstance(raw_scramble_seeds, list)
-            or len(raw_scramble_seeds) < 4
-            or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in raw_scramble_seeds)
-            or len(set(raw_scramble_seeds)) != len(raw_scramble_seeds)
-        ):
-            raise ValueError("experiment.scramble_seeds must contain at least four unique uint64 integers")
-        if completeness_threshold != 1.0:
-            raise ValueError("multi-scramble Sobol analysis.completeness_threshold must equal 1.0")
-        base_sample_sizes = tuple(raw_base_sample_sizes)
-        scramble_seeds = tuple(raw_scramble_seeds)
-    convergence_checkpoints = screening_top_k = None
-    if method in {"sobol", "canonical_morris", "multiscramble_sobol"}:
-        bootstrap_resamples = analysis.get("bootstrap_resamples")
-        confidence_level = analysis["confidence_level"]
-        minimum_resamples = 100 if method == "canonical_morris" else 1
-        if method != "multiscramble_sobol":
-            validate_bootstrap_resamples(
-                bootstrap_resamples,
-                method=f"analysis {method}",
-                minimum=minimum_resamples,
-            )
-        if (
-            type(confidence_level) is not float
-            or not math.isfinite(confidence_level)
-            or not 0 < confidence_level < 1
-        ):
-            raise ValueError(
-                "analysis.confidence_level must be a finite float in (0,1)"
-            )
-        if method == "canonical_morris":
-            raw_checkpoints = analysis["convergence_checkpoints"]
-            if (
-                not isinstance(raw_checkpoints, list)
-                or not raw_checkpoints
-                or any(type(value) is not int or value < 2 for value in raw_checkpoints)
-                or sorted(set(raw_checkpoints)) != raw_checkpoints
-                or raw_checkpoints[-1] != trajectories
-            ):
-                raise ValueError(
-                    "analysis.convergence_checkpoints must be sorted unique integers at least 2 ending at trajectories"
-                )
-            convergence_checkpoints = tuple(raw_checkpoints)
-            screening_top_k = analysis["screening_top_k"]
-    else:
-        bootstrap_resamples = confidence_level = None
+    method_config = settings.parse(experiment, analysis)
     seeds = experiment["seeds"]
     if not isinstance(seeds, list):
         raise ValueError("experiment.seeds must be a list")
-    if method in SEED_FACTOR_METHODS and len(seeds) < 2:
-        raise ValueError(f"experiment.seeds requires at least two values for {method}")
+    with yaml_path("experiment."):
+        check_seed_factor(METHODS[method], seeds)
     if not seeds or any(
         type(seed) is not int or not -(2**63) <= seed < 2**63 for seed in seeds
     ):
         raise ValueError("experiment.seeds must be non-empty signed int64 values")
     if len(set(seeds)) != len(seeds):
         raise ValueError("experiment.seeds must not contain duplicates")
+    # Only some methods have this key, and they require it.
+    has_provenance = "seeds_provenance" in experiment
     seeds_provenance = experiment.get("seeds_provenance")
-    if method == "multiscramble_sobol" and (
+    if has_provenance and (
         not isinstance(seeds_provenance, str) or not seeds_provenance.strip()
     ):
         raise ValueError("experiment.seeds_provenance must be a non-empty string")
@@ -1268,7 +1093,7 @@ def load_meta_config(
         if status is CharterStatus.SCIENTIFIC:
             distributions[name] = parse_distribution(declaration["distribution"], name)
         if structured:
-            if method in {"discrete_oat", "canonical_morris"}:
+            if not settings.STRUCTURED_FACTORS:
                 raise ValueError(f"{method} does not support structured factors")
             configurations = _mapping(
                 declaration["configurations"], f"factor {name!r} configurations"
@@ -1329,23 +1154,9 @@ def load_meta_config(
                 f"scientific factor {name!r} discrete-uniform support must contain "
                 "at least two distinct values"
             )
-        if method == "discrete_oat":
-            validate_discrete_oat_values(name, values)
-        if method in {"sobol", "canonical_morris", "multiscramble_sobol"}:
-            if len(values) < 2 or len(set(values)) != len(values):
-                raise ValueError(
-                    f"factor {name!r} values must contain at least two distinct values"
-                )
-            if len({type(value) for value in values}) != 1 or type(values[0]) not in (
-                int,
-                float,
-                str,
-            ):
-                raise TypeError(
-                    f"factor {name!r} values must be homogeneous scalars"
-                )
+        settings.check_values(name, values)
         factors[name] = values
-    if method == "multiscramble_sobol":
+    if has_provenance:
         distributions["seed"] = parse_distribution(
             {
                 "family": "discrete_uniform",
@@ -1354,70 +1165,7 @@ def load_meta_config(
             },
             "seed",
         )
-    if method in {"discrete_oat", "canonical_morris"} and not factors:
-        raise ValueError("trajectory design requires at least one factor")
-    if method == "discrete_oat":
-        candidates = math.factorial(len(factors)) * math.prod(
-            2 * (len(values) - 1) for values in factors.values()
-        )
-        if trajectories > candidates:
-            raise ValueError(
-                f"experiment.trajectories exceeds discrete OAT candidate count {candidates}"
-            )
-    if method == "canonical_morris":
-        universe = math.factorial(len(factors)) * levels ** len(factors)
-        if candidate_trajectories > universe:
-            raise ValueError(
-                f"experiment.candidate_trajectories exceeds canonical candidate count {universe}"
-            )
-        if canonical_morris_distance_terms(
-            len(factors), candidate_trajectories, trajectories
-        ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
-            raise ValueError(
-                "canonical Morris candidate selection exceeds the deterministic "
-                "distance-computation budget"
-            )
-        if (
-            type(screening_top_k) is not int
-            or not 1 <= screening_top_k <= len(factors)
-        ):
-            raise ValueError(
-                "analysis.screening_top_k must be a positive integer no greater than factor count"
-            )
-        validate_canonical_morris_bootstrap_work(
-            bootstrap_resamples,
-            len(factors),
-            trajectories,
-            len(seeds),
-            convergence_checkpoints,
-        )
-    if method == "sobol":
-        if len(factors) + 1 < 2:
-            raise ValueError("Sobol requires at least two factors including seed")
-        if len(factors) + 1 > 10_600:
-            raise ValueError("Sobol supports at most 10600 factors")
-        if base_sample_size * (2 * (len(factors) + 1) + 2) > 2**63 - 1:
-            raise ValueError("Sobol N(2D+2) must fit in signed int64")
-        validate_sobol_bootstrap_work(
-            bootstrap_resamples, base_sample_size, len(factors) + 1
-        )
-    if method == "multiscramble_sobol":
-        dimensions = len(factors) + 1
-        positions = len(scramble_seeds) * base_sample_sizes[-1] * (2 * dimensions + 2)
-        if not 2 <= dimensions <= 10_600:
-            raise ValueError("multi-scramble Sobol requires 2 to 10600 factors including seed")
-        if positions > 2**63 - 1:
-            raise ValueError("multi-scramble Sobol S*N*(2D+2) must fit in signed int64")
-        if positions > MAX_MULTISCRAMBLE_DESIGN_POSITIONS:
-            raise ValueError(
-                "multi-scramble Sobol allocation exceeds the safe cap of "
-                f"{MAX_MULTISCRAMBLE_DESIGN_POSITIONS} design positions"
-            )
-        if positions * (dimensions + 5) > MAX_MULTISCRAMBLE_TABLE_CELLS:
-            raise ValueError(
-                "multi-scramble Sobol allocation exceeds the safe cap of "
-                f"{MAX_MULTISCRAMBLE_TABLE_CELLS} table cells"
-            )
+    settings.check_design(method_config, factors, seeds)
     execution = (
         _execution(
             document["execution"], base, root, model_document, verify_data
@@ -1439,7 +1187,7 @@ def load_meta_config(
         document,
         {**outputs, **{name: item.output for name, item in analyses.items()}},
     )
-    if method != "grid" and not indicators:
+    if METHODS[method].requires_indicator and not indicators:
         raise ValueError(
             f"{method} requires at least one indicator; "
             "declare outputs (and optionally indicators)"
@@ -1454,55 +1202,11 @@ def load_meta_config(
                 )
     charter = parse_charter(
         document.get("charter"),
-        set(raw_parameters) | ({"seed"} if method in SEED_FACTOR_METHODS else set()),
+        set(raw_parameters) | ({"seed"} if seed_is_factor else set()),
         {item.name for item in indicators},
         {item.name: analysis_identity(item) for item in indicators},
     )
-    if method == "canonical_morris":
-        if not isinstance(charter.stochastic, ConditionalMeanStochastic):
-            raise ValueError("canonical_morris requires stochastic.target conditional_mean")
-        allocation = charter.stochastic.allocation
-        if allocation.phase is AllocationPhase.PILOT:
-            if len(seeds) < allocation.minimum_replications:
-                raise ValueError(
-                    "canonical_morris pilot replication seed count must be at least minimum_replications"
-                )
-        elif len(seeds) != allocation.selected_replications:
-            raise ValueError(
-                "canonical_morris production replication seed count must equal selected_replications"
-            )
-        if charter.decision.objective.value != "screening":
-            raise ValueError("canonical_morris requires sensitivity objective screening")
-        if charter.dependence.kind.value != "independent":
-            raise ValueError("canonical_morris requires independent parameter dependence")
-        validate_scientific_stopping(
-            method,
-            charter.stopping,
-            len(convergence_checkpoints),
-        )
-    if method == "multiscramble_sobol":
-        if not isinstance(charter.stochastic, FiniteSeedFactorStochastic):
-            raise ValueError(
-                "multiscramble_sobol requires stochastic.target finite_seed_factor"
-            )
-        if charter.decision.objective.value not in {"fp", "ff"}:
-            raise ValueError("multiscramble_sobol requires sensitivity objective fp or ff")
-        if charter.dependence.kind.value != "independent":
-            raise ValueError("multiscramble_sobol requires independent parameter dependence")
-        if (
-            charter.decision.objective.value == "ff"
-            and charter.decision.practical_tolerance is not None
-            and charter.decision.practical_tolerance > 1
-        ):
-            raise ValueError(
-                "multiscramble_sobol practical_tolerance must be a dimensionless "
-                "total-order variance-share tolerance in [0,1]"
-            )
-        validate_scientific_stopping(
-            method,
-            charter.stopping,
-            len(base_sample_sizes),
-        )
+    settings.check_charter(method_config, charter, seeds)
     if any(path_state(item) != state for item, state in control_states):
         raise RuntimeError("sealed control input changed while loading")
     verify_software_source_states(software_identity)
@@ -1516,19 +1220,9 @@ def load_meta_config(
         distributions,
         charter,
         tuple(seeds),
-        seed_role,
+        "factor" if seed_is_factor else "replication",
         method,
-        trajectories,
-        levels,
-        candidate_trajectories,
-        design_seed,
-        base_sample_size,
-        base_sample_sizes,
-        scramble_seeds,
-        bootstrap_resamples,
-        confidence_level,
-        convergence_checkpoints,
-        screening_top_k,
+        method_config,
         completeness_threshold,
         context_identity.as_dict(),
         context_identity.sha256,

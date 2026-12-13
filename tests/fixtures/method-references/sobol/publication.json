@@ -1,0 +1,26 @@
+{
+ "analysisOptions": {
+  "bootstrapResamples": 50,
+  "campaign": "references",
+  "completenessThreshold": 1.0,
+  "confidenceLevel": 0.9,
+  "convergenceCheckpoints": null,
+  "descriptiveOnly": false,
+  "method": "sobol",
+  "screeningTopK": null,
+  "seedRole": "factor"
+ },
+ "numericalEngine": null,
+ "outputs": {
+  "capturedRunSet": "captured-run-set.json",
+  "governedReport": "governed-report.json",
+  "indicators": "indicators.parquet",
+  "levelSummary": "level-summary.parquet",
+  "outputSummary": "output-summary.parquet",
+  "secondOrder": "sobol-second-order.parquet",
+  "sensitivity": "sobol-indices.parquet",
+  "sobolSummary": "sobol-summary.parquet",
+  "varianceShare": "factor-variance-share.parquet"
+ },
+ "sensitivityMethod": "sobol"
+}

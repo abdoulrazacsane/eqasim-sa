@@ -12,12 +12,21 @@ from SALib.analyze import sobol as salib_sobol_analyze
 from SALib.sample import morris as salib_morris_sample
 from SALib.sample import sobol as salib_sobol_sample
 
-from eqasim_sa.core.methods.common import sobol_evaluations
+from eqasim_sa.core.methods.canonical_morris_plan import (
+    MAX_CANONICAL_MORRIS_CANDIDATES,
+    MAX_CANONICAL_MORRIS_LEVELS,
+    is_morris_candidates,
+    is_morris_levels,
+    is_morris_trajectories,
+)
+from eqasim_sa.core.methods.common import (
+    MAX_PLAN_POSITIONS,
+    is_sobol_sample_size,
+    sobol_evaluations,
+)
 
 
 SALIB_VERSION = "1.5.2"
-MAX_MORRIS_CANDIDATES = 500
-MAX_SOBOL_SAMPLE_POSITIONS = 1_000_000
 
 
 def _installed_version() -> str:
@@ -29,85 +38,86 @@ def _installed_version() -> str:
     return version
 
 
-def engine_descriptor(
-    method: str,
-    *,
-    sample_size: int,
-    sample_seeds: Sequence[int],
-    levels: int | None = None,
-    selected_trajectories: int | None = None,
-) -> dict[str, object]:
-    """Describe the exact SALib sampling and analysis contract for a method."""
+def _descriptor_version(sample_size: int, sample_seeds: Sequence[int]) -> str:
+    """Check what a descriptor draws from; return the installed version of SALib."""
 
     version = _installed_version()
     if type(sample_size) is not int or sample_size <= 0:
         raise ValueError("SALib descriptor sample_size must be positive")
     if not sample_seeds or any(type(seed) is not int for seed in sample_seeds):
         raise ValueError("SALib descriptor sample_seeds must contain integers")
-    if method == "canonical_morris":
-        if (
-            len(sample_seeds) != 1
-            or type(levels) is not int
-            or type(selected_trajectories) is not int
-        ):
-            raise ValueError("canonical Morris descriptor options are incomplete")
-        return {
-            "analyzeApi": "SALib.analyze.morris.analyze",
-            "analyzeOptions": {
-                "conf_level": 0.95,
+    return version
+
+
+def morris_engine_descriptor(
+    *, sample_size: int, sample_seed: int, levels: int, selected_trajectories: int
+) -> dict[str, object]:
+    """Describe the exact SALib calls that sample and analyze a Morris screening."""
+
+    version = _descriptor_version(sample_size, (sample_seed,))
+    if type(levels) is not int or type(selected_trajectories) is not int:
+        raise ValueError("canonical Morris descriptor options are incomplete")
+    return {
+        "analyzeApi": "SALib.analyze.morris.analyze",
+        "analyzeOptions": {
+            "conf_level": 0.95,
+            "num_levels": levels,
+            "num_resamples": 2,
+            "print_to_console": False,
+            "scaled": False,
+            "seed": 0,
+        },
+        "estimator": "salib-morris-mu-mu-star-sigma-v1",
+        "library": "SALib",
+        "sampleApi": "SALib.sample.morris.sample",
+        "sampleCalls": [
+            {
+                "N": sample_size,
+                "local_optimization": True,
                 "num_levels": levels,
-                "num_resamples": 2,
-                "print_to_console": False,
-                "scaled": False,
-                "seed": 0,
-            },
-            "estimator": "salib-morris-mu-mu-star-sigma-v1",
-            "library": "SALib",
-            "sampleApi": "SALib.sample.morris.sample",
-            "sampleCalls": [
-                {
-                    "N": sample_size,
-                    "local_optimization": True,
-                    "num_levels": levels,
-                    "optimal_trajectories": selected_trajectories,
-                    "seed": sample_seeds[0] % 2**64,
-                }
-            ],
-            "seedMapping": "signed-int64-mod-2^64-v1",
-            "version": version,
-        }
-    if method == "multiscramble_sobol":
-        if levels is not None or selected_trajectories is not None:
-            raise ValueError("multi-scramble Sobol descriptor options are invalid")
-        return {
-            "analyzeApi": "SALib.analyze.sobol.analyze",
-            "analyzeOptions": {
-                "calc_second_order": False,
-                "conf_level": 0.95,
-                "keep_resamples": False,
-                "n_processors": None,
-                "num_resamples": 2,
-                "parallel": False,
-                "print_to_console": False,
-                "seed": 0,
-            },
-            "estimator": "symmetric-forward-reverse-salib-v1",
-            "library": "SALib",
-            "sampleApi": "SALib.sample.sobol.sample",
-            "sampleCalls": [
-                {
-                    "N": sample_size,
-                    "calc_second_order": True,
-                    "scramble": True,
-                    "seed": seed,
-                    "skip_values": 0,
-                }
-                for seed in sample_seeds
-            ],
-            "uncertainty": "independent-scrambles-student-t-v1",
-            "version": version,
-        }
-    raise ValueError(f"unsupported SALib method {method!r}")
+                "optimal_trajectories": selected_trajectories,
+                "seed": sample_seed % 2**64,
+            }
+        ],
+        "seedMapping": "signed-int64-mod-2^64-v1",
+        "version": version,
+    }
+
+
+def multiscramble_engine_descriptor(
+    *, sample_size: int, sample_seeds: Sequence[int]
+) -> dict[str, object]:
+    """Describe the exact SALib calls that sample and analyze independent scrambles."""
+
+    version = _descriptor_version(sample_size, sample_seeds)
+    return {
+        "analyzeApi": "SALib.analyze.sobol.analyze",
+        "analyzeOptions": {
+            "calc_second_order": False,
+            "conf_level": 0.95,
+            "keep_resamples": False,
+            "n_processors": None,
+            "num_resamples": 2,
+            "parallel": False,
+            "print_to_console": False,
+            "seed": 0,
+        },
+        "estimator": "symmetric-forward-reverse-salib-v1",
+        "library": "SALib",
+        "sampleApi": "SALib.sample.sobol.sample",
+        "sampleCalls": [
+            {
+                "N": sample_size,
+                "calc_second_order": True,
+                "scramble": True,
+                "seed": seed,
+                "skip_values": 0,
+            }
+            for seed in sample_seeds
+        ],
+        "uncertainty": "independent-scrambles-student-t-v1",
+        "version": version,
+    }
 
 
 def _problem(names: Sequence[str]) -> dict[str, object]:
@@ -133,18 +143,19 @@ def morris_unit_trajectories(
     """Generate validated canonical Morris trajectories on an integer grid."""
 
     _installed_version()
-    if (
-        type(candidate_trajectories) is not int
-        or type(selected_trajectories) is not int
-        or not 2 <= selected_trajectories < candidate_trajectories
-        or candidate_trajectories > MAX_MORRIS_CANDIDATES
+    if not is_morris_trajectories(selected_trajectories) or not is_morris_candidates(
+        candidate_trajectories, selected_trajectories
     ):
         raise ValueError(
             "SALib Morris candidate_trajectories must be strictly greater than "
-            "selected_trajectories, which must be at least 2, and at most 500"
+            "selected_trajectories, which must be at least 2, and at most "
+            f"{MAX_CANONICAL_MORRIS_CANDIDATES}"
         )
-    if type(levels) is not int or levels < 4 or levels % 2:
-        raise ValueError("SALib Morris levels must be an even integer of at least 4")
+    if not is_morris_levels(levels):
+        raise ValueError(
+            "SALib Morris levels must be an even integer of at least 4 "
+            f"and at most {MAX_CANONICAL_MORRIS_LEVELS}"
+        )
     values = np.asarray(
         salib_morris_sample.sample(
             _problem(names),
@@ -187,14 +198,10 @@ def sobol_unit_positions(
     """Generate labeled symmetric Sobol positions in the unit hypercube."""
 
     _installed_version()
-    if (
-        type(base_sample_size) is not int
-        or base_sample_size < 2
-        or base_sample_size & (base_sample_size - 1)
-    ):
+    if not is_sobol_sample_size(base_sample_size):
         raise ValueError("SALib Sobol base sample size must be a power of two")
     dimensions = len(names)
-    if base_sample_size * (2 * dimensions + 2) > MAX_SOBOL_SAMPLE_POSITIONS:
+    if base_sample_size * (2 * dimensions + 2) > MAX_PLAN_POSITIONS:
         raise ValueError("SALib Sobol sample exceeds the operational position cap")
     values = np.asarray(
         salib_sobol_sample.sample(
