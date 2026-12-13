@@ -73,8 +73,11 @@ temporaires, ni descripteurs, ni retour arrière, ni inventaire de l'espace de
 travail.
 
 Le nom d'une méthode de sensibilité n'est écrit que dans son module de
-`core/methods/`, dans son module de `adapters/method_config/` et dans les listes
-de ce qui est publié pour elle ; un test le vérifie. Les limites de ses réglages
+`core/methods/`, dans son module de `adapters/method_config/`, dans les listes
+de ce qui est publié pour elle (`core/analysis_outputs.py`,
+`core/figures/catalogue.py`), dans les métriques d'arrêt de `core/charter.py`
+et dans les fichiers de départ de `adapters/project_init.py` ; un test le
+vérifie. Les limites de ses réglages
 sont dans `core/methods/` (`experiment_limits`, `option_limits`) : la
 configuration ajoute seulement le chemin YAML devant leurs messages. Ailleurs,
 utilisez le registre `core/methods/registry.py` et les attributs de la méthode.
@@ -281,6 +284,51 @@ la publication atomique (complète ou absente) n'est pas affectée.
   Arrow) et les lectures CSV passent `use_threads=False` : une lecture avec
   threads peut bloquer le processus à sa sortie. `tests/test_arrow_threads.py`
   le vérifie.
+
+## Ajouter une méthode de sensibilité
+
+Une nouvelle méthode implémente le protocole `Method` de
+`core/methods/method.py`. Elle touche les endroits suivants, et son nom
+n'apparaît nulle part ailleurs dans `src/` (voir Architecture) :
+
+- `core/methods/<nom>.py` : un objet qui a tous les membres de `Method`, et les
+  fonctions `experiment_limits` et `option_limits`, plus `design_limits` pour
+  les limites qui dépendent des facteurs ; elles lèvent `SettingError`. La
+  planification (`core/plan.py`) appelle `check_factors`, puis, après les
+  vérifications communes à toutes les méthodes, `check_settings`, `cost` pour
+  les plafonds de positions et de cellules, `validate`, `seal` et `positions`.
+  `estimate` appelle `cost`, puis `check_cost`. `analyze` appelle
+  `validate_options`, puis `open` une fois que le code commun a vérifié le
+  fichier du plan, puis `tables` sur le plan ouvert. Un long code de
+  planification peut aller dans un `<nom>_plan.py` à côté. Importez scipy et
+  SALib dans les fonctions qui s'en servent : le registre ne doit pas les
+  charger.
+- `core/methods/design.py` : la dataclass du design, avec son champ `method` ;
+  ajoutez-la à l'union `Design` de `core/plan.py`.
+- `core/methods/registry.py` : une instance dans `METHODS`, dans l'ordre où les
+  utilisateurs lisent les méthodes.
+- `adapters/method_config/<nom>.py` : les clés, la lecture et les vérifications
+  de ses réglages dans une configuration (le protocole `MethodSettings`),
+  inscrit dans `METHOD_CONFIGS` de `adapters/method_config/__init__.py`.
+- `core/analysis_outputs.py` : le nom du fichier de chaque rôle qu'elle publie.
+- `core/figures/catalogue.py` : ses figures, chacune avec une fonction de rendu
+  inscrite dans `RENDERERS` de `core/figures/plot.py`.
+- Une méthode scientifique : sa métrique d'arrêt dans `STOPPING_METRICS` de
+  `core/charter.py` ; une nouvelle métrique demande aussi son évaluation dans
+  `_convergence_evidence_table` de `core/reporting.py`.
+- Une méthode qui publie des tables par niveau (`levelSummary`,
+  `varianceShare`) : les rôles de ses lignes de base dans `_BASE_ROLES` de
+  `core/methods/levels.py`.
+- Une méthode qui a un fichier de départ : sa configuration dans `templates/`
+  et son entrée dans `INIT_CONFIGS` de `adapters/project_init.py`.
+- Tests : un cas dans `CASES` de `tests/method_references.py`, dont le dossier,
+  écrit par `python -m tests.method_references <nouveau dossier>`, est copié une
+  seule fois dans `tests/fixtures/method-references/` ; les autres références
+  ne sont jamais régénérées. Aussi ses entrées dans les tables de
+  `tests/method_helpers.py` et `tests/test_methods.py`, et un
+  `tests/test_method_<nom>.py` avec les messages de ses refus.
+- Documentation : ses réglages dans les deux références YAML (`docs/` et
+  `docs-fr/`), et une entrée dans `CHANGELOG.md`.
 
 ## Ajouter un type d'indicateur
 

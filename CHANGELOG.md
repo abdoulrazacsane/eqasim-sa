@@ -64,26 +64,30 @@ In detail:
   did not name `levels`. At 1024 levels, the rounding stays about ten times
   below the tolerance of that check. `analyze` refuses a plan that seals more
   than 1024 levels, with "canonical Morris candidate definition is invalid".
-- When a `discrete_oat` design has several invalid factors, another one may be
-  reported first: the levels of every factor are now checked before any factor
-  name. The messages do not change, nor does what the command line reports.
-- When a `sobol` design has several mistakes, another one may be reported first:
-  a design without any factor is refused before its seeds, context and outputs
-  are checked, and a single seed after its context and outputs. The messages do
-  not change, nor does what the command line reports.
 - `analyze` counts the rows of a `sobol` plan before it draws the sample again.
-  A plan whose sealed sample size was changed is refused at once, always with
-  "Sobol plan cardinality is inconsistent"; some were refused for a factor
-  without effective contrast.
+  A plan whose sealed sample size was changed to another power of two is
+  refused at once with "Sobol plan cardinality is inconsistent", unless the new
+  size breaks a cap: it is then refused with "Sobol N(2D+2) must fit in signed
+  int64" or for the bootstrap work cap. A size that is not a power of two at
+  least 2 is still refused with "Sobol sealed design settings are invalid".
+  Before, some of them were refused for a factor without effective contrast.
 - `analyze` checks the columns of a `canonical_morris` plan and counts its rows
   before it selects the trajectories again, which may be long. A plan that has
   wrong columns or a wrong number of rows as well as wrong trajectories is now
   always refused for its columns, then for its number of rows; it was refused for
   its trajectories. The messages do not change.
+- `run` now refuses at once, with "meta-config changed while preparing
+  execution", a configuration that was changed while it was read and then changed
+  back. With SLURM, the job was submitted, then refused by its worker.
+
+#### Internal Python API (not public)
+
+The Python modules are internal and may change without notice.
+
 - The settings of each method, their limits and their reading from a
   configuration are now next to the method. The command line keeps its messages,
-  and the published analyses keep their identifiers. The internal Python modules,
-  which may change without notice, do change:
+  and the published analyses keep their identifiers. The Python modules do
+  change:
   - `analyze` takes `method` and `options`, both required, instead of
     `bootstrap_resamples`, `confidence_level`, `convergence_checkpoints` and
     `screening_top_k`. `options` is the object of the method: `GridOptions`,
@@ -126,9 +130,13 @@ In detail:
 - When a design built directly in Python has several mistakes, another one may be
   reported first: the settings of a method are checked together, before the size
   of the design. The command line reports the same one as before.
-- `run` now refuses at once, with "meta-config changed while preparing
-  execution", a configuration that was changed while it was read and then changed
-  back. A SLURM run accepted it.
+- When a `discrete_oat` design has several invalid factors, another one may be
+  reported first: the levels of every factor are now checked before any factor
+  name. The messages do not change, nor does what the command line reports.
+- When a `sobol` design has several mistakes, another one may be reported first:
+  a design without any factor is refused before its seeds, context and outputs
+  are checked, and a single seed after its context and outputs. The messages do
+  not change, nor does what the command line reports.
 
 ### Fixed
 
@@ -173,6 +181,7 @@ In detail:
 - The public interface is now stated in the release compatibility page: the
   command line and its JSON, the YAML files, and the published file formats.
   The Python modules are internal and may change without notice.
+- The development guide lists what a new sensitivity method touches.
 
 ### Limits
 
