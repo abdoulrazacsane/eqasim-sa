@@ -64,7 +64,9 @@ def _morris_distributions(**changes: object) -> dict:
     }
 
 
-MORRIS_LEVELS = "levels must be an even integer greater than or equal to 4"
+MORRIS_LEVELS = (
+    "levels must be an even integer greater than or equal to 4 and at most 1024"
+)
 MORRIS_TRAJECTORIES = "trajectories must be an integer at least 2"
 MORRIS_CANDIDATES = (
     "candidate_trajectories must be an integer strictly greater than trajectories "
@@ -97,6 +99,13 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     ),
     "morris-levels": (canonical_design, {"levels": 5}, SettingError, MORRIS_LEVELS),
     "morris-levels-type": (canonical_design, {"levels": 4.0}, SettingError, MORRIS_LEVELS),
+    "morris-levels-odd-above-cap": (
+        canonical_design, {"levels": 1025}, SettingError, MORRIS_LEVELS
+    ),
+    "morris-levels-above-cap": (
+        canonical_design, {"levels": 1026}, SettingError, MORRIS_LEVELS
+    ),
+    "morris-levels-huge": (canonical_design, {"levels": 2**64}, SettingError, MORRIS_LEVELS),
     "morris-trajectories": (
         canonical_design, {"trajectories": 1}, SettingError, MORRIS_TRAJECTORIES
     ),
@@ -270,6 +279,15 @@ def test_planning_names_the_mistake(case: str, tmp_path: Path) -> None:
     assert not (tmp_path / "campaign").exists()
 
 
+def test_planning_accepts_1024_levels_and_opens_the_plan(tmp_path: Path) -> None:
+    root = tmp_path / "campaign"
+    build_plan(replace(_canonical_morris(root), levels=1024))
+    plan = read_parquet(root / "plan.parquet")
+
+    assert json.loads(plan.schema.metadata[b"canonicalMorrisDesign"])["p"] == 1024
+    _open("canonical_morris", plan)
+
+
 PRIMARY = "tv_distance(value, ref=reference)"
 
 
@@ -336,6 +354,18 @@ def _morris_size(trajectories: int, candidates: int) -> Tamper:
         sealed["numericalEngine"]["sampleCalls"][0].update(
             N=candidates, optimal_trajectories=trajectories
         )
+
+    return _morris(change)
+
+
+def _morris_levels(levels: int) -> Tamper:
+    """Change the number of levels wherever the plan seals it."""
+
+    def change(sealed: dict) -> None:
+        sealed["p"] = levels
+        sealed["candidateDefinition"]["levels"] = levels
+        sealed["numericalEngine"]["analyzeOptions"]["num_levels"] = levels
+        sealed["numericalEngine"]["sampleCalls"][0]["num_levels"] = levels
 
     return _morris(change)
 
@@ -437,6 +467,10 @@ MORRIS_REFUSALS: dict[str, tuple[Tamper, str]] = {
         "canonical Morris distributions must match sorted factors",
     ),
     "levels": (_morris_settings(p=6), MORRIS_DEFINITION),
+    # At the cap, the levels pass and the sealed step is refused; above it, the
+    # levels are.
+    "levels-cap": (_morris_levels(1024), MORRIS_ENGINE),
+    "levels-above-cap": (_morris_levels(1026), MORRIS_DEFINITION),
     "trajectories": (_morris_settings(trajectories=3), MORRIS_SETTINGS),
     "trajectories-type": (_morris_settings(trajectories=4.0), MORRIS_DEFINITION),
     "candidates-few": (_morris_candidates(candidateTrajectories=4), MORRIS_DEFINITION),

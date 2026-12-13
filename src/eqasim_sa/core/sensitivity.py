@@ -14,6 +14,7 @@ from SALib.sample import sobol as salib_sobol_sample
 
 from eqasim_sa.core.methods.canonical_morris_plan import (
     MAX_CANONICAL_MORRIS_CANDIDATES,
+    MAX_CANONICAL_MORRIS_LEVELS,
     is_morris_candidates,
     is_morris_levels,
     is_morris_trajectories,
@@ -151,7 +152,10 @@ def morris_unit_trajectories(
             f"{MAX_CANONICAL_MORRIS_CANDIDATES}"
         )
     if not is_morris_levels(levels):
-        raise ValueError("SALib Morris levels must be an even integer of at least 4")
+        raise ValueError(
+            "SALib Morris levels must be an even integer of at least 4 "
+            f"and at most {MAX_CANONICAL_MORRIS_LEVELS}"
+        )
     values = np.asarray(
         salib_morris_sample.sample(
             _problem(names),

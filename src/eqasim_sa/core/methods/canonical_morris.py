@@ -21,6 +21,7 @@ from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.methods.canonical_morris_plan import (
     CANONICAL_MORRIS_DOMAIN,
     MAX_CANONICAL_MORRIS_CANDIDATES,
+    MAX_CANONICAL_MORRIS_LEVELS,
     MAX_CANONICAL_MORRIS_DISTANCE_TERMS,
     CanonicalMorrisDefinition,
     SeedCollision,
@@ -81,7 +82,9 @@ def experiment_limits(values: Mapping[str, object]) -> None:
     candidates = values["candidate_trajectories"]
     if not is_morris_levels(levels):
         raise SettingError(
-            "levels", "must be an even integer greater than or equal to 4"
+            "levels",
+            "must be an even integer greater than or equal to 4 "
+            f"and at most {MAX_CANONICAL_MORRIS_LEVELS}",
         )
     if not is_morris_trajectories(trajectories):
         raise SettingError("trajectories", "must be an integer at least 2")

@@ -521,7 +521,7 @@ experiment:
 
 Morris canonique exige une charte scientifique avec l'objectif `screening`, une
 dépendance indépendante des paramètres et une distribution déclarée pour chaque
-paramètre. `levels` est un entier pair d'au moins 4 ; `trajectories` vaut au
+paramètre. `levels` est un entier pair de 4 à 1024 ; `trajectories` vaut au
 moins 2 ; `candidate_trajectories` est strictement supérieur à `trajectories`,
 au plus égal à l'univers fini des candidats, et au plus 500. Un budget
 déterministe de complexité des calculs de distance s'ajoute à ce plafond de 500.

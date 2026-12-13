@@ -55,6 +55,15 @@ In detail:
 
 ### Changed
 
+- `canonical_morris` refuses more than 1024 `levels`, with "experiment.levels
+  must be an even integer greater than or equal to 4 and at most 1024". SALib
+  draws the level grid as floating-point numbers, and `plan` checks that every
+  drawn point lies on it: from about 10,000 levels, whether a plan was accepted
+  depended on its `design_seed` ("SALib Morris sample is not on the declared
+  level grid"), and very large values stopped with a memory or index error that
+  did not name `levels`. At 1024 levels, the rounding stays about ten times
+  below the tolerance of that check. `analyze` refuses a plan that seals more
+  than 1024 levels, with "canonical Morris candidate definition is invalid".
 - When a `discrete_oat` design has several invalid factors, another one may be
   reported first: the levels of every factor are now checked before any factor
   name. The messages do not change, nor does what the command line reports.

@@ -580,7 +580,10 @@ CONFIDENCE = "analysis.confidence_level must be a finite float in (0,1)"
 NO_INDICATOR = (
     "{} requires at least one indicator; declare outputs (and optionally indicators)"
 )
-LEVELS = "experiment.levels must be an even integer greater than or equal to 4"
+LEVELS = (
+    "experiment.levels must be an even integer greater than or equal to 4 "
+    "and at most 1024"
+)
 CANDIDATES = (
     "experiment.candidate_trajectories must be an integer strictly greater than "
     "trajectories and at most 500"
@@ -663,6 +666,10 @@ EARLY_REFUSALS: dict[str, list[tuple]] = {
         ),
         (_experiment(levels=2), LEVELS),
         (_experiment(levels=5), LEVELS),
+        (_experiment(levels=1025), LEVELS),
+        (_experiment(levels=1026), LEVELS),
+        (_experiment(levels=2**40), LEVELS),
+        (_experiment(levels=2**64), LEVELS),
         (_experiment(levels=4.0), LEVELS),
         (_experiment(trajectories=1), MORRIS_TRAJECTORIES),
         (_experiment(trajectories=3.0), MORRIS_TRAJECTORIES),
@@ -940,6 +947,14 @@ def test_the_documents_that_the_refusals_change_are_valid(
     _write_document(meta, document)
 
     assert load_meta_config(meta).method == method
+
+
+def test_canonical_morris_accepts_up_to_1024_levels(tmp_path: Path) -> None:
+    meta, document = _method_document("canonical_morris", tmp_path)
+    _experiment(levels=1024)(document)
+    _write_document(meta, document)
+
+    assert load_meta_config(meta).method_config.experiment.levels == 1024
 
 
 @pytest.mark.parametrize(

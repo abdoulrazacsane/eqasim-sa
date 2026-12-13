@@ -16,12 +16,20 @@ CANONICAL_MORRIS_DOMAIN = b"eqasim-sa:design:canonical-morris:v3\0"
 CANONICAL_MORRIS_SEED_DOMAIN = b"eqasim-sa:canonical-morris-seed:v1\0"
 MAX_CANONICAL_MORRIS_CANDIDATES = 500
 MAX_CANONICAL_MORRIS_DISTANCE_TERMS = 50_000_000
+# SALib draws the grid as floats: at 1024 levels, their distance to the grid stays
+# about ten times below the tolerance of ``morris_unit_trajectories``. Well beyond,
+# whether a sample is accepted depends on the seed.
+MAX_CANONICAL_MORRIS_LEVELS = 1024
 
 
 def is_morris_levels(value: object) -> bool:
     """The step is half of the grid: the levels are even."""
 
-    return type(value) is int and value >= 4 and not value % 2
+    return (
+        type(value) is int
+        and 4 <= value <= MAX_CANONICAL_MORRIS_LEVELS
+        and not value % 2
+    )
 
 
 def is_morris_trajectories(value: object) -> bool:

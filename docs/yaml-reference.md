@@ -503,9 +503,9 @@ experiment:
 
 Canonical Morris requires a scientific charter with objective `screening`,
 independent parameter dependence, and a declared distribution for every
-parameter. `levels` is an even integer at least 4; `trajectories` is at least 2;
-`candidate_trajectories` is strictly greater than `trajectories`, no greater
-than the finite candidate universe, and at most 500. A deterministic
+parameter. `levels` is an even integer from 4 to 1024; `trajectories` is at
+least 2; `candidate_trajectories` is strictly greater than `trajectories`, no
+greater than the finite candidate universe, and at most 500. A deterministic
 distance-computation complexity budget is enforced in addition to the 500 cap.
 `design_seed` and every seed are signed 64-bit integers.
 
