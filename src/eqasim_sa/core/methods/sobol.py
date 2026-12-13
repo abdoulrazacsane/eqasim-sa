@@ -14,13 +14,16 @@ from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.methods.common import (
     MAX_BOOTSTRAP_WORK_CELLS,
+    MAX_SOBOL_FACTORS,
     DegenerateOutput,
     _json,
+    allows,
     check_bootstrap_resamples,
     check_confidence_level,
     check_options_type,
     check_seed_factor,
     design_id,
+    is_sobol_sample_size,
     sobol_evaluations,
 )
 from eqasim_sa.core.methods.design import SobolDesign
@@ -60,7 +63,7 @@ def experiment_limits(values: Mapping[str, object]) -> None:
     """The limits of ``base_sample_size`` and ``design_seed``."""
 
     size, seed = values["base_sample_size"], values["design_seed"]
-    if type(size) is not int or size < 2 or size & (size - 1):
+    if not is_sobol_sample_size(size):
         raise SettingError(
             "base_sample_size", "must be a power of two greater than or equal to 2"
         )
@@ -80,8 +83,8 @@ def check_dimensions(dimensions: int) -> None:
 
     if dimensions < 2:
         raise ValueError("Sobol requires at least two factors including seed")
-    if dimensions > 10_600:
-        raise ValueError("Sobol supports at most 10600 factors")
+    if dimensions > MAX_SOBOL_FACTORS:
+        raise ValueError(f"Sobol supports at most {MAX_SOBOL_FACTORS} factors")
 
 
 def design_limits(base_sample_size: int, dimensions: int) -> None:
@@ -421,11 +424,9 @@ def _sealed_definition(
         design["factors"],
     )
     if (
-        type(n) is not int
-        or n < 2
-        or n & (n - 1)
-        or type(design_seed) is not int
-        or not 0 <= design_seed < 2**64
+        not allows(
+            experiment_limits, {"base_sample_size": n, "design_seed": design_seed}
+        )
         or design["scramble"] is not True
         or design["bits"] != 64
         or design["mapping"] != "equal-width-v1"
@@ -471,13 +472,11 @@ def _sealed_definition(
     if (
         names != tuple(sorted(names))
         or "seed" not in domains
-        or not 2 <= len(names) <= 10_600
+        or not allows(check_dimensions, len(names))
     ):
         raise ValueError("Sobol sealed factors are invalid")
     validate_structured_factor_supports(structured, domains)
-    positions = n * (2 * len(names) + 2)
-    if positions > 2**63 - 1:
-        raise ValueError("Sobol N(2D+2) must fit in signed int64")
+    design_limits(n, len(names))  # the message is the same when planning
     validate_sobol_bootstrap_work(bootstrap_resamples, n, len(names))
     columns = tuple(name for name in names if name != "seed")
     if plan.column_names != [*FIXED, *columns]:
@@ -496,7 +495,7 @@ def _sealed_definition(
     if not plan.schema.remove_metadata().equals(expected_schema):
         raise ValueError("Sobol plan Arrow schema types or nullability are invalid")
     # Before the drawing, which a changed sample size could make very long.
-    if len(plan) != positions:
+    if len(plan) != n * (2 * len(names) + 2):
         raise ValueError("Sobol plan cardinality is inconsistent")
     drawn = {key: value for key, value in design.items() if key != "structuredFactors"}
     return SobolDefinition(drawn), context_identity.sha256

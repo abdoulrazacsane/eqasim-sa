@@ -20,7 +20,7 @@ from eqasim_sa.core.plan import (
     estimate_plan,
     load_run_specs,
 )
-from eqasim_sa.core.sensitivity import sobol_engine_descriptor, sobol_unit_positions
+from eqasim_sa.core.sensitivity import multiscramble_engine_descriptor, sobol_unit_positions
 from eqasim_sa.adapters.application import (
     _design,
     analyze_from_meta_config,
@@ -224,7 +224,7 @@ def test_multiscramble_plan_exact_salib_roles_identity_nesting_and_cardinality(
     ).hexdigest()[:32]
     assert by_role[role]["designId"] == expected_id
     assert sealed["baseSampleSizes"] == [2, 4]
-    assert sealed["numericalEngine"] == sobol_engine_descriptor(
+    assert sealed["numericalEngine"] == multiscramble_engine_descriptor(
         sample_size=design.base_sample_sizes[-1],
         sample_seeds=design.scramble_seeds,
     )

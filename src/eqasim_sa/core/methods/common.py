@@ -3,7 +3,7 @@
 import hashlib
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
@@ -13,6 +13,7 @@ MAX_BOOTSTRAP_RESAMPLES = 100_000
 MAX_BOOTSTRAP_WORK_CELLS = 50_000_000
 MAX_PLAN_POSITIONS = 1_000_000
 MAX_PLAN_CELLS = 20_000_000
+MAX_SOBOL_FACTORS = 10_600  # seed included: a point has 2D values, scipy draws up to 21 201
 
 
 class DegenerateOutput(ValueError):
@@ -72,6 +73,37 @@ def check_trajectory_cost(cost: Cost) -> None:
         raise ValueError("trajectory designPositions must equal T*(D+1)*R")
 
 
+def allows(limits: Callable[..., None], *values: object, **named: object) -> bool:
+    """Whether ``limits`` accepts the values.
+
+    The reader of a plan calls the limits of its method through this: they are
+    written once, and the reader keeps its own message.
+    """
+
+    try:
+        limits(*values, **named)
+    except ValueError:
+        return False
+    return True
+
+
+def as_tuple(value: object) -> object:
+    """A list of a YAML or JSON document as the tuple that the limits expect,
+    anything else as it is."""
+
+    return tuple(value) if isinstance(value, list) else value
+
+
+def is_signed_int64(value: object) -> bool:
+    return type(value) is int and -(2**63) <= value < 2**63
+
+
+def is_sobol_sample_size(value: object) -> bool:
+    """A Sobol sequence is balanced when its size is a power of two."""
+
+    return type(value) is int and value >= 2 and not value & (value - 1)
+
+
 def check_options_type(method: Method, options: object, expected: type) -> None:
     """Refuse the options of another method."""
 
@@ -110,7 +142,7 @@ def check_confidence_level(value: object) -> None:
 def check_signed_design_seed(value: object) -> None:
     """Check the seed of the methods that hash it."""
 
-    if type(value) is not int or not -(2**63) <= value < 2**63:
+    if not is_signed_int64(value):
         raise SettingError("design_seed", "must be a signed int64")
 
 

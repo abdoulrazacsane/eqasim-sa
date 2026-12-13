@@ -18,6 +18,24 @@ MAX_CANONICAL_MORRIS_CANDIDATES = 500
 MAX_CANONICAL_MORRIS_DISTANCE_TERMS = 50_000_000
 
 
+def is_morris_levels(value: object) -> bool:
+    """The step is half of the grid: the levels are even."""
+
+    return type(value) is int and value >= 4 and not value % 2
+
+
+def is_morris_trajectories(value: object) -> bool:
+    return type(value) is int and value >= 2
+
+
+def is_morris_candidates(value: object, trajectories: int) -> bool:
+    """SALib selects ``trajectories`` among more candidates."""
+
+    return type(value) is int and (
+        trajectories < value <= MAX_CANONICAL_MORRIS_CANDIDATES
+    )
+
+
 def validate_canonical_morris_bootstrap_work(
     bootstrap_resamples: int,
     factors: int,

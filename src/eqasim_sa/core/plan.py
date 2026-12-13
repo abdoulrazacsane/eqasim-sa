@@ -29,6 +29,7 @@ from eqasim_sa.core.methods.common import (
     MAX_PLAN_POSITIONS,
     _json,
     design_id,
+    is_signed_int64,
 )
 from eqasim_sa.core.methods.design import (
     CanonicalMorrisDesign,
@@ -200,9 +201,11 @@ def _validate_plan_allocation(design: Design, names: tuple[str, ...]) -> None:
 
 def _validate(design: Design) -> tuple[str, ...]:
     if design.method not in METHODS:
-        raise ValueError(
-            "method must be grid, discrete_oat, canonical_morris, sobol or multiscramble_sobol"
+        # The methods whose seed is a factor come last.
+        *others, last = sorted(
+            METHODS, key=lambda name: METHODS[name].seed_role == "factor"
         )
+        raise ValueError(f"method must be {', '.join(others)} or {last}")
     if not isinstance(design.base_config, dict) or not isinstance(
         design.base_config.get("config"), dict
     ):
@@ -269,9 +272,7 @@ def _validate(design: Design) -> tuple[str, ...]:
                 payloads.append(tuple(payload))
             if len(set(payloads)) != len(payloads):
                 raise ValueError(f"structured factor {name!r} payloads must be distinct")
-    if not design.seeds or any(
-        type(seed) is not int or not -(2**63) <= seed < 2**63 for seed in design.seeds
-    ):
+    if not design.seeds or not all(is_signed_int64(seed) for seed in design.seeds):
         raise ValueError("seeds must be non-empty signed int64 values")
     if len(set(design.seeds)) != len(design.seeds):
         raise ValueError("seeds must be unique")

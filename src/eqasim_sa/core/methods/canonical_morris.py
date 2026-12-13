@@ -30,10 +30,15 @@ from eqasim_sa.core.methods.canonical_morris_plan import (
     _selected_trajectories,
     canonical_morris_distance_terms,
     changed_factor,
+    is_morris_candidates,
+    is_morris_levels,
+    is_morris_trajectories,
     validate_canonical_morris_bootstrap_work,
 )
 from eqasim_sa.core.methods.common import (
     _json,
+    allows,
+    as_tuple,
     check_bootstrap_resamples,
     check_confidence_level,
     check_options_type,
@@ -41,6 +46,7 @@ from eqasim_sa.core.methods.common import (
     check_trajectory_cost,
     check_trajectory_factors,
     design_id,
+    is_signed_int64,
     trajectory_role,
     validate_scientific_software_binding,
 )
@@ -73,17 +79,13 @@ def experiment_limits(values: Mapping[str, object]) -> None:
 
     levels, trajectories = values["levels"], values["trajectories"]
     candidates = values["candidate_trajectories"]
-    if type(levels) is not int or levels < 4 or levels % 2:
+    if not is_morris_levels(levels):
         raise SettingError(
             "levels", "must be an even integer greater than or equal to 4"
         )
-    if type(trajectories) is not int or trajectories < 2:
+    if not is_morris_trajectories(trajectories):
         raise SettingError("trajectories", "must be an integer at least 2")
-    if (
-        type(candidates) is not int
-        or candidates <= trajectories
-        or candidates > MAX_CANONICAL_MORRIS_CANDIDATES
-    ):
+    if not is_morris_candidates(candidates, trajectories):
         raise SettingError(
             "candidate_trajectories",
             "must be an integer strictly greater than trajectories "
@@ -100,7 +102,7 @@ def option_limits(values: Mapping[str, object]) -> None:
     configuration checks it later, once it knows the factors.
     """
 
-    check_bootstrap_resamples(values["bootstrap_resamples"], minimum=100)
+    _check_resamples(values["bootstrap_resamples"])
     check_confidence_level(values["confidence_level"])
     checkpoints = values["convergence_checkpoints"]
     if (
@@ -116,6 +118,10 @@ def option_limits(values: Mapping[str, object]) -> None:
         )
     if "screening_top_k" in values:
         _check_screening(values["screening_top_k"])
+
+
+def _check_resamples(value: object) -> None:
+    check_bootstrap_resamples(value, minimum=100)
 
 
 def _check_screening(top_k: object, factors: int | None = None) -> None:
@@ -138,19 +144,8 @@ def design_limits(
     trajectories = values["trajectories"]
     candidates = values["candidate_trajectories"]
     check_trajectory_factors(factors)
-    universe = math.factorial(factors) * values["levels"] ** factors
-    if candidates > universe:
-        raise SettingError(
-            "candidate_trajectories",
-            f"exceeds canonical candidate count {universe}",
-        )
-    if canonical_morris_distance_terms(
-        factors, candidates, trajectories
-    ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
-        raise ValueError(
-            "canonical Morris candidate selection exceeds the deterministic "
-            "distance-computation budget"
-        )
+    _check_candidate_count(candidates, values["levels"], factors)
+    _check_distances(candidates, trajectories, factors)
     _check_screening(values["screening_top_k"], factors)
     validate_canonical_morris_bootstrap_work(
         values["bootstrap_resamples"],
@@ -159,6 +154,25 @@ def design_limits(
         replications,
         values["convergence_checkpoints"],
     )
+
+
+def _check_candidate_count(candidates: int, levels: int, factors: int) -> None:
+    universe = math.factorial(factors) * levels**factors
+    if candidates > universe:
+        raise SettingError(
+            "candidate_trajectories",
+            f"exceeds canonical candidate count {universe}",
+        )
+
+
+def _check_distances(candidates: int, trajectories: int, factors: int) -> None:
+    if canonical_morris_distance_terms(
+        factors, candidates, trajectories
+    ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
+        raise ValueError(
+            "canonical Morris candidate selection exceeds the deterministic "
+            "distance-computation budget"
+        )
 
 
 def replication_limits(
@@ -490,53 +504,46 @@ def _sealed_design(plan: pa.Table, options) -> tuple[dict, str]:  # type: ignore
         "levels": p,
         "candidateTrajectories": candidate_count,
     }
-    universe = math.factorial(len(names)) * p ** len(names) if type(p) is int else 0
     if (
         not isinstance(candidate_definition, dict)
         or set(candidate_definition)
         != {"designSeed", "factors", "levels", "candidateTrajectories"}
         or candidate_definition != candidate_expected
-        or type(candidate_definition["designSeed"]) is not int
-        or not -(2**63) <= candidate_definition["designSeed"] < 2**63
-        or type(p) is not int
-        or p < 4
-        or p % 2
-        or type(trajectories) is not int
-        or trajectories < 2
-        or type(candidate_count) is not int
-        or not trajectories < candidate_count <= min(
-            universe, MAX_CANONICAL_MORRIS_CANDIDATES
+        or not allows(
+            experiment_limits,
+            {
+                "levels": p,
+                "trajectories": trajectories,
+                "candidate_trajectories": candidate_count,
+                "design_seed": candidate_seed,
+            },
         )
+        or not allows(_check_candidate_count, candidate_count, p, len(names))
     ):
         raise ValueError("canonical Morris candidate definition is invalid")
-    if canonical_morris_distance_terms(
-        len(names), candidate_count, trajectories
-    ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
-        raise ValueError(
-            "canonical Morris candidate selection exceeds the deterministic "
-            "distance-computation budget"
-        )
+    _check_distances(candidate_count, trajectories, len(names))
     base_seeds = design["replicationBaseSeeds"]
     checkpoints = design["convergenceCheckpoints"]
     try:
-        check_bootstrap_resamples(design["bootstrapResamples"], minimum=100)
+        _check_resamples(design["bootstrapResamples"])
     except SettingError as error:
         raise ValueError(f"canonical Morris {error}") from None
     if (
         not isinstance(base_seeds, list)
         or not base_seeds
-        or any(type(seed) is not int or not -(2**63) <= seed < 2**63 for seed in base_seeds)
+        or not all(is_signed_int64(seed) for seed in base_seeds)
         or len(set(base_seeds)) != len(base_seeds)
-        or type(design["confidenceLevel"]) is not float
-        or not math.isfinite(design["confidenceLevel"])
-        or not 0 < design["confidenceLevel"] < 1
-        or not isinstance(checkpoints, list)
-        or not checkpoints
-        or any(type(value) is not int or value < 2 for value in checkpoints)
-        or sorted(set(checkpoints)) != checkpoints
-        or checkpoints[-1] != trajectories
-        or type(design["screeningTopK"]) is not int
-        or not 1 <= design["screeningTopK"] <= len(names)
+        or not allows(
+            option_limits,
+            {
+                "bootstrap_resamples": design["bootstrapResamples"],
+                "confidence_level": design["confidenceLevel"],
+                "convergence_checkpoints": as_tuple(checkpoints),
+                "screening_top_k": design["screeningTopK"],
+                "trajectories": trajectories,
+            },
+        )
+        or not allows(_check_screening, design["screeningTopK"], len(names))
     ):
         raise ValueError("canonical Morris sealed analysis settings are invalid")
     if (
@@ -598,14 +605,19 @@ def _sealed_design(plan: pa.Table, options) -> tuple[dict, str]:  # type: ignore
     if stochastic["target"] != "conditional_mean":
         raise ValueError("canonical Morris requires sealed conditional_mean stochastic target")
     allocation = stochastic["allocation"]
-    if allocation["phase"] == "pilot":
-        if len(base_seeds) < allocation["minimum_replications"]:
-            raise ValueError(
-                "canonical Morris pilot replications are below sealed minimum_replications"
-            )
-    elif len(base_seeds) != allocation["selected_replications"]:
+    pilot = allocation["phase"] == "pilot"
+    if not allows(
+        replication_limits,
+        len(base_seeds),
+        pilot=pilot,
+        minimum=allocation["minimum_replications"],
+        selected=allocation["selected_replications"],
+    ):
         raise ValueError(
-            "canonical Morris production replications do not equal selected_replications"
+            "canonical Morris pilot replications are below sealed minimum_replications"
+            if pilot
+            else "canonical Morris production replications do not equal "
+            "selected_replications"
         )
     expected_schema = pa.schema(
         [

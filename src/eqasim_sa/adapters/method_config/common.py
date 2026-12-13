@@ -41,12 +41,6 @@ def check_complete_campaign(
         check_completeness(METHODS[method], analysis["completeness_threshold"])
 
 
-def as_tuple(value: object) -> object:
-    """A YAML list as the tuple that the methods expect, anything else as it is."""
-
-    return tuple(value) if isinstance(value, list) else value
-
-
 def check_distinct_values(name: str, values: list) -> None:
     """Require two or more values of one type, all different."""
 

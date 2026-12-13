@@ -16,10 +16,14 @@ from eqasim_sa.core.charter import validate_scientific_stopping
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.methods.common import (
+    MAX_SOBOL_FACTORS,
     _json,
+    allows,
+    as_tuple,
     check_confidence_level,
     check_options_type,
     design_id,
+    is_sobol_sample_size,
     validate_scientific_software_binding,
 )
 from eqasim_sa.core.methods.design import MultiScrambleSobolDesign
@@ -62,7 +66,7 @@ def experiment_limits(values: Mapping[str, object]) -> None:
     if (
         not isinstance(sizes, tuple)
         or not sizes
-        or any(type(value) is not int or value < 2 or value & (value - 1) for value in sizes)
+        or not all(is_sobol_sample_size(value) for value in sizes)
         or tuple(sorted(set(sizes))) != sizes
         or any(right != 2 * left for left, right in zip(sizes, sizes[1:]))
     ):
@@ -91,9 +95,25 @@ def design_limits(
 ) -> None:
     """The limits of the size of the design. ``dimensions`` includes the seed."""
 
+    check_dimensions(dimensions)
     positions = scrambles * base_sample_sizes[-1] * (2 * dimensions + 2)
-    if not 2 <= dimensions <= 10_600:
-        raise ValueError("multi-scramble Sobol requires 2 to 10600 factors including seed")
+    check_positions(positions)
+    check_cells(positions, dimensions)
+
+
+def check_dimensions(dimensions: int) -> None:
+    """The limits of the number of factors, the seed included."""
+
+    if not 2 <= dimensions <= MAX_SOBOL_FACTORS:
+        raise ValueError(
+            f"multi-scramble Sobol requires 2 to {MAX_SOBOL_FACTORS} factors "
+            "including seed"
+        )
+
+
+def check_positions(positions: int) -> None:
+    """The caps on the rows of the plan."""
+
     if positions > 2**63 - 1:
         raise ValueError("multi-scramble Sobol S*N*(2D+2) must fit in signed int64")
     if positions > MAX_MULTISCRAMBLE_DESIGN_POSITIONS:
@@ -101,6 +121,11 @@ def design_limits(
             "multi-scramble Sobol allocation exceeds the safe cap of "
             f"{MAX_MULTISCRAMBLE_DESIGN_POSITIONS} design positions"
         )
+
+
+def check_cells(positions: int, dimensions: int) -> None:
+    """The cap on the rows times the columns of the plan."""
+
     if positions * (dimensions + 5) > MAX_MULTISCRAMBLE_TABLE_CELLS:
         raise ValueError(
             "multi-scramble Sobol allocation exceeds the safe cap of "
@@ -303,7 +328,7 @@ def _sealed_definition(
     definition and the context hash."""
 
     from eqasim_sa.core.run import validate_model_document
-    from eqasim_sa.core.sensitivity import sobol_engine_descriptor
+    from eqasim_sa.core.sensitivity import multiscramble_engine_descriptor
 
     metadata = plan.schema.metadata or {}
     required = {
@@ -363,27 +388,23 @@ def _sealed_definition(
         )
     sizes, scramble_seeds = design["baseSampleSizes"], design["scrambleSeeds"]
     if (
-        not isinstance(sizes, list)
-        or not sizes
-        or any(type(value) is not int or value < 2 or value & (value - 1) for value in sizes)
-        or sorted(set(sizes)) != sizes
-        or any(right != 2 * left for left, right in zip(sizes, sizes[1:]))
+        not allows(
+            experiment_limits,
+            {
+                "base_sample_sizes": as_tuple(sizes),
+                "scramble_seeds": as_tuple(scramble_seeds),
+            },
+        )
         or design["maximumBaseSampleSize"] != sizes[-1]
-        or not isinstance(scramble_seeds, list)
-        or len(scramble_seeds) < 4
-        or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in scramble_seeds)
-        or len(set(scramble_seeds)) != len(scramble_seeds)
         or design["mapping"] != "equal-width-v1"
         or design["numericalEngine"]
-        != sobol_engine_descriptor(
+        != multiscramble_engine_descriptor(
             sample_size=sizes[-1],
             sample_seeds=scramble_seeds,
         )
         or design["saltelliEstimator"]
         != "symmetric-forward-reverse-salib-v1"
-        or type(design["confidenceLevel"]) is not float
-        or not math.isfinite(design["confidenceLevel"])
-        or not 0 < design["confidenceLevel"] < 1
+        or not allows(option_limits, {"confidence_level": design["confidenceLevel"]})
         or confidence_level != design["confidenceLevel"]
     ):
         raise ValueError("multi-scramble Sobol sealed settings are invalid")
@@ -422,12 +443,16 @@ def _sealed_definition(
         supports[name], distributions[name] = support, distribution
         support_types[name] = {int: pa.int64(), float: pa.float64(), str: pa.string()}[kind]
     names = tuple(supports)
-    if names != tuple(sorted(names)) or "seed" not in supports or not 2 <= len(names) <= 10_600:
+    if (
+        names != tuple(sorted(names))
+        or "seed" not in supports
+        or not allows(check_dimensions, len(names))
+    ):
         raise ValueError("multi-scramble Sobol factors must be sorted and include seed")
     positions = len(scramble_seeds) * sizes[-1] * (2 * len(names) + 2)
-    if positions > 2**63 - 1 or positions > MAX_MULTISCRAMBLE_DESIGN_POSITIONS:
+    if not allows(check_positions, positions):
         raise ValueError("multi-scramble Sobol design cardinality exceeds the allocation cap")
-    if positions * (len(names) + 5) > MAX_MULTISCRAMBLE_TABLE_CELLS:
+    if not allows(check_cells, positions, len(names)):
         raise ValueError("multi-scramble Sobol table cells exceed the allocation cap")
     # Before the drawing, which a changed sample size could make very long.
     if len(plan) != positions:

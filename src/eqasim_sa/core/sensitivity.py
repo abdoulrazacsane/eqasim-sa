@@ -12,12 +12,20 @@ from SALib.analyze import sobol as salib_sobol_analyze
 from SALib.sample import morris as salib_morris_sample
 from SALib.sample import sobol as salib_sobol_sample
 
-from eqasim_sa.core.methods.common import sobol_evaluations
+from eqasim_sa.core.methods.canonical_morris_plan import (
+    MAX_CANONICAL_MORRIS_CANDIDATES,
+    is_morris_candidates,
+    is_morris_levels,
+    is_morris_trajectories,
+)
+from eqasim_sa.core.methods.common import (
+    MAX_PLAN_POSITIONS,
+    is_sobol_sample_size,
+    sobol_evaluations,
+)
 
 
 SALIB_VERSION = "1.5.2"
-MAX_MORRIS_CANDIDATES = 500
-MAX_SOBOL_SAMPLE_POSITIONS = 1_000_000
 
 
 def _installed_version() -> str:
@@ -75,7 +83,7 @@ def morris_engine_descriptor(
     }
 
 
-def sobol_engine_descriptor(
+def multiscramble_engine_descriptor(
     *, sample_size: int, sample_seeds: Sequence[int]
 ) -> dict[str, object]:
     """Describe the exact SALib calls that sample and analyze independent scrambles."""
@@ -134,17 +142,15 @@ def morris_unit_trajectories(
     """Generate validated canonical Morris trajectories on an integer grid."""
 
     _installed_version()
-    if (
-        type(candidate_trajectories) is not int
-        or type(selected_trajectories) is not int
-        or not 2 <= selected_trajectories < candidate_trajectories
-        or candidate_trajectories > MAX_MORRIS_CANDIDATES
+    if not is_morris_trajectories(selected_trajectories) or not is_morris_candidates(
+        candidate_trajectories, selected_trajectories
     ):
         raise ValueError(
             "SALib Morris candidate_trajectories must be strictly greater than "
-            "selected_trajectories, which must be at least 2, and at most 500"
+            "selected_trajectories, which must be at least 2, and at most "
+            f"{MAX_CANONICAL_MORRIS_CANDIDATES}"
         )
-    if type(levels) is not int or levels < 4 or levels % 2:
+    if not is_morris_levels(levels):
         raise ValueError("SALib Morris levels must be an even integer of at least 4")
     values = np.asarray(
         salib_morris_sample.sample(
@@ -188,14 +194,10 @@ def sobol_unit_positions(
     """Generate labeled symmetric Sobol positions in the unit hypercube."""
 
     _installed_version()
-    if (
-        type(base_sample_size) is not int
-        or base_sample_size < 2
-        or base_sample_size & (base_sample_size - 1)
-    ):
+    if not is_sobol_sample_size(base_sample_size):
         raise ValueError("SALib Sobol base sample size must be a power of two")
     dimensions = len(names)
-    if base_sample_size * (2 * dimensions + 2) > MAX_SOBOL_SAMPLE_POSITIONS:
+    if base_sample_size * (2 * dimensions + 2) > MAX_PLAN_POSITIONS:
         raise ValueError("SALib Sobol sample exceeds the operational position cap")
     values = np.asarray(
         salib_sobol_sample.sample(

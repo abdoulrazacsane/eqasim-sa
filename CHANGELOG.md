@@ -87,7 +87,7 @@ In detail:
     `bootstrap_resamples`, `confidence_level`, `convergence_checkpoints` and
     `screening_top_k`.
   - `engine_descriptor` becomes `morris_engine_descriptor` and
-    `sobol_engine_descriptor`.
+    `multiscramble_engine_descriptor`.
   - A setting outside its limits raises `SettingError`, a `ValueError` with the
     `field` and the `reason`.
 - A design or an analysis built directly in Python is now refused with the text

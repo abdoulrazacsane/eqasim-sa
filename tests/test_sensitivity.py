@@ -8,7 +8,7 @@ from eqasim_sa.core.sensitivity import (
     morris_engine_descriptor,
     morris_statistics,
     morris_unit_trajectories,
-    sobol_engine_descriptor,
+    multiscramble_engine_descriptor,
     sobol_symmetric_indices,
     sobol_unit_positions,
 )
@@ -21,7 +21,7 @@ def test_engine_descriptors_seal_public_salib_apis() -> None:
         levels=4,
         selected_trajectories=3,
     )
-    sobol = sobol_engine_descriptor(
+    sobol = multiscramble_engine_descriptor(
         sample_size=16,
         sample_seeds=(13, 17),
     )

@@ -14,6 +14,7 @@ from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.methods.common import (
     _json,
+    allows,
     check_options_type,
     check_signed_design_seed,
     check_trajectory_cost,
@@ -209,10 +210,7 @@ def _sealed_definition(plan: pa.Table) -> tuple[DiscreteOATDefinition, str]:
         raise ValueError("Discrete OAT design metadata keys are invalid")
     if metadata[design_key] != _json(design):
         raise ValueError("Discrete OAT design metadata is not canonical")
-    if (
-        type(design["designSeed"]) is not int
-        or not -(2**63) <= design["designSeed"] < 2**63
-    ):
+    if not allows(check_signed_design_seed, design["designSeed"]):
         raise ValueError("Discrete OAT designSeed metadata is invalid")
     factors = design["factors"]
     if not isinstance(factors, list) or not factors:
@@ -253,12 +251,15 @@ def _sealed_definition(plan: pa.Table) -> tuple[DiscreteOATDefinition, str]:
     ):
         raise ValueError("Discrete OAT fixed plan schema is invalid")
     trajectories = design["trajectories"]
-    if type(trajectories) is not int or trajectories <= 0:
+    if not allows(
+        experiment_limits,
+        {"trajectories": trajectories, "design_seed": design["designSeed"]},
+    ):
         raise ValueError("Discrete OAT trajectories metadata is invalid")
     definition = DiscreteOATDefinition(
         design["designSeed"], trajectories, tuple(domains), tuple(domains.values()), ()
     )
-    if trajectories > definition.candidates:
+    if not allows(design_limits, trajectories, definition.levels):
         raise ValueError("Discrete OAT trajectories exceed candidate count")
     return definition, context_identity.sha256
 

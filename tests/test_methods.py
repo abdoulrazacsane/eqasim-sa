@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import eqasim_sa.core.analyze as analyze_module
+import eqasim_sa.core.methods.canonical_morris_plan as morris_plan_module
 import eqasim_sa.core.plan as plan_module
 from eqasim_sa.adapters.method_config import METHOD_CONFIGS
 from eqasim_sa.core.analyze import analyze
@@ -183,6 +184,213 @@ def test_numeric_limits_live_in_the_method(
     assert str(caught.value) == f"{field} {caught.value.reason}"
 
 
+OAT_READER = "Discrete OAT {} metadata is invalid"
+MORRIS_DEFINITION = "canonical Morris candidate definition is invalid"
+MORRIS_SEALED = "canonical Morris sealed analysis settings are invalid"
+SOBOL_SEALED = "Sobol sealed design settings are invalid"
+MULTISCRAMBLE_SEALED = "multi-scramble Sobol sealed settings are invalid"
+
+
+@pytest.mark.parametrize(
+    "method, owner, field, message",
+    [
+        ("discrete_oat", "experiment_limits", "trajectories", OAT_READER.format("trajectories")),
+        ("sobol", "experiment_limits", "base_sample_size", SOBOL_SEALED),
+        ("sobol", "experiment_limits", "design_seed", SOBOL_SEALED),
+        ("canonical_morris", "experiment_limits", "levels", MORRIS_DEFINITION),
+        ("canonical_morris", "experiment_limits", "trajectories", MORRIS_DEFINITION),
+        (
+            "canonical_morris",
+            "experiment_limits",
+            "candidate_trajectories",
+            MORRIS_DEFINITION,
+        ),
+        ("canonical_morris", "experiment_limits", "design_seed", MORRIS_DEFINITION),
+        ("canonical_morris", "option_limits", "bootstrap_resamples", MORRIS_SEALED),
+        ("canonical_morris", "option_limits", "confidence_level", MORRIS_SEALED),
+        ("canonical_morris", "option_limits", "convergence_checkpoints", MORRIS_SEALED),
+        ("canonical_morris", "option_limits", "screening_top_k", MORRIS_SEALED),
+        (
+            "multiscramble_sobol",
+            "experiment_limits",
+            "base_sample_sizes",
+            MULTISCRAMBLE_SEALED,
+        ),
+        (
+            "multiscramble_sobol",
+            "experiment_limits",
+            "scramble_seeds",
+            MULTISCRAMBLE_SEALED,
+        ),
+        ("multiscramble_sobol", "option_limits", "confidence_level", MULTISCRAMBLE_SEALED),
+    ],
+)
+def test_planning_and_reading_share_the_limit_of_a_setting(
+    method: str,
+    owner: str,
+    field: str,
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refuse one more value in the limits of the method: both sides refuse it."""
+
+    plan = _published(method, tmp_path / "before")
+    current = DESIGNS[method](tmp_path / "after")
+    module = sys.modules[type(METHODS[method]).__module__]
+    original = getattr(module, owner)
+
+    def lowered(values: dict) -> None:
+        original(values)
+        if values[field] == getattr(current, field):
+            raise SettingError(field, "is refused")
+
+    _open(method, plan)
+    monkeypatch.setattr(module, owner, lowered)
+
+    with pytest.raises(SettingError, match=f"^{field} is refused$"):
+        build_plan(current)
+    with pytest.raises(ValueError) as caught:
+        _open(method, plan)
+    assert str(caught.value) == message
+
+
+def _unlimited(*values: object, **named: object) -> None:
+    """Limits that accept everything."""
+
+
+@pytest.mark.parametrize(
+    "method, owner, changes, refusal",
+    [
+        (
+            "discrete_oat",
+            "check_signed_design_seed",
+            {"design_seed": 2**63},
+            OAT_READER.format("designSeed"),
+        ),
+        ("sobol", "experiment_limits", {"design_seed": 2**64}, SOBOL_SEALED),
+        (
+            "canonical_morris", "experiment_limits", {"design_seed": 2**63}, MORRIS_DEFINITION
+        ),
+        (
+            "multiscramble_sobol",
+            "experiment_limits",
+            {"scramble_seeds": (22, 2, 24)},
+            MULTISCRAMBLE_SEALED,
+        ),
+    ],
+)
+def test_analysis_accepts_what_planning_accepts_when_a_limit_is_relaxed(
+    method: str,
+    owner: str,
+    changes: dict,
+    refusal: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    current = replace(DESIGNS[method](tmp_path / "campaign"), **changes)
+    module = sys.modules[type(METHODS[method]).__module__]
+    with pytest.raises(SettingError):
+        build_plan(current)
+
+    with monkeypatch.context() as relaxed:
+        relaxed.setattr(module, owner, _unlimited)
+        build_plan(current)
+        plan = read_parquet(tmp_path / "campaign" / "plan.parquet")
+        _open(method, plan)
+
+    with pytest.raises(ValueError) as caught:
+        _open(method, plan)
+    assert str(caught.value) == refusal
+
+
+@pytest.mark.parametrize(
+    "method, owner, reading",
+    [
+        (
+            "discrete_oat",
+            "design_limits",
+            "Discrete OAT trajectories exceed candidate count",
+        ),
+        ("sobol", "check_dimensions", "Sobol sealed factors are invalid"),
+        ("sobol", "design_limits", "refused"),
+        ("canonical_morris", "_check_candidate_count", MORRIS_DEFINITION),
+        ("canonical_morris", "_check_distances", "refused"),
+        ("canonical_morris", "_check_resamples", "canonical Morris refused"),
+        ("canonical_morris", "_check_screening", MORRIS_SEALED),
+        (
+            "canonical_morris",
+            "replication_limits",
+            "canonical Morris pilot replications are below sealed minimum_replications",
+        ),
+        (
+            "multiscramble_sobol",
+            "check_dimensions",
+            "multi-scramble Sobol factors must be sorted and include seed",
+        ),
+        (
+            "multiscramble_sobol",
+            "check_positions",
+            "multi-scramble Sobol design cardinality exceeds the allocation cap",
+        ),
+        (
+            "multiscramble_sobol",
+            "check_cells",
+            "multi-scramble Sobol table cells exceed the allocation cap",
+        ),
+    ],
+)
+def test_planning_and_reading_share_the_limits_of_the_size(
+    method: str,
+    owner: str,
+    reading: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = _published(method, tmp_path / "before")
+    module = sys.modules[type(METHODS[method]).__module__]
+
+    class Refused(SettingError):
+        def __str__(self) -> str:
+            return "refused"
+
+    def refuse(*values: object, **named: object) -> None:
+        raise Refused("field", "reason")
+
+    monkeypatch.setattr(module, owner, refuse)
+
+    with pytest.raises(ValueError) as caught:
+        build_plan(DESIGNS[method](tmp_path / "after"))
+    assert str(caught.value) == "refused"
+    with pytest.raises(ValueError) as caught:
+        _open(method, plan)
+    assert str(caught.value) == reading
+
+
+def test_the_cap_of_morris_candidates_is_written_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from eqasim_sa.core.sensitivity import morris_unit_trajectories
+
+    plan = _published("canonical_morris", tmp_path / "before")
+    current = DESIGNS["canonical_morris"](tmp_path / "after")
+    cap = current.candidate_trajectories - 1
+    monkeypatch.setattr(morris_plan_module, "MAX_CANONICAL_MORRIS_CANDIDATES", cap)
+
+    with pytest.raises(SettingError, match="^candidate_trajectories "):
+        build_plan(current)
+    with pytest.raises(ValueError, match=f"^{MORRIS_DEFINITION}$"):
+        _open("canonical_morris", plan)
+    with pytest.raises(ValueError, match="^SALib Morris candidate_trajectories "):
+        morris_unit_trajectories(
+            ("a", "b", "c"),
+            candidate_trajectories=current.candidate_trajectories,
+            selected_trajectories=current.trajectories,
+            levels=current.levels,
+            seed=1,
+        )
+
+
 def test_a_setting_error_crosses_a_process() -> None:
     error = pickle.loads(pickle.dumps(SettingError("levels", "must be even")))
 
@@ -216,18 +424,37 @@ NAMED_HERE = (
     "core/analysis_outputs.py",  # the output catalogue
     "core/figures/catalogue.py",  # the figure catalogue
     "core/charter.py",  # the stopping criterion of each method
-    "core/reporting.py",  # the sentences of the governed report
     "adapters/project_init.py",  # the starter files
 )
+
+
+# Not ``grid`` nor ``sobol``, which are also words.
+DISTINCTIVE_NAMES = ("canonical_morris", "discrete_oat", "multiscramble_sobol")
+
+
+def _docstrings(tree: ast.Module) -> set[int]:
+    """The ``id`` of the nodes that hold the docstrings."""
+
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.body and isinstance(node.body[0], ast.Expr):
+                found.add(id(node.body[0].value))
+    return found
 
 
 def test_method_names_stay_where_they_belong() -> None:
     source = Path(plan_module.__file__).parents[1]
     places: dict[str, list[int]] = {}
     for path in sorted(source.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstrings = _docstrings(tree)
+        for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                if node.value in METHODS:
+                if node.value in METHODS or (
+                    id(node) not in docstrings
+                    and any(name in node.value for name in DISTINCTIVE_NAMES)
+                ):
                     name = path.relative_to(source).as_posix()
                     places.setdefault(name, []).append(node.lineno)
 

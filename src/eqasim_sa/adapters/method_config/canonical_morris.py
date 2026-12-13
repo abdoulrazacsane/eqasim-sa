@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from eqasim_sa.adapters.method_config.common import (
     MethodConfig,
-    as_tuple,
     check_complete_campaign,
     check_distinct_values,
     yaml_path,
@@ -23,6 +22,7 @@ from eqasim_sa.core.methods.canonical_morris import (
     option_limits,
     replication_limits,
 )
+from eqasim_sa.core.methods.common import as_tuple
 from eqasim_sa.core.methods.design import CanonicalMorrisDesign
 
 EXPERIMENT_KEYS = (

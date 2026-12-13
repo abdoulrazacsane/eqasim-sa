@@ -8,7 +8,6 @@ from dataclasses import dataclass
 
 from eqasim_sa.adapters.method_config.common import (
     MethodConfig,
-    as_tuple,
     check_complete_campaign,
     check_distinct_values,
     yaml_path,
@@ -19,6 +18,7 @@ from eqasim_sa.core.charter import (
     FiniteSeedFactorStochastic,
     validate_scientific_stopping,
 )
+from eqasim_sa.core.methods.common import as_tuple
 from eqasim_sa.core.methods.design import MultiScrambleSobolDesign
 from eqasim_sa.core.methods.multiscramble_sobol import (
     MultiScrambleSobolOptions,

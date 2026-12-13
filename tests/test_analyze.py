@@ -54,7 +54,7 @@ from eqasim_sa.core.plan import (
     load_run_specs,
 )
 from eqasim_sa.core.run import execute_run
-from eqasim_sa.core.sensitivity import sobol_engine_descriptor, sobol_symmetric_indices
+from eqasim_sa.core.sensitivity import multiscramble_engine_descriptor, sobol_symmetric_indices
 from tests.test_canonical_morris_plan import canonical_design, discrete_design
 from tests.test_multiscramble_sobol_plan import multiscramble_design
 from tests.provenance_helpers import write_csv
@@ -1367,7 +1367,7 @@ def test_multiscramble_table_cell_cap_precedes_analyzer_salib_allocation(
     sealed = json.loads(metadata[b"multiScrambleSobolDesign"])
     sealed["baseSampleSizes"] = [2]
     sealed["maximumBaseSampleSize"] = 2
-    sealed["numericalEngine"] = sobol_engine_descriptor(
+    sealed["numericalEngine"] = multiscramble_engine_descriptor(
         sample_size=2,
         sample_seeds=sealed["scrambleSeeds"],
     )

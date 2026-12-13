@@ -50,7 +50,7 @@ def _multiscramble_definition(
     design: MultiScrambleSobolDesign, names: tuple[str, ...]
 ) -> dict:
     # Not at the top: the registry of the methods must not load SALib.
-    from eqasim_sa.core.sensitivity import sobol_engine_descriptor
+    from eqasim_sa.core.sensitivity import multiscramble_engine_descriptor
 
     domains = {**design.factors, "seed": list(design.seeds)}
     definition = {
@@ -66,7 +66,7 @@ def _multiscramble_definition(
         ],
         "mapping": "equal-width-v1",
         "maximumBaseSampleSize": design.base_sample_sizes[-1],
-        "numericalEngine": sobol_engine_descriptor(
+        "numericalEngine": multiscramble_engine_descriptor(
             sample_size=design.base_sample_sizes[-1],
             sample_seeds=design.scramble_seeds,
         ),
