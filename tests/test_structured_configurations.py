@@ -24,9 +24,11 @@ from eqasim_sa.adapters.meta_config import load_meta_config
 from eqasim_sa.adapters import application
 from eqasim_sa.adapters.application import analyze_from_meta_config, plan_from_meta_config
 from eqasim_sa.adapters.worker import Indexed, WorkerBatch
-from eqasim_sa.core.analyze import _AnalysisOptions, analyze
+from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.sobol import SobolOptions
+from eqasim_sa.core.methods.grid import GridOptions
 from eqasim_sa.core.plan import DiscreteOATDesign, GridDesign, SobolDesign, build_plan, load_run_specs
 from eqasim_sa.core.run import RunResult, RunSpec, compute_run_id
 from eqasim_sa.core.software_identity import read_software_identity
@@ -36,6 +38,7 @@ from tests.test_multiscramble_sobol_plan import multiscramble_meta_document
 from tests.test_multiscramble_sobol_plan import multiscramble_design
 from tests.test_plan import meta_fixture
 from tests.provenance_helpers import (
+    design_options,
     scientific_indicator,
     tv_table,
     write_artifact,
@@ -347,6 +350,8 @@ def test_grid_analysis_rejects_noncanonical_structured_metadata(tmp_path: Path) 
             (),
             campaign="demo",
             completeness_threshold=0.0,
+            method="grid",
+            options=GridOptions(),
         )
 
 
@@ -429,6 +434,8 @@ def test_grid_analysis_rejects_structured_factor_semantic_tampering(
             (),
             campaign="demo",
             completeness_threshold=0.0,
+            method="grid",
+            options=GridOptions(),
         )
 
 
@@ -509,8 +516,7 @@ def _analyze_structured_sobol(root: Path):  # type: ignore[no-untyped-def]
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=10,
-        confidence_level=0.95,
+        options=SobolOptions(bootstrap_resamples=10, confidence_level=0.95),
     )
 
 
@@ -859,8 +865,7 @@ def test_structured_sobol_analysis_rejects_structured_support_tampering(
             completeness_threshold=1.0,
             seed_role="factor",
             method="sobol",
-            bootstrap_resamples=10,
-            confidence_level=0.95,
+            options=SobolOptions(bootstrap_resamples=10, confidence_level=0.95),
         )
 
 
@@ -942,7 +947,7 @@ def test_multiscramble_direct_analysis_rejects_payload_only_tampering(
 
     with pytest.raises(ValueError, match="multi-scramble Sobol|structured|designId"):
         METHODS["multiscramble_sobol"].open(
-            damaged, _AnalysisOptions(None, design.confidence_level, None, None)
+            damaged, design_options(design)
         )
 
 

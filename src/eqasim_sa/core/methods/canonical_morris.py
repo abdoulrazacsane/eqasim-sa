@@ -5,7 +5,7 @@ import json
 import math
 import re
 import statistics
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -34,18 +34,149 @@ from eqasim_sa.core.methods.canonical_morris_plan import (
 )
 from eqasim_sa.core.methods.common import (
     _json,
+    check_bootstrap_resamples,
+    check_confidence_level,
+    check_options_type,
+    check_signed_design_seed,
     check_trajectory_cost,
+    check_trajectory_factors,
     design_id,
     trajectory_role,
-    validate_bootstrap_resamples,
     validate_scientific_software_binding,
 )
 from eqasim_sa.core.methods.design import CanonicalMorrisDesign
-from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
+from eqasim_sa.core.methods.method import (
+    Cost,
+    MethodTables,
+    Position,
+    Sealed,
+    SettingError,
+)
 from eqasim_sa.core.methods.structured import FIXED
 from eqasim_sa.utils.arrow import rows_to_table
 
 CANONICAL_MORRIS_BOOTSTRAP_DOMAIN = b"eqasim-sa:bootstrap:canonical-morris:v1\0"
+
+
+@dataclass(frozen=True)
+class CanonicalMorrisOptions:
+    """The bootstrap, the checkpoints and the screening. The plan seals them."""
+
+    bootstrap_resamples: int
+    confidence_level: float
+    convergence_checkpoints: tuple[int, ...]
+    screening_top_k: int
+
+
+def experiment_limits(values: Mapping[str, object]) -> None:
+    """The limits of the settings that draw and select the trajectories."""
+
+    levels, trajectories = values["levels"], values["trajectories"]
+    candidates = values["candidate_trajectories"]
+    if type(levels) is not int or levels < 4 or levels % 2:
+        raise SettingError(
+            "levels", "must be an even integer greater than or equal to 4"
+        )
+    if type(trajectories) is not int or trajectories < 2:
+        raise SettingError("trajectories", "must be an integer at least 2")
+    if (
+        type(candidates) is not int
+        or candidates <= trajectories
+        or candidates > MAX_CANONICAL_MORRIS_CANDIDATES
+    ):
+        raise SettingError(
+            "candidate_trajectories",
+            "must be an integer strictly greater than trajectories "
+            f"and at most {MAX_CANONICAL_MORRIS_CANDIDATES}",
+        )
+    check_signed_design_seed(values["design_seed"])
+
+
+def option_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``CanonicalMorrisOptions``.
+
+    The last checkpoint is compared with ``trajectories`` when the values have it:
+    the options of an analysis do not. ``screening_top_k`` may be missing: a
+    configuration checks it later, once it knows the factors.
+    """
+
+    check_bootstrap_resamples(values["bootstrap_resamples"], minimum=100)
+    check_confidence_level(values["confidence_level"])
+    checkpoints = values["convergence_checkpoints"]
+    if (
+        not isinstance(checkpoints, tuple)
+        or not checkpoints
+        or any(type(value) is not int or value < 2 for value in checkpoints)
+        or tuple(sorted(set(checkpoints))) != checkpoints
+        or checkpoints[-1] != values.get("trajectories", checkpoints[-1])
+    ):
+        raise SettingError(
+            "convergence_checkpoints",
+            "must be sorted unique integers at least 2 ending at trajectories",
+        )
+    if "screening_top_k" in values:
+        _check_screening(values["screening_top_k"])
+
+
+def _check_screening(top_k: object, factors: int | None = None) -> None:
+    if type(top_k) is not int or top_k < 1 or factors is not None and top_k > factors:
+        raise SettingError(
+            "screening_top_k",
+            "must be a positive integer no greater than factor count",
+        )
+
+
+def design_limits(
+    values: Mapping[str, object], factors: int, replications: int
+) -> None:
+    """The limits that depend on the factors and on the seeds.
+
+    ``values`` holds the settings of the experiment and of the analysis, already
+    within their own limits, except ``screening_top_k``.
+    """
+
+    trajectories = values["trajectories"]
+    candidates = values["candidate_trajectories"]
+    check_trajectory_factors(factors)
+    universe = math.factorial(factors) * values["levels"] ** factors
+    if candidates > universe:
+        raise SettingError(
+            "candidate_trajectories",
+            f"exceeds canonical candidate count {universe}",
+        )
+    if canonical_morris_distance_terms(
+        factors, candidates, trajectories
+    ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
+        raise ValueError(
+            "canonical Morris candidate selection exceeds the deterministic "
+            "distance-computation budget"
+        )
+    _check_screening(values["screening_top_k"], factors)
+    validate_canonical_morris_bootstrap_work(
+        values["bootstrap_resamples"],
+        factors,
+        trajectories,
+        replications,
+        values["convergence_checkpoints"],
+    )
+
+
+def replication_limits(
+    seeds: int, *, pilot: bool, minimum: int, selected: int | None
+) -> None:
+    """The number of seeds that the allocation of the charter requires."""
+
+    if pilot:
+        if seeds < minimum:
+            raise ValueError(
+                "canonical_morris pilot replication seed count must be at least "
+                "minimum_replications"
+            )
+    elif seeds != selected:
+        raise ValueError(
+            "canonical_morris production replication seed count must equal "
+            "selected_replications"
+        )
 
 
 @dataclass(frozen=True)
@@ -99,71 +230,26 @@ class CanonicalMorris:
     requires_complete = True
     requires_indicator = True
     distinct_levels = True
+    distinct_runs = False
+    warns_capacity = False
     accepts_reordered_rows = False
     formula = "T(D+1)R"
 
     def validate_options(self, options) -> None:  # type: ignore[no-untyped-def]
-        validate_bootstrap_resamples(
-            options.bootstrap_resamples, method="canonical_morris", minimum=100
-        )
-        if (
-            type(options.confidence_level) is not float
-            or not math.isfinite(options.confidence_level)
-            or not 0 < options.confidence_level < 1
-        ):
-            raise ValueError(
-                "canonical_morris confidence_level must be a finite float in (0,1)"
-            )
-        checkpoints = options.convergence_checkpoints
-        if (
-            not isinstance(checkpoints, tuple)
-            or not checkpoints
-            or any(type(value) is not int or value < 2 for value in checkpoints)
-            or tuple(sorted(set(checkpoints))) != checkpoints
-        ):
-            raise ValueError(
-                "canonical_morris convergence_checkpoints must be sorted unique integers at least 2"
-            )
-        if type(options.screening_top_k) is not int or options.screening_top_k <= 0:
-            raise ValueError("canonical_morris screening_top_k must be positive")
+        check_options_type(self, options, CanonicalMorrisOptions)
+        option_limits(vars(options))
 
     def check_factors(self, design: CanonicalMorrisDesign) -> None:
         if design.structured_factors:
             raise ValueError("canonical_morris does not support structured factors")
 
     def check_settings(self, design: CanonicalMorrisDesign) -> None:
-        if type(design.levels) is not int or design.levels < 4 or design.levels % 2:
-            raise ValueError("levels must be an even integer greater than or equal to 4")
-        if type(design.trajectories) is not int or design.trajectories < 2:
-            raise ValueError("canonical Morris trajectories must be at least 2")
+        experiment_limits(vars(design))
 
     def validate(self, design: CanonicalMorrisDesign) -> tuple[str, ...]:
         names = tuple(sorted(design.factors))
-        dimensions = len(names)
-        universe = math.factorial(dimensions) * design.levels**dimensions
-        if (
-            type(design.candidate_trajectories) is not int
-            or design.candidate_trajectories <= design.trajectories
-            or design.candidate_trajectories > MAX_CANONICAL_MORRIS_CANDIDATES
-            or design.candidate_trajectories > universe
-        ):
-            raise ValueError(
-                "candidate_trajectories must be strictly greater than trajectories "
-                "and at most "
-                f"{min(universe, MAX_CANONICAL_MORRIS_CANDIDATES)}"
-            )
-        if canonical_morris_distance_terms(
-            dimensions, design.candidate_trajectories, design.trajectories
-        ) > MAX_CANONICAL_MORRIS_DISTANCE_TERMS:
-            raise ValueError(
-                "canonical Morris candidate selection exceeds the deterministic "
-                "distance-computation budget"
-            )
-        if (
-            type(design.design_seed) is not int
-            or not -(2**63) <= design.design_seed < 2**63
-        ):
-            raise ValueError("design_seed must be a signed int64")
+        option_limits(vars(design))
+        design_limits(vars(design), len(names), len(design.seeds))
         if set(design.distributions) != set(names):
             raise ValueError("distributions must exactly match canonical Morris factors")
         for name in names:
@@ -196,55 +282,16 @@ class CanonicalMorris:
                 "canonical Morris scientific_contract requires conditional_mean"
             )
         allocation = stochastic["allocation"]
-        if allocation["phase"] == "pilot":
-            if len(design.seeds) < allocation["minimum_replications"]:
-                raise ValueError(
-                    "canonical Morris pilot seed count must be at least minimum_replications"
-                )
-        elif len(design.seeds) != allocation["selected_replications"]:
-            raise ValueError(
-                "canonical Morris production seed count must equal selected_replications"
-            )
-        validate_bootstrap_resamples(
-            design.bootstrap_resamples,
-            method="canonical Morris",
-            minimum=100,
-        )
-        if (
-            type(design.confidence_level) is not float
-            or not math.isfinite(design.confidence_level)
-            or not 0 < design.confidence_level < 1
-        ):
-            raise ValueError("confidence_level must be a finite float in (0,1)")
-        checkpoints = design.convergence_checkpoints
-        if (
-            not isinstance(checkpoints, tuple)
-            or not checkpoints
-            or any(type(value) is not int or value < 2 for value in checkpoints)
-            or tuple(sorted(set(checkpoints))) != checkpoints
-            or checkpoints[-1] != design.trajectories
-        ):
-            raise ValueError(
-                "convergence_checkpoints must be sorted unique integers at least 2 ending at trajectories"
-            )
-        if (
-            type(design.screening_top_k) is not int
-            or not 1 <= design.screening_top_k <= dimensions
-        ):
-            raise ValueError(
-                "screening_top_k must be a positive integer no greater than factor count"
-            )
-        validate_canonical_morris_bootstrap_work(
-            design.bootstrap_resamples,
-            dimensions,
-            design.trajectories,
+        replication_limits(
             len(design.seeds),
-            checkpoints,
+            pilot=allocation["phase"] == "pilot",
+            minimum=allocation["minimum_replications"],
+            selected=allocation["selected_replications"],
         )
         validate_scientific_stopping(
             "canonical_morris",
             design.scientific_contract["charter"]["stopping"],
-            len(checkpoints),
+            len(design.convergence_checkpoints),
         )
         return names
 
@@ -303,7 +350,7 @@ def _sealed_design(plan: pa.Table, options) -> tuple[dict, str]:  # type: ignore
     sealed design and the context hash."""
 
     from eqasim_sa.core.run import validate_model_document
-    from eqasim_sa.core.sensitivity import engine_descriptor
+    from eqasim_sa.core.sensitivity import morris_engine_descriptor
 
     metadata = plan.schema.metadata or {}
     required_metadata = {
@@ -471,11 +518,10 @@ def _sealed_design(plan: pa.Table, options) -> tuple[dict, str]:  # type: ignore
         )
     base_seeds = design["replicationBaseSeeds"]
     checkpoints = design["convergenceCheckpoints"]
-    validate_bootstrap_resamples(
-        design["bootstrapResamples"],
-        method="canonical Morris",
-        minimum=100,
-    )
+    try:
+        check_bootstrap_resamples(design["bootstrapResamples"], minimum=100)
+    except SettingError as error:
+        raise ValueError(f"canonical Morris {error}") from None
     if (
         not isinstance(base_seeds, list)
         or not base_seeds
@@ -512,10 +558,9 @@ def _sealed_design(plan: pa.Table, options) -> tuple[dict, str]:  # type: ignore
         or design["inverseCdfMap"]
         != "discrete-uniform-generalized-inverse-v1"
         or design["numericalEngine"]
-        != engine_descriptor(
-            "canonical_morris",
+        != morris_engine_descriptor(
             sample_size=candidate_count,
-            sample_seeds=(candidate_seed,),
+            sample_seed=candidate_seed,
             levels=p,
             selected_trajectories=trajectories,
         )

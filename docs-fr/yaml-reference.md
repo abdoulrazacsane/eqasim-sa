@@ -17,7 +17,9 @@ défaut remplies (voir [Valeurs par défaut et `show-config`](#valeurs-par-défa
 Il n'existe pas de JSON Schema dans le projet :
 `src/eqasim_sa/adapters/meta_config.py`, avec les validateurs qu'il appelle, est
 la norme exécutable, et `src/eqasim_sa/adapters/meta_config_defaults.py`
-contient toutes les valeurs par défaut.
+contient toutes les valeurs par défaut. Les réglages de chaque méthode sont dans
+`src/eqasim_sa/adapters/method_config/`, et leurs limites dans
+`src/eqasim_sa/core/methods/`.
 
 Les méta-configurations se trouvent dans le dossier `configs/` de l'étude, et
 une commande les nomme sans chemin ni extension obligatoire (`01-grid` ou

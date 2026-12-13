@@ -4,13 +4,14 @@ import itertools
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 import pyarrow as pa
 
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
+from eqasim_sa.core.methods.common import check_options_type
 from eqasim_sa.core.methods.design import GridDesign
 from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
 from eqasim_sa.core.methods.structured import (
@@ -18,6 +19,19 @@ from eqasim_sa.core.methods.structured import (
     plan_schema_version,
     validate_structured_plan_metadata,
 )
+
+
+@dataclass(frozen=True)
+class GridOptions:
+    """A grid has no analysis setting."""
+
+
+def experiment_limits(values: Mapping[str, object]) -> None:
+    """A grid has no setting besides its factors and seeds."""
+
+
+def option_limits(values: Mapping[str, object]) -> None:
+    """A grid has no analysis setting."""
 
 
 @dataclass(frozen=True)
@@ -56,17 +70,20 @@ class Grid:
     requires_complete = False
     requires_indicator = False
     distinct_levels = False
+    distinct_runs = True
+    warns_capacity = False
     accepts_reordered_rows = False
     formula = "R*prod(L)"
 
     def validate_options(self, options: object) -> None:
-        """A grid has no analysis setting."""
+        check_options_type(self, options, GridOptions)
+        option_limits(vars(options))
 
     def check_factors(self, design: GridDesign) -> None:
         """The common checks are enough for a grid."""
 
     def check_settings(self, design: GridDesign) -> None:
-        """A grid has no setting besides its factors and seeds."""
+        experiment_limits(vars(design))
 
     def validate(self, design: GridDesign) -> tuple[str, ...]:
         return tuple(sorted(design.factors))

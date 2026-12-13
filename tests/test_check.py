@@ -10,11 +10,18 @@ import pytest
 
 from eqasim_sa.adapters import checks as check_service
 from eqasim_sa.adapters.eqasim.artifacts import ANALYSIS, KNOWN_OUTPUTS, POPULATION
+from eqasim_sa.adapters.method_config.common import MethodConfig
+from eqasim_sa.adapters.method_config.discrete_oat import DiscreteOATExperiment
+from eqasim_sa.adapters.method_config.grid import GridExperiment
+from eqasim_sa.adapters.method_config.sobol import SobolExperiment
 from eqasim_sa.core.indicators import (
     OutputDeclaration,
     TableArtifact,
     TotalVariationIndicator,
 )
+from eqasim_sa.core.methods.discrete_oat import DiscreteOATOptions
+from eqasim_sa.core.methods.grid import GridOptions
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.plan import GridDesign, unique_config_seed_pairs
 from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.ports.simulator import Artifact, Manifest
@@ -70,11 +77,12 @@ def test_static_check_accepts_sealed_structural_coincidences_but_grid_still_reje
         factors={"rate": [0, 1]},
         seeds=(1, 2),
         method=method,
-        trajectories=2,
-        design_seed=7,
+        method_config={
+            "discrete_oat": MethodConfig(DiscreteOATExperiment(2, 7), DiscreteOATOptions()),
+            "sobol": MethodConfig(SobolExperiment(2, 7), SobolOptions(999, 0.95)),
+        }[method],
         context_hash="c" * 64,
         context_descriptor={"version": "test"},
-        base_sample_size=2,
         execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
         model_root=tmp_path,
         calibration_meta_configs=(),
@@ -118,8 +126,7 @@ def test_discrete_oat_position_check_fails_when_sealed_plan_validation_failed(
         factors={"rate": [0, 1]},
         seeds=(1,),
         method="discrete_oat",
-        trajectories=1,
-        design_seed=7,
+        method_config=MethodConfig(DiscreteOATExperiment(1, 7), DiscreteOATOptions()),
         context_hash="c" * 64,
         context_descriptor={"version": "test"},
         execution=None,
@@ -201,6 +208,8 @@ def test_check_aggregates_duplicate_and_disk_errors(
         model_document=design(root, {"rate": [1]}).base_config,
         factors={"rate": [1, 1]},
         seeds=(1,),
+        method="grid",
+        method_config=MethodConfig(GridExperiment(), GridOptions()),
         context_hash="c" * 64,
         context_descriptor=design(root, {"rate": [1]}).context_descriptor,
         execution=SimpleNamespace(invocation=("missing",), scratch=tmp_path, workers=1),
@@ -270,6 +279,8 @@ def test_check_reports_disk_measurements_when_space_is_insufficient(
         model_document=design(root, {"rate": [1]}).base_config,
         factors={"rate": [1]},
         seeds=(1,),
+        method="grid",
+        method_config=MethodConfig(GridExperiment(), GridOptions()),
         context_hash="c" * 64,
         context_descriptor=design(root, {"rate": [1]}).context_descriptor,
         execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
@@ -327,6 +338,8 @@ def test_check_reports_a_skipped_synpp_probe(
         model_document=design(root, {"rate": [1]}).base_config,
         factors={"rate": [1]},
         seeds=(1,),
+        method="grid",
+        method_config=MethodConfig(GridExperiment(), GridOptions()),
         context_hash="c" * 64,
         context_descriptor=design(root, {"rate": [1]}).context_descriptor,
         execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
@@ -395,6 +408,8 @@ def test_static_check_never_touches_referenced_data(
         model_document=base.base_config,
         factors={"rate": [1]},
         seeds=(1,),
+        method="grid",
+        method_config=MethodConfig(GridExperiment(), GridOptions()),
         context_hash=base.context_hash,
         context_descriptor=base.context_descriptor,
         execution=SimpleNamespace(invocation=("spy",), scratch=tmp_path, workers=1),
@@ -598,6 +613,7 @@ def _static_payload(
         factors={"rate": [0, 1]},
         seeds=(1, 2),
         method="grid",
+        method_config=MethodConfig(GridExperiment(), GridOptions()),
         context_hash="c" * 64,
         context_descriptor={"version": "test"},
         execution=SimpleNamespace(

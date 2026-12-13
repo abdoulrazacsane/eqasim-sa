@@ -33,6 +33,7 @@ eqasim-sa/
 │   │   ├── application.py
 │   │   ├── meta_config.py
 │   │   ├── meta_config_defaults.py
+│   │   ├── method_config/    # the settings of each method
 │   │   ├── project_file.py   # eqasim-sa.yml and configuration names
 │   │   ├── project_init.py
 │   │   ├── checks.py
@@ -65,10 +66,19 @@ owns stable capture and crash-conscious file commits;
 caches. Callers do not reproduce temporary-name, descriptor, rollback, or
 workspace-inventory logic.
 
+The name of a sensitivity method is written only in its module of
+`core/methods/`, in its module of `adapters/method_config/` and in the lists of
+what is published for it; a test checks it. The limits of its settings are in
+`core/methods/` (`experiment_limits`, `option_limits`): the configuration only
+puts the YAML path before their messages. Elsewhere, use the registry
+`core/methods/registry.py` and the attributes of the method.
+
 ```mermaid
 flowchart TD
     CLI[cli.py] --> APP[adapters/application.py]
     APP --> META[adapters/meta_config.py]
+    META --> MC[adapters/method_config]
+    MC --> CORE
     APP --> CORE[core plan/run/analyze/ledger]
     APP --> LOCAL[local backend]
     APP --> SLURM[SLURM backend]

@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import math
+from collections.abc import Sequence
 
 import numpy as np
 
-from eqasim_sa.core.methods.method import Cost
+from eqasim_sa.core.methods.method import Cost, Method, SettingError
 
 MAX_BOOTSTRAP_RESAMPLES = 100_000
 MAX_BOOTSTRAP_WORK_CELLS = 50_000_000
@@ -70,21 +72,62 @@ def check_trajectory_cost(cost: Cost) -> None:
         raise ValueError("trajectory designPositions must equal T*(D+1)*R")
 
 
-def validate_bootstrap_resamples(
-    value: object, *, method: str, minimum: int
-) -> int:
-    """Validate a method's bootstrap count against shared operational limits."""
+def check_options_type(method: Method, options: object, expected: type) -> None:
+    """Refuse the options of another method."""
+
+    if not isinstance(options, expected):
+        raise TypeError(f"{method.name} analysis requires {expected.__name__}")
+
+
+def check_completeness(method: Method, threshold: float) -> None:
+    """Refuse a partial campaign when the method needs every run."""
+
+    if method.requires_complete and threshold != 1.0:
+        raise SettingError("completeness_threshold", "must equal 1.0")
+
+
+def check_bootstrap_resamples(value: object, minimum: int) -> None:
+    """Check a bootstrap count against the operational limit of every method."""
 
     if (
         type(value) is not int
         or not minimum <= value <= MAX_BOOTSTRAP_RESAMPLES
     ):
-        raise ValueError(
-            f"{method} bootstrap_resamples must be a signed-int64 integer "
-            f"between {minimum} and the operational safe cap "
-            f"{MAX_BOOTSTRAP_RESAMPLES}"
+        raise SettingError(
+            "bootstrap_resamples",
+            f"must be a signed-int64 integer between {minimum} and the "
+            f"operational safe cap {MAX_BOOTSTRAP_RESAMPLES}",
         )
-    return value
+
+
+def check_confidence_level(value: object) -> None:
+    """Check the level of a confidence interval."""
+
+    if type(value) is not float or not math.isfinite(value) or not 0 < value < 1:
+        raise SettingError("confidence_level", "must be a finite float in (0,1)")
+
+
+def check_signed_design_seed(value: object) -> None:
+    """Check the seed of the methods that hash it."""
+
+    if type(value) is not int or not -(2**63) <= value < 2**63:
+        raise SettingError("design_seed", "must be a signed int64")
+
+
+def check_seed_factor(method: Method, seeds: Sequence[int]) -> None:
+    """Require two seeds when the seed is a factor of the method."""
+
+    if method.seed_role == "factor" and len(seeds) < 2:
+        raise SettingError(
+            "seeds", f"requires at least two values for {method.name}"
+        )
+
+
+def check_trajectory_factors(count: int) -> None:
+    """A trajectory changes one factor at each step."""
+
+    if not count:
+        raise ValueError("trajectory design requires at least one factor")
 
 
 def validate_scientific_software_binding(

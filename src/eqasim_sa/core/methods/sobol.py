@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,12 +16,21 @@ from eqasim_sa.core.methods.common import (
     MAX_BOOTSTRAP_WORK_CELLS,
     DegenerateOutput,
     _json,
+    check_bootstrap_resamples,
+    check_confidence_level,
+    check_options_type,
+    check_seed_factor,
     design_id,
     sobol_evaluations,
-    validate_bootstrap_resamples,
 )
 from eqasim_sa.core.methods.design import SobolDesign
-from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
+from eqasim_sa.core.methods.method import (
+    Cost,
+    MethodTables,
+    Position,
+    Sealed,
+    SettingError,
+)
 from eqasim_sa.core.methods.sobol_plan import (
     SOBOL_DOMAIN,
     SobolDefinition,
@@ -37,6 +46,50 @@ from eqasim_sa.core.methods.structured import (
 from eqasim_sa.utils.arrow import rows_to_table
 
 BOOTSTRAP_DOMAIN = b"eqasim-sa:bootstrap:sobol:v1\0"
+
+
+@dataclass(frozen=True)
+class SobolOptions:
+    """The bootstrap of the indices and of the level tables."""
+
+    bootstrap_resamples: int
+    confidence_level: float
+
+
+def experiment_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``base_sample_size`` and ``design_seed``."""
+
+    size, seed = values["base_sample_size"], values["design_seed"]
+    if type(size) is not int or size < 2 or size & (size - 1):
+        raise SettingError(
+            "base_sample_size", "must be a power of two greater than or equal to 2"
+        )
+    if type(seed) is not int or not 0 <= seed < 2**64:
+        raise SettingError("design_seed", "must be an unsigned 64-bit integer")
+
+
+def option_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``SobolOptions``."""
+
+    check_bootstrap_resamples(values["bootstrap_resamples"], minimum=1)
+    check_confidence_level(values["confidence_level"])
+
+
+def check_dimensions(dimensions: int) -> None:
+    """The limits of the number of factors, the seed included."""
+
+    if dimensions < 2:
+        raise ValueError("Sobol requires at least two factors including seed")
+    if dimensions > 10_600:
+        raise ValueError("Sobol supports at most 10600 factors")
+
+
+def design_limits(base_sample_size: int, dimensions: int) -> None:
+    """The limits of the size of the design."""
+
+    check_dimensions(dimensions)
+    if base_sample_size * (2 * dimensions + 2) > 2**63 - 1:
+        raise ValueError("Sobol N(2D+2) must fit in signed int64")
 
 
 @dataclass(frozen=True)
@@ -80,42 +133,25 @@ class Sobol:
     requires_complete = True
     requires_indicator = True
     distinct_levels = True
+    distinct_runs = False
+    warns_capacity = True
     accepts_reordered_rows = True
     formula = "N(2D+2)"
 
     def validate_options(self, options) -> None:  # type: ignore[no-untyped-def]
-        validate_bootstrap_resamples(
-            options.bootstrap_resamples, method="Sobol", minimum=1
-        )
-        if (
-            type(options.confidence_level) is not float
-            or not math.isfinite(options.confidence_level)
-            or not 0 < options.confidence_level < 1
-        ):
-            raise ValueError("Sobol confidence_level must be a finite float in (0,1)")
+        check_options_type(self, options, SobolOptions)
+        option_limits(vars(options))
 
     def check_factors(self, design: SobolDesign) -> None:
         if "seed" in design.factors:
             raise ValueError("SobolDesign factors must not contain the special factor seed")
         if not design.factors:
-            raise ValueError("Sobol requires at least two factors including seed")
+            check_dimensions(1)
 
     def check_settings(self, design: SobolDesign) -> None:
-        if len(design.seeds) < 2:
-            raise ValueError("Sobol seed requires at least two distinct values")
-        dimensions = len(design.factors) + 1
-        if dimensions > 10_600:
-            raise ValueError("Sobol supports at most 10600 factors")
-        if type(design.base_sample_size) is not int or design.base_sample_size < 2:
-            raise ValueError(
-                "base_sample_size must be an integer greater than or equal to 2"
-            )
-        if design.base_sample_size & (design.base_sample_size - 1):
-            raise ValueError("base_sample_size must be a power of two")
-        if design.base_sample_size * (2 * dimensions + 2) > 2**63 - 1:
-            raise ValueError("Sobol N(2D+2) must fit in signed int64")
-        if type(design.design_seed) is not int or not 0 <= design.design_seed < 2**64:
-            raise ValueError("design_seed must be an unsigned 64-bit integer")
+        check_seed_factor(self, design.seeds)
+        experiment_limits(vars(design))
+        design_limits(design.base_sample_size, len(design.factors) + 1)
 
     def validate(self, design: SobolDesign) -> tuple[str, ...]:
         return tuple(sorted((*design.factors, "seed")))

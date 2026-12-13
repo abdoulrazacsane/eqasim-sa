@@ -4,7 +4,7 @@ import json
 import math
 import re
 import statistics
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
 from itertools import batched, pairwise
 
@@ -12,21 +12,64 @@ import pyarrow as pa
 
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
-from eqasim_sa.core.methods.common import _json, check_trajectory_cost, design_id
+from eqasim_sa.core.methods.common import (
+    _json,
+    check_options_type,
+    check_signed_design_seed,
+    check_trajectory_cost,
+    check_trajectory_factors,
+    design_id,
+)
 from eqasim_sa.core.methods.design import DiscreteOATDesign
 from eqasim_sa.core.methods.discrete_oat_plan import (
     DISCRETE_OAT_DOMAIN,
     DiscreteOATDefinition,
     _discrete_oat_positions,
+    discrete_oat_candidates,
     validate_discrete_oat_values,
 )
-from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
+from eqasim_sa.core.methods.method import (
+    Cost,
+    MethodTables,
+    Position,
+    Sealed,
+    SettingError,
+)
 from eqasim_sa.core.methods.structured import FIXED
 from eqasim_sa.utils.arrow import rows_to_table
 
 TRAJECTORY_ROLE = re.compile(
     r"^trajectory:(0|[1-9][0-9]*):rank:(0|[1-9][0-9]*):(start|factor:([A-Za-z_][A-Za-z0-9_]*))$"
 )
+
+
+@dataclass(frozen=True)
+class DiscreteOATOptions:
+    """The elementary effects have no analysis setting."""
+
+
+def experiment_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``trajectories`` and ``design_seed``."""
+
+    trajectories = values["trajectories"]
+    if type(trajectories) is not int or trajectories <= 0:
+        raise SettingError("trajectories", "must be a strictly positive integer")
+    check_signed_design_seed(values["design_seed"])
+
+
+def option_limits(values: Mapping[str, object]) -> None:
+    """The elementary effects have no analysis setting."""
+
+
+def design_limits(trajectories: int, levels: Collection[list]) -> None:
+    """The limit that the levels of the factors set on ``trajectories``."""
+
+    check_trajectory_factors(len(levels))
+    candidates = discrete_oat_candidates(levels)
+    if trajectories > candidates:
+        raise SettingError(
+            "trajectories", f"exceeds discrete OAT candidate count {candidates}"
+        )
 
 
 @dataclass(frozen=True)
@@ -54,11 +97,14 @@ class DiscreteOAT:
     requires_complete = True
     requires_indicator = True
     distinct_levels = True
+    distinct_runs = False
+    warns_capacity = False
     accepts_reordered_rows = False
     formula = "T(D+1)R"
 
     def validate_options(self, options: object) -> None:
-        """The elementary effects have no analysis setting."""
+        check_options_type(self, options, DiscreteOATOptions)
+        option_limits(vars(options))
 
     def check_factors(self, design: DiscreteOATDesign) -> None:
         if design.structured_factors:
@@ -70,22 +116,11 @@ class DiscreteOAT:
                 validate_discrete_oat_values(name, values)
 
     def check_settings(self, design: DiscreteOATDesign) -> None:
-        if type(design.trajectories) is not int or design.trajectories <= 0:
-            raise ValueError("trajectories must be a strictly positive integer")
-        if (
-            type(design.design_seed) is not int
-            or not -(2**63) <= design.design_seed < 2**63
-        ):
-            raise ValueError("design_seed must be a signed int64")
+        experiment_limits(vars(design))
 
     def validate(self, design: DiscreteOATDesign) -> tuple[str, ...]:
-        names = tuple(sorted(design.factors))
-        candidates = _definition(design, names).candidates
-        if design.trajectories > candidates:
-            raise ValueError(
-                f"trajectories exceeds discrete OAT candidate count {candidates}"
-            )
-        return names
+        design_limits(design.trajectories, design.factors.values())
+        return tuple(sorted(design.factors))
 
     def cost(self, design: DiscreteOATDesign) -> Cost:
         inputs = {

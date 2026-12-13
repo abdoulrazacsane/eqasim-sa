@@ -2,7 +2,7 @@
 
 import hashlib
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Sized
 from dataclasses import dataclass
 
 from eqasim_sa.core.methods.common import _json, trajectory_role
@@ -38,6 +38,13 @@ def validate_discrete_oat_values(name: str, values: list) -> None:
         )
 
 
+def discrete_oat_candidates(levels: Iterable[Sized]) -> int:
+    """How many distinct trajectories the levels of the factors allow."""
+
+    counts = [len(values) for values in levels]
+    return math.factorial(len(counts)) * math.prod(2 * (count - 1) for count in counts)
+
+
 @dataclass(frozen=True)
 class DiscreteOATDefinition:
     """What draws the positions. A plan seals all of it, except its seeds."""
@@ -61,11 +68,7 @@ class DiscreteOATDefinition:
 
     @property
     def candidates(self) -> int:
-        """How many distinct trajectories the levels allow."""
-
-        return math.factorial(len(self.names)) * math.prod(
-            2 * (len(values) - 1) for values in self.levels
-        )
+        return discrete_oat_candidates(self.levels)
 
 
 def _discrete_oat_positions(definition: DiscreteOATDefinition) -> Iterator[Position]:

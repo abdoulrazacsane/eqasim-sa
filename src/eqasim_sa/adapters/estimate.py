@@ -122,15 +122,14 @@ def _estimate_state(
             )
             + " first"
         )
-    method = getattr(target, "method", "grid")
     payload = estimate_plan(
         design_positions,
         tuple(compute_run_id(spec.resolved_config, spec.seed) for spec in target_specs),
         target_plan_state.size,
         tuple(observations),
         target.execution.workers,
-        method,
-        METHODS[method].cost(target_design).inputs,
+        target.method,
+        METHODS[target.method].cost(target_design).inputs,
     )
     durable = target_plan_state.size + target_durable
     return payload, target, target_specs, durable

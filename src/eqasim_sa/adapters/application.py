@@ -41,6 +41,7 @@ from eqasim_sa.core.analysis_outputs import analyze_payload
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import ArtifactSet, OutputDeclaration, analysis_identity
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.plan import (
     PlanResult,
     build_plan,
@@ -114,13 +115,13 @@ def plan_from_meta_config(path: Path) -> PlanResult:
     return result
 
 
-def _warn_sobol_capacity(
+def _warn_capacity(
     design_positions: int,
     unique_runs: int,
     pending_runs: int,
     backend: str,
     parallel_capacity: int,
-    method: str = "sobol",
+    method: str,
 ) -> None:
     waves = (pending_runs + parallel_capacity - 1) // parallel_capacity
     try:
@@ -184,9 +185,9 @@ def run_from_meta_config(path: Path) -> dict:
     specs = pending_run_specs(meta.campaign_root, specs, completed)
     if not specs:
         return summarize_runs([], [])
-    if meta.method in {"sobol", "multiscramble_sobol"} and len(specs) > meta.execution.workers:
+    if METHODS[meta.method].warns_capacity and len(specs) > meta.execution.workers:
         positions = pq.ParquetFile(meta.campaign_root / "plan.parquet").metadata.num_rows
-        _warn_sobol_capacity(
+        _warn_capacity(
             positions,
             unique_runs,
             len(specs),
@@ -339,10 +340,7 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
             completeness_threshold=meta.completeness_threshold,
             seed_role=meta.seed_role,
             method=meta.method,
-            bootstrap_resamples=getattr(meta, "bootstrap_resamples", None),
-            confidence_level=getattr(meta, "confidence_level", None),
-            convergence_checkpoints=getattr(meta, "convergence_checkpoints", None),
-            screening_top_k=getattr(meta, "screening_top_k", None),
+            options=meta.method_config.options,
             meta_config_sha256=getattr(meta, "meta_config_sha256", None),
             descriptive_only=descriptive_only,
             derived_outputs=derived_outputs,

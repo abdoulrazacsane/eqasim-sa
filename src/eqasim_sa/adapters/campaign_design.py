@@ -1,18 +1,13 @@
 """Translate a validated meta-configuration into a campaign design."""
 
+from eqasim_sa.adapters.method_config import METHOD_CONFIGS
 from eqasim_sa.core.charter import serialize_scientific_contract
-from eqasim_sa.core.plan import (
-    CanonicalMorrisDesign,
-    DiscreteOATDesign,
-    GridDesign,
-    MultiScrambleSobolDesign,
-    SobolDesign,
-)
+from eqasim_sa.core.methods.registry import METHODS
 
 
 def _validate_scientific_method(meta) -> None:  # type: ignore[no-untyped-def]
     status = getattr(getattr(meta, "charter", None), "status", "demonstration")
-    if status == "scientific" and meta.method not in {"canonical_morris", "multiscramble_sobol"}:
+    if status == "scientific" and not METHODS[meta.method].scientific:
         raise ValueError(
             "no current method satisfies the scientific contract; "
             f"{meta.method} is demonstration-only"
@@ -27,28 +22,21 @@ def _design(meta):  # type: ignore[no-untyped-def]
     """
 
     _validate_scientific_method(meta)
-    structured_factors = getattr(meta, "structured_factors", {})
-    outputs = dict(meta.outputs)
     sealed = getattr(meta, "sealed", None)
     inputs = meta if sealed is None else sealed
-    common = (
-        inputs.model_document,
-        meta.factors,
-        meta.seeds,
-        inputs.context_hash,
-        inputs.context_descriptor,
-        meta.campaign_root,
-    )
-    if getattr(meta, "method", "grid") == "discrete_oat":
-        return DiscreteOATDesign(
-            *common,
-            meta.trajectories,
-            meta.design_seed,
-            structured_factors=structured_factors,
-            outputs=outputs,
-        )
-    if getattr(meta, "method", "grid") == "canonical_morris":
-        distributions = {
+    common = {
+        "base_config": inputs.model_document,
+        "factors": meta.factors,
+        "seeds": meta.seeds,
+        "context_hash": inputs.context_hash,
+        "context_descriptor": inputs.context_descriptor,
+        "campaign_root": meta.campaign_root,
+        "structured_factors": getattr(meta, "structured_factors", {}),
+        "outputs": dict(meta.outputs),
+    }
+    method = METHODS[meta.method]
+    if method.scientific:
+        common["distributions"] = {
             name: {
                 "family": distribution.family,
                 "transform": distribution.transform,
@@ -56,63 +44,13 @@ def _design(meta):  # type: ignore[no-untyped-def]
             }
             for name, distribution in meta.distributions.items()
         }
-        contract = serialize_scientific_contract(
+        common["scientific_contract"] = serialize_scientific_contract(
             meta.charter,
-            meta.factors,
+            {**meta.factors, "seed": list(meta.seeds)}
+            if method.seed_role == "factor"
+            else meta.factors,
             meta.distributions,
             meta.eqasim_sa_version,
             meta.eqasim_sa_sha256,
         )
-        return CanonicalMorrisDesign(
-            *common,
-            meta.trajectories,
-            meta.levels,
-            meta.candidate_trajectories,
-            meta.design_seed,
-            distributions,
-            contract,
-            meta.bootstrap_resamples,
-            meta.confidence_level,
-            meta.convergence_checkpoints,
-            meta.screening_top_k,
-            structured_factors=structured_factors,
-            outputs=outputs,
-        )
-    if getattr(meta, "method", "grid") == "sobol":
-        return SobolDesign(
-            *common,
-            meta.base_sample_size,
-            meta.design_seed,
-            structured_factors=structured_factors,
-            outputs=outputs,
-        )
-    if getattr(meta, "method", "grid") == "multiscramble_sobol":
-        full_factors = {**meta.factors, "seed": list(meta.seeds)}
-        distributions = {
-            name: {
-                "family": distribution.family,
-                "transform": distribution.transform,
-                "provenance": distribution.provenance,
-            }
-            for name, distribution in meta.distributions.items()
-        }
-        contract = serialize_scientific_contract(
-            meta.charter,
-            full_factors,
-            meta.distributions,
-            meta.eqasim_sa_version,
-            meta.eqasim_sa_sha256,
-        )
-        return MultiScrambleSobolDesign(
-            *common,
-            meta.base_sample_sizes,
-            meta.scramble_seeds,
-            distributions,
-            contract,
-            meta.confidence_level,
-            structured_factors=structured_factors,
-            outputs=outputs,
-        )
-    return GridDesign(
-        *common, structured_factors=structured_factors, outputs=outputs
-    )
+    return METHOD_CONFIGS[meta.method].design(common, meta.method_config)

@@ -15,9 +15,12 @@ import yaml
 
 from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.meta_config import load_meta_config
+from eqasim_sa.adapters.method_config.common import MethodConfig
 from eqasim_sa.core.analysis_outputs import analyze_payload
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.sobol import SobolOptions
+from eqasim_sa.core.methods.grid import GridOptions
 from eqasim_sa.core.plan import build_plan
 from eqasim_sa.core.sensitivity import SALIB_VERSION
 from tests.test_analysis_outputs import PUBLISHED_ROLES, _analyze_complete_campaign
@@ -42,7 +45,11 @@ from tests.test_plan import design as grid_design
 from tests.test_plan import meta_fixture, sobol_design
 from tests.test_structured_configurations import _grid_design as structured_grid_design
 from tests.provenance_helpers import write_csv
-from tests.provenance_helpers import execution_evidence, scientific_indicator
+from tests.provenance_helpers import (
+    design_options,
+    execution_evidence,
+    scientific_indicator,
+)
 
 
 def _metadata(root: Path, design) -> dict[bytes, bytes]:  # type: ignore[no-untyped-def]
@@ -195,6 +202,8 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         (_age_indicator(),),
         campaign="test",
         completeness_threshold=1.0,
+        method="grid",
+        options=GridOptions(),
     )
     demonstration_manifest = json.loads(
         (demonstration / "analysis-generation.json").read_text()
@@ -214,8 +223,7 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=7,
-        confidence_level=0.9,
+        options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
     )
     assert sobol_result.inference_status == "demonstration_noninferential"
     assert json.loads(sobol_result.outputs["governedReport"].read_text())[
@@ -229,10 +237,7 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=pilot.bootstrap_resamples,
-        confidence_level=pilot.confidence_level,
-        convergence_checkpoints=pilot.convergence_checkpoints,
-        screening_top_k=pilot.screening_top_k,
+        options=design_options(pilot),
     )
     assert pilot_result.inference_status == "pilot_only"
 
@@ -253,10 +258,7 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         campaign="test",
         completeness_threshold=1.0,
         method="canonical_morris",
-        bootstrap_resamples=production.bootstrap_resamples,
-        confidence_level=production.confidence_level,
-        convergence_checkpoints=production.convergence_checkpoints,
-        screening_top_k=production.screening_top_k,
+        options=design_options(production),
     )
     assert production_result.inference_status == "conditional"
 
@@ -298,7 +300,7 @@ def test_release_analysis_status_and_governed_report_matrix(tmp_path: Path) -> N
         completeness_threshold=1.0,
         seed_role="factor",
         method="multiscramble_sobol",
-        confidence_level=multiscramble.confidence_level,
+        options=design_options(multiscramble),
     )
     assert multiscramble_result.inference_status == "unstable"
 
@@ -511,6 +513,7 @@ def test_analyze_json_lists_every_published_role(
         completeness_threshold=1.0,
         seed_role="replication",
         method=method,
+        method_config=MethodConfig(None, None),
     )
     monkeypatch.setattr(
         "eqasim_sa.adapters.application.load_meta_config", lambda path, **kwargs: meta

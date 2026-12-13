@@ -21,7 +21,9 @@ meta-configuration by its file name, with or without `.yml` (`01-grid` or
 
 The project contains no JSON Schema: `src/eqasim_sa/adapters/meta_config.py`,
 together with the validators it calls, is the executable standard, and
-`src/eqasim_sa/adapters/meta_config_defaults.py` holds every default value.
+`src/eqasim_sa/adapters/meta_config_defaults.py` holds every default value. The
+settings of each method are in `src/eqasim_sa/adapters/method_config/`, and their
+limits in `src/eqasim_sa/core/methods/`.
 
 ## Contents
 

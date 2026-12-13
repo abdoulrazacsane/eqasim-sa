@@ -27,10 +27,13 @@ import eqasim_sa.core.software_identity as software_module
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.indicators import OutputDeclaration, indicator_definition_sha256
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.plan import Design, build_plan
 from eqasim_sa.utils.arrow import read_parquet
 from tests.provenance_helpers import (
+    OPTIONS_TYPES,
     context_hash,
+    design_options,
     execution_evidence,
     scientific_context_descriptor,
     scientific_indicator,
@@ -414,26 +417,21 @@ def analyzed_tables(
         )
         write_verified_run(root, record, evidence)
 
-    options: dict[str, object] = {}
-    if design.method in {"sobol", "multiscramble_sobol"}:
-        options["seed_role"] = "factor"
-    if design.method == "sobol":
-        options.update(bootstrap_resamples=50, confidence_level=0.9)
+    seed_is_factor = design.method in {"sobol", "multiscramble_sobol"}
     if design.method in {"canonical_morris", "multiscramble_sobol"}:
-        options["confidence_level"] = design.confidence_level
-    if design.method == "canonical_morris":
-        options.update(
-            bootstrap_resamples=design.bootstrap_resamples,
-            convergence_checkpoints=design.convergence_checkpoints,
-            screening_top_k=design.screening_top_k,
-        )
+        options = design_options(design)
+    elif design.method == "sobol":
+        options = SobolOptions(bootstrap_resamples=50, confidence_level=0.9)
+    else:
+        options = OPTIONS_TYPES[design.method]()
     result = analyze(
         root,
         tuple(scientific_indicator(name) for name in design.outputs),
         campaign=CAMPAIGN,
         completeness_threshold=1.0,
+        seed_role="factor" if seed_is_factor else "replication",
         method=design.method,
-        **options,
+        options=options,
     )
     tables = {}
     for role, path in result.outputs.items():

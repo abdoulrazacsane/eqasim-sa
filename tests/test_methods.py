@@ -1,15 +1,17 @@
 """The method interface, its registry, and the methods behind it."""
 
+import ast
 import copy
 import importlib.metadata
 import itertools
 import json
 import math
+import pickle
 import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 import pyarrow as pa
@@ -26,15 +28,19 @@ import eqasim_sa.core.methods.multiscramble_sobol_plan as multiscramble_plan_mod
 import eqasim_sa.core.methods.sobol as sobol_module
 import eqasim_sa.core.plan as plan_module
 import eqasim_sa.core.sensitivity as sensitivity_module
-from eqasim_sa.adapters.meta_config import EXPERIMENT_METHODS
+from eqasim_sa.adapters.method_config import METHOD_CONFIGS
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.figures.catalogue import FIGURES
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.canonical_morris import CanonicalMorrisOptions
 from eqasim_sa.core.methods.common import design_id
-from eqasim_sa.core.methods.discrete_oat import _validate_trajectories
+from eqasim_sa.core.methods.discrete_oat import DiscreteOATOptions, _validate_trajectories
 from eqasim_sa.core.methods.discrete_oat_plan import DiscreteOATDefinition
-from eqasim_sa.core.methods.method import Cost, OpenedPlan, Position
+from eqasim_sa.core.methods.grid import GridOptions
+from eqasim_sa.core.methods.method import Cost, OpenedPlan, Position, SettingError
+from eqasim_sa.core.methods.multiscramble_sobol import MultiScrambleSobolOptions
 from eqasim_sa.core.methods.registry import METHODS
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.plan import (
     CanonicalMorrisDesign,
     Design,
@@ -48,6 +54,7 @@ from eqasim_sa.core.plan import (
 )
 from eqasim_sa.utils.arrow import read_parquet
 from tests.provenance_helpers import (
+    OPTIONS_TYPES,
     context_hash,
     execution_evidence,
     scientific_indicator,
@@ -133,35 +140,30 @@ def _multiscramble_sobol(
     )
 
 
-MULTISCRAMBLE_ANALYSIS = {"seed_role": "factor", "confidence_level": 0.95}
-SOBOL_ANALYSIS = {
-    "seed_role": "factor",
-    "bootstrap_resamples": 7,
-    "confidence_level": 0.9,
+# The analysis settings of each method.
+OPTIONS: dict[str, object] = {
+    "grid": GridOptions(),
+    "discrete_oat": DiscreteOATOptions(),
+    "sobol": SobolOptions(7, 0.9),
+    "canonical_morris": CanonicalMorrisOptions(101, 0.95, (2, 4), 2),
+    "multiscramble_sobol": MultiScrambleSobolOptions(0.95),
 }
-MORRIS_ANALYSIS = {
-    "bootstrap_resamples": 101,
-    "confidence_level": 0.95,
-    "convergence_checkpoints": (2, 4),
-    "screening_top_k": 2,
+MULTISCRAMBLE_ANALYSIS = {
+    "seed_role": "factor", "options": OPTIONS["multiscramble_sobol"]
 }
+SOBOL_ANALYSIS = {"seed_role": "factor", "options": OPTIONS["sobol"]}
+MORRIS_ANALYSIS = {"options": OPTIONS["canonical_morris"]}
 ANALYSIS: dict[str, dict] = {
     "sobol": SOBOL_ANALYSIS,
     "canonical_morris": MORRIS_ANALYSIS,
     "multiscramble_sobol": MULTISCRAMBLE_ANALYSIS,
-}
-# What ``open`` reads, for the methods that have analysis settings.
-OPTIONS = {
-    "sobol": analyze_module._AnalysisOptions(7, 0.9, None, None),
-    "canonical_morris": analyze_module._AnalysisOptions(101, 0.95, (2, 4), 2),
-    "multiscramble_sobol": analyze_module._AnalysisOptions(None, 0.95, None, None),
 }
 # The output behind the indicator, where the plan seals a primary indicator.
 ARTIFACTS = {"canonical_morris": "value"}
 
 
 def _open(name: str, plan: pa.Table) -> OpenedPlan:
-    return METHODS[name].open(plan, OPTIONS.get(name))
+    return METHODS[name].open(plan, OPTIONS[name])
 
 
 def _completed_campaign(current: Design) -> pa.Table:
@@ -188,8 +190,15 @@ def _completed_campaign(current: Design) -> pa.Table:
 
 
 def _analyze(root: Path, **changes):  # type: ignore[no-untyped-def]
-    options = {"campaign": "test", "completeness_threshold": 1.0, **changes}
-    artifact = ARTIFACTS.get(options.get("method", "grid"), "age")
+    method = changes.get("method", "grid")
+    options = {
+        "campaign": "test",
+        "completeness_threshold": 1.0,
+        "method": method,
+        "options": OPTIONS.get(method),
+        **changes,
+    }
+    artifact = ARTIFACTS.get(method, "age")
     return analyze(root, (scientific_indicator(artifact),), **options)
 
 
@@ -333,10 +342,12 @@ def _morris_distributions(**changes: object) -> dict:
 
 
 MORRIS_LEVELS = "levels must be an even integer greater than or equal to 4"
-MORRIS_TRAJECTORIES = "canonical Morris trajectories must be at least 2"
+MORRIS_TRAJECTORIES = "trajectories must be an integer at least 2"
 MORRIS_CANDIDATES = (
-    "candidate_trajectories must be strictly greater than trajectories and at most 32"
+    "candidate_trajectories must be an integer strictly greater than trajectories "
+    "and at most 500"
 )
+MORRIS_UNIVERSE = "candidate_trajectories exceeds canonical candidate count 32"
 MORRIS_CHECKPOINTS = (
     "convergence_checkpoints must be sorted unique integers at least 2 ending at trajectories"
 )
@@ -368,7 +379,7 @@ SIZES = "base_sample_sizes must be sorted powers of two at least 2, each doublin
 SCRAMBLES = "scramble_seeds must contain at least four unique uint64 integers"
 SCRAMBLED_DISTRIBUTION = "distribution for factor 'a' is invalid"
 SCRAMBLED_TOLERANCE = (
-    "multi-scramble Sobol practical_tolerance must be a dimensionless total-order "
+    "multiscramble_sobol practical_tolerance must be a dimensionless total-order "
     "variance-share tolerance in [0,1]"
 )
 
@@ -423,19 +434,19 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     "oat-trajectories": (
         discrete_oat_design,
         {"trajectories": True},
-        ValueError,
+        SettingError,
         "trajectories must be a strictly positive integer",
     ),
     "oat-design-seed": (
         discrete_oat_design,
         {"design_seed": 2**63},
-        ValueError,
+        SettingError,
         "design_seed must be a signed int64",
     ),
     "oat-candidates": (
         discrete_oat_design,
         {"trajectories": 17},
-        ValueError,
+        SettingError,
         "trajectories exceeds discrete OAT candidate count 16",
     ),
     "oat-cap": (
@@ -458,35 +469,44 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     "morris-equal-levels": (
         canonical_design, _b(1, 1), ValueError, "factor 'b' values must be distinct"
     ),
-    "morris-levels": (canonical_design, {"levels": 5}, ValueError, MORRIS_LEVELS),
-    "morris-levels-type": (canonical_design, {"levels": 4.0}, ValueError, MORRIS_LEVELS),
+    "morris-levels": (canonical_design, {"levels": 5}, SettingError, MORRIS_LEVELS),
+    "morris-levels-type": (canonical_design, {"levels": 4.0}, SettingError, MORRIS_LEVELS),
     "morris-trajectories": (
-        canonical_design, {"trajectories": 1}, ValueError, MORRIS_TRAJECTORIES
+        canonical_design, {"trajectories": 1}, SettingError, MORRIS_TRAJECTORIES
     ),
     "morris-trajectories-type": (
-        canonical_design, {"trajectories": 3.0}, ValueError, MORRIS_TRAJECTORIES
+        canonical_design, {"trajectories": 3.0}, SettingError, MORRIS_TRAJECTORIES
     ),
     # Beyond the candidates too: the caps come first.
     "morris-cap": (
         canonical_design,
-        {"trajectories": 10**6},
+        {
+            "trajectories": 400,
+            "candidate_trajectories": 500,
+            "seeds": tuple(range(1000)),
+        },
         ValueError,
         "canonical_morris allocation exceeds the safe cap of 1000000 design positions",
     ),
     "morris-cells": (
         canonical_design,
-        {"factors": {f"f{index}": [0, 1] for index in range(20)}, "trajectories": 20_000},
+        {
+            "factors": {f"f{index}": [0, 1] for index in range(20)},
+            "trajectories": 400,
+            "candidate_trajectories": 500,
+            "seeds": tuple(range(110)),
+        },
         ValueError,
         "canonical_morris allocation exceeds the safe cap of 20000000 table cells",
     ),
     "morris-candidates": (
-        canonical_design, {"candidate_trajectories": 3}, ValueError, MORRIS_CANDIDATES
+        canonical_design, {"candidate_trajectories": 3}, SettingError, MORRIS_CANDIDATES
     ),
     "morris-candidates-type": (
-        canonical_design, {"candidate_trajectories": 12.0}, ValueError, MORRIS_CANDIDATES
+        canonical_design, {"candidate_trajectories": 12.0}, SettingError, MORRIS_CANDIDATES
     ),
     "morris-candidates-universe": (
-        canonical_design, {"candidate_trajectories": 33}, ValueError, MORRIS_CANDIDATES
+        canonical_design, {"candidate_trajectories": 33}, SettingError, MORRIS_UNIVERSE
     ),
     "morris-distances": (
         canonical_design,
@@ -500,7 +520,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     "morris-design-seed": (
         canonical_design,
         {"design_seed": 2**63},
-        ValueError,
+        SettingError,
         "design_seed must be a signed int64",
     ),
     "morris-distributions": (
@@ -559,7 +579,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
         canonical_design,
         {"seeds": (41,)},
         ValueError,
-        "canonical Morris pilot seed count must be at least minimum_replications",
+        "canonical_morris pilot replication seed count must be at least minimum_replications",
     ),
     "morris-production-seeds": (
         canonical_design,
@@ -569,28 +589,28 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
             )
         ),
         ValueError,
-        "canonical Morris production seed count must equal selected_replications",
+        "canonical_morris production replication seed count must equal selected_replications",
     ),
     "morris-resamples": (
         canonical_design,
         {"bootstrap_resamples": 99},
-        ValueError,
-        "canonical Morris bootstrap_resamples must be a signed-int64 integer between 100 "
+        SettingError,
+        "bootstrap_resamples must be a signed-int64 integer between 100 "
         "and the operational safe cap 100000",
     ),
     "morris-confidence": (
         canonical_design,
         {"confidence_level": 1.0},
-        ValueError,
+        SettingError,
         "confidence_level must be a finite float in (0,1)",
     ),
     "morris-checkpoints": (
         canonical_design,
         {"convergence_checkpoints": (2,)},
-        ValueError,
+        SettingError,
         MORRIS_CHECKPOINTS,
     ),
-    "morris-top-k": (canonical_design, {"screening_top_k": 3}, ValueError, MORRIS_TOP_K),
+    "morris-top-k": (canonical_design, {"screening_top_k": 3}, SettingError, MORRIS_TOP_K),
     "morris-work": (
         canonical_design,
         {"bootstrap_resamples": 100_000, "seeds": tuple(range(50))},
@@ -656,8 +676,8 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     "sobol-one-seed": (
         sobol_design,
         {"seeds": (101,)},
-        ValueError,
-        "Sobol seed requires at least two distinct values",
+        SettingError,
+        "seeds requires at least two values for sobol",
     ),
     "sobol-no-seed": (
         sobol_design,
@@ -677,20 +697,20 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     "sobol-size": (
         sobol_design,
         {"base_sample_size": 1},
-        ValueError,
-        "base_sample_size must be an integer greater than or equal to 2",
+        SettingError,
+        "base_sample_size must be a power of two greater than or equal to 2",
     ),
     "sobol-size-type": (
         sobol_design,
         {"base_sample_size": 4.0},
-        ValueError,
-        "base_sample_size must be an integer greater than or equal to 2",
+        SettingError,
+        "base_sample_size must be a power of two greater than or equal to 2",
     ),
     "sobol-size-power": (
         sobol_design,
         {"base_sample_size": 6},
-        ValueError,
-        "base_sample_size must be a power of two",
+        SettingError,
+        "base_sample_size must be a power of two greater than or equal to 2",
     ),
     "sobol-size-int64": (
         sobol_design,
@@ -701,7 +721,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     "sobol-design-seed": (
         sobol_design,
         {"design_seed": 2**64},
-        ValueError,
+        SettingError,
         "design_seed must be an unsigned 64-bit integer",
     ),
     "sobol-cap": (
@@ -750,7 +770,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     ),
     **{
         f"multiscramble-sizes-{index}": (
-            multiscramble_design, {"base_sample_sizes": sizes}, ValueError, SIZES
+            multiscramble_design, {"base_sample_sizes": sizes}, SettingError, SIZES
         )
         for index, sizes in enumerate(
             ((), [2, 4], (1,), (2, 6), (4, 2), (2, 2), (2, 8), (2.0, 4), (2, True))
@@ -758,7 +778,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
     },
     **{
         f"multiscramble-scrambles-{index}": (
-            multiscramble_design, {"scramble_seeds": seeds}, ValueError, SCRAMBLES
+            multiscramble_design, {"scramble_seeds": seeds}, SettingError, SCRAMBLES
         )
         for index, seeds in enumerate(
             (
@@ -782,7 +802,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
         multiscramble_design,
         {"base_sample_sizes": (2**16,), "distributions": {}},
         ValueError,
-        "multiscramble_sobol allocation exceeds the safe cap of 1000000 design positions",
+        "multi-scramble Sobol allocation exceeds the safe cap of 1000000 design positions",
     ),
     # 753 664 positions of 27 columns: ``seed`` is one of the six fixed ones.
     "multiscramble-cells": (
@@ -792,7 +812,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
             "factors": {f"f{index}": [0, 1] for index in range(21)},
         },
         ValueError,
-        "multiscramble_sobol allocation exceeds the safe cap of 20000000 table cells",
+        "multi-scramble Sobol allocation exceeds the safe cap of 20000000 table cells",
     ),
     "multiscramble-distributions": (
         multiscramble_design,
@@ -822,7 +842,7 @@ PLANNING_REFUSALS: dict[str, tuple[Callable, dict, type[Exception], str]] = {
         f"multiscramble-confidence-{index}": (
             multiscramble_design,
             {"confidence_level": confidence},
-            ValueError,
+            SettingError,
             "confidence_level must be a finite float in (0,1)",
         )
         for index, confidence in enumerate((None, 1, 0.0, 1.0, math.nan))
@@ -918,8 +938,174 @@ def test_the_other_lists_name_the_registered_methods(tmp_path: Path) -> None:
         "method must be grid, discrete_oat, canonical_morris, sobol or multiscramble_sobol"
     )
     assert set(re.findall(r"\w+", message.removeprefix("method must be"))) == {*METHODS, "or"}
-    assert set(EXPERIMENT_METHODS) == set(METHODS)
+    assert set(METHOD_CONFIGS) == set(METHODS)
     assert {spec.method for spec in FIGURES} == {None, *METHODS}
+
+
+def test_each_configuration_lists_its_keys_once() -> None:
+    for settings in METHOD_CONFIGS.values():
+        for keys in (settings.EXPERIMENT_KEYS, settings.ANALYSIS_KEYS):
+            assert len(set(keys)) == len(keys)
+        assert settings.EXPERIMENT_KEYS[:2] == ("method", "seeds")
+        assert "completeness_threshold" in settings.ANALYSIS_KEYS
+
+
+# Settings within their limits: a design and the options that it seals.
+WITHIN_LIMITS: dict[str, dict] = {
+    "grid": {},
+    "discrete_oat": {"trajectories": 2, "design_seed": 1},
+    "sobol": {
+        "base_sample_size": 4,
+        "design_seed": 1,
+        "bootstrap_resamples": 1,
+        "confidence_level": 0.9,
+    },
+    "canonical_morris": {
+        "levels": 4,
+        "trajectories": 4,
+        "candidate_trajectories": 8,
+        "design_seed": 1,
+        "bootstrap_resamples": 100,
+        "confidence_level": 0.9,
+        "convergence_checkpoints": (2, 4),
+        "screening_top_k": 1,
+    },
+    "multiscramble_sobol": {
+        "base_sample_sizes": (2, 4),
+        "scramble_seeds": (1, 2, 3, 4),
+        "confidence_level": 0.9,
+    },
+}
+BAD_LEVELS = [0.0, 1.0, 1, None, math.nan, math.inf]
+
+
+@pytest.mark.parametrize("method", list(METHODS))
+def test_the_limits_accept_valid_settings(method: str) -> None:
+    module = sys.modules[type(METHODS[method]).__module__]
+    module.experiment_limits(WITHIN_LIMITS[method])
+    module.option_limits(WITHIN_LIMITS[method])
+
+
+@pytest.mark.parametrize(
+    "method, section, field, value",
+    [
+        (method, section, field, value)
+        for method, section, field, values in [
+            ("discrete_oat", "experiment", "trajectories", [0, -1, 1.0, True, None]),
+            ("discrete_oat", "experiment", "design_seed", [2**63, -(2**63) - 1, 1.0]),
+            ("sobol", "experiment", "base_sample_size", [1, 3, 4.0, True, None]),
+            ("sobol", "experiment", "design_seed", [-1, 2**64, 1.0, None]),
+            ("sobol", "analysis", "bootstrap_resamples", [0, 100_001, 9.0, None]),
+            ("sobol", "analysis", "confidence_level", BAD_LEVELS),
+            ("canonical_morris", "experiment", "levels", [2, 5, 4.0, None]),
+            ("canonical_morris", "experiment", "trajectories", [1, 4.0, True, None]),
+            ("canonical_morris", "experiment", "candidate_trajectories", [4, 501, 8.0]),
+            ("canonical_morris", "experiment", "design_seed", [2**63, None]),
+            ("canonical_morris", "analysis", "bootstrap_resamples", [99, 100_001]),
+            ("canonical_morris", "analysis", "confidence_level", BAD_LEVELS),
+            (
+                "canonical_morris",
+                "analysis",
+                "convergence_checkpoints",
+                [(), [2, 4], (1, 4), (4, 2), (2, 2, 4), (2, 3), (2.0, 4), None],
+            ),
+            ("canonical_morris", "analysis", "screening_top_k", [0, 1.0, True, None]),
+            (
+                "multiscramble_sobol",
+                "experiment",
+                "base_sample_sizes",
+                [(), [2, 4], (1, 2), (2, 8), (4, 2), (2, 2), (3, 6), (2.0, 4), None],
+            ),
+            (
+                "multiscramble_sobol",
+                "experiment",
+                "scramble_seeds",
+                [(1, 2, 3), (1, 2, 3, 3), (1, 2, 3, -1), (1, 2, 3, 2**64), [1, 2, 3, 4]],
+            ),
+            ("multiscramble_sobol", "analysis", "confidence_level", BAD_LEVELS),
+        ]
+        for value in values
+    ],
+)
+def test_numeric_limits_live_in_the_method(
+    method: str, section: str, field: str, value: object
+) -> None:
+    module = sys.modules[type(METHODS[method]).__module__]
+    limits = module.experiment_limits if section == "experiment" else module.option_limits
+
+    with pytest.raises(SettingError) as caught:
+        limits({**WITHIN_LIMITS[method], field: value})
+
+    assert caught.value.field == field
+    assert str(caught.value) == f"{field} {caught.value.reason}"
+
+
+def test_multiscramble_refuses_more_factors_than_its_generator_has() -> None:
+    limits = multiscramble_module.design_limits
+    message = "^multi-scramble Sobol requires 2 to 10600 factors including seed$"
+    for dimensions in (1, 10_601):
+        with pytest.raises(ValueError, match=message):
+            limits((2,), 4, dimensions)
+    limits((2,), 4, 2)
+
+
+def test_a_setting_error_crosses_a_process() -> None:
+    error = pickle.loads(pickle.dumps(SettingError("levels", "must be even")))
+
+    assert (error.field, error.reason) == ("levels", "must be even")
+    assert str(error) == "levels must be even"
+
+
+@pytest.mark.parametrize("method", list(METHODS))
+def test_a_method_refuses_the_options_of_another(method: str) -> None:
+    expected = type(OPTIONS[method]).__name__
+    for name, options in {**OPTIONS, "none": None}.items():
+        if name == method:
+            METHODS[method].validate_options(options)
+            continue
+        with pytest.raises(TypeError) as caught:
+            METHODS[method].validate_options(options)
+        assert str(caught.value) == f"{method} analysis requires {expected}"
+
+
+def test_the_commands_treat_a_method_by_its_attributes() -> None:
+    assert [name for name, method in METHODS.items() if method.distinct_runs] == ["grid"]
+    assert [name for name, method in METHODS.items() if method.warns_capacity] == [
+        "sobol", "multiscramble_sobol"
+    ]
+
+
+# A method is named by its own code and by the lists of what is published for it.
+NAMED_HERE = (
+    "core/methods/",  # the methods and their registry
+    "adapters/method_config/",  # their configuration
+    "core/analysis_outputs.py",  # the output catalogue
+    "core/figures/catalogue.py",  # the figure catalogue
+    "core/charter.py",  # the stopping criterion of each method
+    "core/reporting.py",  # the sentences of the governed report
+    "adapters/project_init.py",  # the starter files
+)
+
+
+def test_method_names_stay_where_they_belong() -> None:
+    source = Path(plan_module.__file__).parents[1]
+    places: dict[str, list[int]] = {}
+    for path in sorted(source.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if node.value in METHODS:
+                    name = path.relative_to(source).as_posix()
+                    places.setdefault(name, []).append(node.lineno)
+
+    misplaced = [
+        f"{name}:{line}"
+        for name, lines in places.items()
+        if not name.startswith(NAMED_HERE)
+        for line in lines
+    ]
+    assert not misplaced
+    unused = [place for place in NAMED_HERE if not any(n.startswith(place) for n in places)]
+    assert not unused
 
 
 def test_the_commands_refuse_a_method_that_is_not_registered(tmp_path: Path) -> None:
@@ -3418,22 +3604,15 @@ def test_multiscramble_sobol_tables_refuse_wrong_observations(tmp_path: Path) ->
 
 REPLICATION, FACTOR = {"seed_role": "replication"}, {"seed_role": "factor"}
 RESAMPLES = (
-    "Sobol bootstrap_resamples must be a signed-int64 integer between 1 and the "
+    "bootstrap_resamples must be a signed-int64 integer between 1 and the "
     "operational safe cap 100000"
 )
-CONFIDENCE = "Sobol confidence_level must be a finite float in (0,1)"
+CONFIDENCE = "confidence_level must be a finite float in (0,1)"
 MORRIS_RESAMPLES = (
-    "canonical_morris bootstrap_resamples must be a signed-int64 integer between 100 "
+    "bootstrap_resamples must be a signed-int64 integer between 100 "
     "and the operational safe cap 100000"
 )
-MORRIS_CONFIDENCE = "canonical_morris confidence_level must be a finite float in (0,1)"
-MORRIS_POINTS = (
-    "canonical_morris convergence_checkpoints must be sorted unique integers at least 2"
-)
-MORRIS_SCREENING = "canonical_morris screening_top_k must be positive"
-MULTISCRAMBLE_CONFIDENCE = (
-    "multiscramble_sobol confidence_level must be a finite float in (0,1)"
-)
+MORRIS_VALUES = vars(OPTIONS["canonical_morris"])
 
 
 @pytest.mark.parametrize(
@@ -3472,7 +3651,7 @@ MULTISCRAMBLE_CONFIDENCE = (
             (
                 "multiscramble_sobol",
                 {**FACTOR, "confidence_level": confidence},
-                MULTISCRAMBLE_CONFIDENCE,
+                CONFIDENCE,
             )
             for confidence in (None, 1, 0.0, 1.0, math.nan)
         ),
@@ -3480,33 +3659,33 @@ MULTISCRAMBLE_CONFIDENCE = (
         ("canonical_morris", {}, MORRIS_RESAMPLES),
         ("canonical_morris", {"bootstrap_resamples": 99}, MORRIS_RESAMPLES),
         ("canonical_morris", {"bootstrap_resamples": 100_001}, MORRIS_RESAMPLES),
-        ("canonical_morris", {"bootstrap_resamples": 100}, MORRIS_CONFIDENCE),
+        ("canonical_morris", {"bootstrap_resamples": 100}, CONFIDENCE),
         *(
             (
                 "canonical_morris",
                 {"bootstrap_resamples": 100, "confidence_level": confidence},
-                MORRIS_CONFIDENCE,
+                CONFIDENCE,
             )
             for confidence in (1, 0.0, 1.0, math.nan)
         ),
         (
             "canonical_morris",
             {"bootstrap_resamples": 100, "confidence_level": 0.9},
-            MORRIS_POINTS,
+            MORRIS_CHECKPOINTS,
         ),
         *(
             (
                 "canonical_morris",
-                {**MORRIS_ANALYSIS, "convergence_checkpoints": points, "screening_top_k": 0},
-                MORRIS_POINTS,
+                {**MORRIS_VALUES, "convergence_checkpoints": points, "screening_top_k": 0},
+                MORRIS_CHECKPOINTS,
             )
             for points in ([2, 4], (), (1, 4), (4, 2), (2, 2), (2.0, 4))
         ),
         *(
             (
                 "canonical_morris",
-                {**MORRIS_ANALYSIS, "screening_top_k": top_k},
-                MORRIS_SCREENING,
+                {**MORRIS_VALUES, "screening_top_k": top_k},
+                MORRIS_TOP_K,
             )
             for top_k in (None, 0, True, 1.0)
         ),
@@ -3517,7 +3696,10 @@ def test_analysis_names_the_mistake_of_the_request(
 ) -> None:
     """Before the plan is read: the campaign has none."""
 
-    options = {"indicators": (scientific_indicator("age"),), "seed_role": "replication"}
+    request = {"indicators": (scientific_indicator("age"),), "seed_role": "replication"}
+    names = [item.name for item in fields(OPTIONS_TYPES[method])]
+    options = OPTIONS_TYPES[method](**{name: changes.get(name) for name in names})
+    changes = {name: value for name, value in changes.items() if name not in names}
 
     with pytest.raises(ValueError) as caught:
         analyze(
@@ -3525,7 +3707,8 @@ def test_analysis_names_the_mistake_of_the_request(
             campaign="test",
             completeness_threshold=1.0,
             method=method,
-            **{**options, **changes},
+            options=options,
+            **{**request, **changes},
         )
 
     assert str(caught.value) == message
@@ -3536,7 +3719,7 @@ def test_canonical_morris_analysis_requires_a_complete_campaign(tmp_path: Path) 
     build_plan(_canonical_morris(root))
 
     with pytest.raises(
-        ValueError, match="^Canonical_Morris completeness_threshold must equal 1.0$"
+        ValueError, match="^completeness_threshold must equal 1.0$"
     ):
         _analyze(
             root, method="canonical_morris", completeness_threshold=0.5, **MORRIS_ANALYSIS
@@ -3547,7 +3730,7 @@ def test_sobol_analysis_requires_a_complete_campaign(tmp_path: Path) -> None:
     root = tmp_path / "campaign"
     build_plan(_sobol(root))
 
-    with pytest.raises(ValueError, match="^Sobol completeness_threshold must equal 1.0$"):
+    with pytest.raises(ValueError, match="^completeness_threshold must equal 1.0$"):
         _analyze(root, method="sobol", completeness_threshold=0.5, **SOBOL_ANALYSIS)
 
 
@@ -3556,7 +3739,7 @@ def test_multiscramble_sobol_analysis_requires_a_complete_campaign(tmp_path: Pat
     build_plan(_multiscramble_sobol(root))
 
     with pytest.raises(
-        ValueError, match="^Multiscramble_Sobol completeness_threshold must equal 1.0$"
+        ValueError, match="^completeness_threshold must equal 1.0$"
     ):
         _analyze(
             root,
@@ -3614,7 +3797,7 @@ def _with_flags(monkeypatch: pytest.MonkeyPatch, module, **flags) -> None:  # ty
         (
             {"requires_complete": True},
             {"completeness_threshold": 0.5},
-            "Grid completeness_threshold must equal 1.0",
+            "completeness_threshold must equal 1.0",
         ),
     ],
 )
@@ -3642,7 +3825,14 @@ def test_analysis_requires_an_indicator_when_the_method_does(
     )
 
     with pytest.raises(ValueError, match=f"^{subject} requires at least one indicator$"):
-        analyze(root, (), campaign="test", completeness_threshold=1.0)
+        analyze(
+            root,
+            (),
+            campaign="test",
+            completeness_threshold=1.0,
+            method="grid",
+            options=GridOptions(),
+        )
 
 
 @dataclass(frozen=True)

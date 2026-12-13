@@ -72,7 +72,7 @@ def _recorded_method(manifest: dict) -> str | None:
 def _version_8_advice(method: str) -> str:
     # These plans seal the sha256 of eqasim-sa itself, and analyze refuses them
     # with any other eqasim-sa.
-    if method in {"canonical_morris", "multiscramble_sobol"}:
+    if METHODS[method].scientific:
         return (
             f"a {method} plan can only be analyzed by the eqasim-sa that made it: "
             "make a new plan in a new campaign_root, then run and analyze it"

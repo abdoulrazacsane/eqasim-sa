@@ -23,16 +23,13 @@ from eqasim_sa.adapters.worker import ordered_results, worker_batches
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
 from eqasim_sa.core.indicators import ArtifactSet, DerivedOutput
 from eqasim_sa.core.ledger import archive_file_name
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.plan import load_run_specs, unique_config_seed_pairs
 from eqasim_sa.adapters.execution_seal import current_machine_identity
 from eqasim_sa.core.run import RunSpec, require_same_machine
 from eqasim_sa.core.software_identity import verify_software_source_states
 from eqasim_sa.utils.filesystem import path_state, resolve_root
 from eqasim_sa.utils import platform
-
-SEALED_SENSITIVITY_METHODS = frozenset(
-    {"discrete_oat", "canonical_morris", "sobol", "multiscramble_sobol"}
-)
 
 WINDOWS_PATH_LIMIT = 260
 # Shortest usable Windows scratch: a drive root such as "C:\\".
@@ -209,12 +206,11 @@ def _static_check(path: Path, calibrations: tuple[Path, ...]):  # type: ignore[n
     sealed_valid = item["status"] == "passed"
 
     def unique_pairs() -> None:
-        method = getattr(meta, "method", "grid")
-        if method in SEALED_SENSITIVITY_METHODS:
-            if not sealed_valid:
-                raise ValueError("sealedPlan validation unavailable")
-        elif not unique_config_seed_pairs(design):
-            raise ValueError("duplicate canonical configuration and seed pair")
+        if METHODS[meta.method].distinct_runs:
+            if not unique_config_seed_pairs(design):
+                raise ValueError("duplicate canonical configuration and seed pair")
+        elif not sealed_valid:
+            raise ValueError("sealedPlan validation unavailable")
 
     item, _ = _check(
         "uniqueConfigSeedPairs",

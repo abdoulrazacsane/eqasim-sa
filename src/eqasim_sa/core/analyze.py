@@ -22,6 +22,7 @@ from eqasim_sa.core.indicators import (
     analysis_identity,
     indicator_definition_sha256,
 )
+from eqasim_sa.core.methods.common import check_completeness
 from eqasim_sa.core.methods.method import Method
 from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.methods.structured import (
@@ -64,18 +65,18 @@ def analyze(
     *,
     campaign: str,
     completeness_threshold: float,
+    method: str,
+    options: object,
     seed_role: str = "replication",
-    method: str = "grid",
-    bootstrap_resamples: int | None = None,
-    confidence_level: float | None = None,
-    convergence_checkpoints: tuple[int, ...] | None = None,
-    screening_top_k: int | None = None,
     meta_config_sha256: str | None = None,
     descriptive_only: bool = False,
     derived_outputs: DerivedOutputs | None = None,
     derived_workers: int = 1,
 ) -> AnalyzeResult:
     """Analyze a campaign and publish outputs under its governed contract.
+
+    ``options`` holds the analysis settings of ``method``: an instance of the
+    options class of its module, such as ``SobolOptions``.
 
     ``derived_outputs`` computes the analysis outputs indicators read, for each
     captured run (``derived_workers`` runs at a time), under the analysis
@@ -90,10 +91,7 @@ def analyze(
         completeness_threshold,
         seed_role,
         method,
-        bootstrap_resamples,
-        confidence_level,
-        convergence_checkpoints,
-        screening_top_k,
+        options,
         meta_config_sha256,
         descriptive_only,
         derived_outputs,
@@ -101,21 +99,11 @@ def analyze(
     )
 
 
-@dataclass(frozen=True)
-class _AnalysisOptions:
-    """Settings of the analysis methods; each method reads its own."""
-
-    bootstrap_resamples: int | None
-    confidence_level: float | None
-    convergence_checkpoints: tuple[int, ...] | None
-    screening_top_k: int | None
-
-
 def _check_request(
     method: Method,
     seed_role: str,
     indicators: Sequence[Indicator],
-    options: _AnalysisOptions,
+    options: object,
 ) -> None:
     subject = method.request_subject
     if method.seed_role is not None and seed_role != method.seed_role:
@@ -132,10 +120,7 @@ def _analyze_campaign(
     completeness_threshold: float,
     seed_role: str,
     method: str,
-    bootstrap_resamples: int | None,
-    confidence_level: float | None,
-    convergence_checkpoints: tuple[int, ...] | None,
-    screening_top_k: int | None,
+    options: object,
     meta_config_sha256: str | None,
     descriptive_only: bool,
     derived_outputs: DerivedOutputs | None,
@@ -143,9 +128,6 @@ def _analyze_campaign(
 ) -> AnalyzeResult:
     if type(descriptive_only) is not bool:
         raise ValueError("descriptive_only must be boolean")
-    options = _AnalysisOptions(
-        bootstrap_resamples, confidence_level, convergence_checkpoints, screening_top_k
-    )
     registered = METHODS.get(method)
     if registered is not None:
         _check_request(registered, seed_role, indicators, options)
@@ -179,9 +161,10 @@ def _analyze_campaign(
         raise ValueError(
             f"plan method {actual} is incompatible with requested method {method}"
         )
-    if registered.requires_complete and completeness_threshold != 1.0:
-        raise ValueError(f"{method.title()} completeness_threshold must equal 1.0")
+    check_completeness(registered, completeness_threshold)
     opened = registered.open(plan_table, options)
+    settings = vars(options)
+    checkpoints = settings.get("convergence_checkpoints")
     sealed_scientific_contract = opened.scientific_contract
     indicator_identities = tuple(_current_indicator_identities(indicators))
     analysis_software = read_software_identity()
@@ -362,19 +345,18 @@ def _analyze_campaign(
                 },
                 governed_report=build_governed_report,
                 meta_config_sha256=meta_config_sha256,
+                # One document for every method: a setting it does not have is null.
                 analysis_options={
                     "campaign": campaign,
                     "completenessThreshold": completeness_threshold,
                     "seedRole": seed_role,
                     "method": method,
-                    "bootstrapResamples": bootstrap_resamples,
-                    "confidenceLevel": confidence_level,
+                    "bootstrapResamples": settings.get("bootstrap_resamples"),
+                    "confidenceLevel": settings.get("confidence_level"),
                     "convergenceCheckpoints": (
-                        list(convergence_checkpoints)
-                        if convergence_checkpoints is not None
-                        else None
+                        None if checkpoints is None else list(checkpoints)
                     ),
-                    "screeningTopK": screening_top_k,
+                    "screeningTopK": settings.get("screening_top_k"),
                     "descriptiveOnly": descriptive_only,
                 },
                 numerical_engine=opened.numerical_engine,

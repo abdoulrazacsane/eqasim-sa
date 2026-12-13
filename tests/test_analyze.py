@@ -23,27 +23,30 @@ from eqasim_sa.core.analysis_publication import AnalysisPublication
 from eqasim_sa.core.methods.common import MAX_BOOTSTRAP_RESAMPLES
 from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
+from eqasim_sa.adapters.method_config.common import MethodConfig
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analyze import (
-    _AnalysisOptions,
     _dispersion_table,
     analyze,
 )
 from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.methods.method import OpenedPlan
-from eqasim_sa.core.methods.multiscramble_sobol import _finite_population_variance
+from eqasim_sa.core.methods.multiscramble_sobol import _finite_population_variance, MultiScrambleSobolOptions
 from eqasim_sa.core.methods.sobol import (
     _sobol_bootstrap,
     _sobol_estimates,
     _sobol_interval,
     _sobol_resamples,
     _sobol_second_order,
+    SobolOptions,
 )
 from eqasim_sa.core.indicators import ArtifactSet, TotalVariationIndicator
 from eqasim_sa.utils import platform
 from eqasim_sa.utils.filesystem import PublicationOutcomeUnknown, write_parquet_atomic
 from eqasim_sa.core.campaign_snapshot import CampaignSnapshot
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.discrete_oat import DiscreteOATOptions
+from eqasim_sa.core.methods.grid import GridOptions
 from eqasim_sa.core.plan import (
     DiscreteOATDesign,
     SobolDesign,
@@ -51,17 +54,18 @@ from eqasim_sa.core.plan import (
     load_run_specs,
 )
 from eqasim_sa.core.run import execute_run
-from eqasim_sa.core.sensitivity import engine_descriptor, sobol_symmetric_indices
+from eqasim_sa.core.sensitivity import sobol_engine_descriptor, sobol_symmetric_indices
 from tests.test_canonical_morris_plan import canonical_design, discrete_design
 from tests.test_multiscramble_sobol_plan import multiscramble_design
 from tests.provenance_helpers import write_csv
 from tests.provenance_helpers import (
     GRID_CONTEXT_HASH,
     context_hash,
-    grid_plan_table,
-    execution_evidence,
-    scientific_context_descriptor,
     control_indicator,
+    design_options,
+    execution_evidence,
+    grid_plan_table,
+    scientific_context_descriptor,
     scientific_indicator,
     write_verified_run,
 )
@@ -83,7 +87,13 @@ _write_verified_run = write_verified_run
 
 
 def _analyze(root: Path, indicators=(), **changes):  # type: ignore[no-untyped-def]
-    options = {"campaign": "test", "completeness_threshold": 0.0, **changes}
+    options = {
+        "campaign": "test",
+        "completeness_threshold": 0.0,
+        "method": "grid",
+        "options": GridOptions(),
+        **changes,
+    }
     return analyze(root, indicators, **options)
 
 
@@ -533,8 +543,7 @@ def test_sobol_tables_publish_second_order_and_sum_without_changing_indices(
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=7,
-        confidence_level=0.9,
+        options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
     )
     result = _analyze(root, (_age_indicator(),), **options)
     indices = pq.read_table(result.outputs["sensitivity"])
@@ -543,7 +552,7 @@ def test_sobol_tables_publish_second_order_and_sum_without_changing_indices(
         for row in pq.read_table(result.outputs["indicators"]).to_pylist()
     ]
     plan = pq.read_table(root / "plan.parquet")
-    opened = METHODS["sobol"].open(plan, _AnalysisOptions(7, 0.9, None, None))
+    opened = METHODS["sobol"].open(plan, SobolOptions(7, 0.9))
     assert indices.equals(opened.tables(rows).outputs["sensitivity"])
     second_path = _generation_output(root, "secondOrder")
     summary_path = _generation_output(root, "sobolSummary")
@@ -628,8 +637,7 @@ def test_sobol_second_order_skipped_above_work_cap(
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=7,
-        confidence_level=0.9,
+        options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
     )
     manifest = json.loads((root / "analysis-generation.json").read_text())
     assert "secondOrder" not in manifest["outputs"]
@@ -642,8 +650,7 @@ def test_sobol_second_order_skipped_above_work_cap(
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=7,
-        confidence_level=0.9,
+        options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
     )
     manifest = json.loads((root / "analysis-generation.json").read_text())
     assert "secondOrder" in manifest["outputs"]
@@ -660,8 +667,7 @@ def test_sobol_analysis_is_deterministic_permutation_invariant_and_has_exact_sch
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=31,
-        confidence_level=0.9,
+        options=SobolOptions(bootstrap_resamples=31, confidence_level=0.9),
     )
     ranking = first.outputs["sensitivity"]
     expected_schema = pa.schema(
@@ -700,8 +706,7 @@ def test_sobol_analysis_is_deterministic_permutation_invariant_and_has_exact_sch
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=31,
-        confidence_level=0.9,
+        options=SobolOptions(bootstrap_resamples=31, confidence_level=0.9),
     )
     assert replay.outputs["sensitivity"].read_bytes() == expected
     manifest = json.loads((root / "analysis-generation.json").read_text())
@@ -764,8 +769,7 @@ def test_sobol_sealed_validation_rejects_tampering_and_preserves_outputs(
             completeness_threshold=1.0,
             seed_role="factor",
             method="sobol",
-            bootstrap_resamples=7,
-            confidence_level=0.9,
+            options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
         )
     assert {path: path.read_bytes() for path in outputs} == outputs
 
@@ -817,21 +821,8 @@ def test_all_scientific_and_oat_plans_are_fully_validated_before_run_state_or_in
         "completeness_threshold": 1.0,
         "method": method,
         "seed_role": "factor" if method == "multiscramble_sobol" else "replication",
-        "bootstrap_resamples": (
-            design.bootstrap_resamples if method == "canonical_morris" else None
-        ),
-        "confidence_level": (
-            design.confidence_level
-            if method in {"canonical_morris", "multiscramble_sobol"}
-            else None
-        ),
-        "convergence_checkpoints": (
-            design.convergence_checkpoints
-            if method == "canonical_morris"
-            else None
-        ),
-        "screening_top_k": (
-            design.screening_top_k if method == "canonical_morris" else None
+        "options": (
+            DiscreteOATOptions() if method == "discrete_oat" else design_options(design)
         ),
     }
 
@@ -879,8 +870,10 @@ def test_sobol_bootstrap_caps_precede_qmc_artifact_capture_and_indicators(
             completeness_threshold=1.0,
             seed_role="factor",
             method="sobol",
-            bootstrap_resamples=bootstrap_resamples,
-            confidence_level=0.9,
+            options=SobolOptions(
+                bootstrap_resamples=bootstrap_resamples,
+                confidence_level=0.9,
+            ),
         )
 
     assert calls == []
@@ -890,7 +883,7 @@ def test_sobol_bootstrap_caps_precede_qmc_artifact_capture_and_indicators(
 
 def _open_multiscramble(plan: pa.Table, confidence_level: float) -> OpenedPlan:
     return METHODS["multiscramble_sobol"].open(
-        plan, _AnalysisOptions(None, confidence_level, None, None)
+        plan, MultiScrambleSobolOptions(confidence_level)
     )
 
 
@@ -934,7 +927,7 @@ def test_multiscramble_descriptive_only_publishes_partial_campaign_without_infer
         "completeness_threshold": 1.0,
         "seed_role": "factor",
         "method": "multiscramble_sobol",
-        "confidence_level": design.confidence_level,
+        "options": design_options(design),
     }
 
     with pytest.raises(ValueError, match="below threshold"):
@@ -1100,8 +1093,7 @@ def test_sobol_analysis_rejects_unplanned_degenerate_hybrid_contrasts(
             completeness_threshold=1.0,
             seed_role="factor",
             method="sobol",
-            bootstrap_resamples=7,
-            confidence_level=0.9,
+            options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
         )
 
 
@@ -1123,7 +1115,7 @@ def test_sobol_sealed_cardinality_is_rejected_before_qmc_allocation(
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("QMC allocated")),
     )
     with pytest.raises(ValueError, match=r"N\(2D\+2\).*int64"):
-        METHODS["sobol"].open(table, _AnalysisOptions(3, 0.95, None, None))
+        METHODS["sobol"].open(table, SobolOptions(3, 0.95))
 
 
 @pytest.mark.parametrize(
@@ -1192,7 +1184,7 @@ def test_sobol_sealed_contract_rejects_schema_domain_name_and_context_damage_bef
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("QMC allocated")),
     )
     with pytest.raises((TypeError, ValueError), match="Sobol"):
-        METHODS["sobol"].open(damaged, _AnalysisOptions(3, 0.95, None, None))
+        METHODS["sobol"].open(damaged, SobolOptions(3, 0.95))
 
 
 def test_sobol_constant_output_is_named_and_transaction_restores_stale_views(
@@ -1214,8 +1206,7 @@ def test_sobol_constant_output_is_named_and_transaction_restores_stale_views(
             completeness_threshold=1.0,
             seed_role="factor",
             method="sobol",
-            bootstrap_resamples=7,
-            confidence_level=0.9,
+            options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
         )
     assert (
         stale.read_bytes() == b"old effects" and manifest.read_bytes() == b"old manifest"
@@ -1376,8 +1367,7 @@ def test_multiscramble_table_cell_cap_precedes_analyzer_salib_allocation(
     sealed = json.loads(metadata[b"multiScrambleSobolDesign"])
     sealed["baseSampleSizes"] = [2]
     sealed["maximumBaseSampleSize"] = 2
-    sealed["numericalEngine"] = engine_descriptor(
-        "multiscramble_sobol",
+    sealed["numericalEngine"] = sobol_engine_descriptor(
         sample_size=2,
         sample_seeds=sealed["scrambleSeeds"],
     )
@@ -1505,7 +1495,7 @@ def test_multiscramble_transactionally_publishes_outputs_and_manifest_v9(
         completeness_threshold=1.0,
         seed_role="factor",
         method="multiscramble_sobol",
-        confidence_level=design.confidence_level,
+        options=design_options(design),
     )
     assert result.outputs["sensitivity"].name == "multiscramble-sobol-indices.parquet"
     assert result.outputs["byScramble"].name == "multiscramble-sobol-by-scramble.parquet"
@@ -1551,7 +1541,7 @@ def test_scientific_analysis_refuses_evidence_from_other_eqasim_source(
             completeness_threshold=1.0,
             seed_role="factor",
             method="multiscramble_sobol",
-            confidence_level=design.confidence_level,
+            options=design_options(design),
         )
 
 
@@ -2311,7 +2301,8 @@ def test_discrete_oat_ranking_has_exact_effects_schema_order_and_manifest(
     root = _discrete_oat_campaign(tmp_path)
 
     result = _analyze(
-        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat",
+        options=DiscreteOATOptions(),
     )
 
     ranking = result.outputs["sensitivity"]
@@ -2427,7 +2418,8 @@ def test_discrete_oat_ranking_rejects_incoherent_sealed_plan(
 def test_discrete_oat_ranking_is_independent_of_plan_and_run_order(tmp_path: Path) -> None:
     root = _discrete_oat_campaign(tmp_path)
     first = _analyze(
-        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat",
+        options=DiscreteOATOptions(),
     )
     expected = first.outputs["sensitivity"].read_bytes()
     plan = pq.read_table(root / "plan.parquet")
@@ -2435,7 +2427,8 @@ def test_discrete_oat_ranking_is_independent_of_plan_and_run_order(tmp_path: Pat
     write_parquet_atomic(shuffled, root / "plan.parquet")
 
     replay = _analyze(
-        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat",
+        options=DiscreteOATOptions(),
     )
 
     assert replay.outputs["sensitivity"].read_bytes() == expected
@@ -2445,7 +2438,8 @@ def test_discrete_oat_ranking_is_independent_of_plan_and_run_order(tmp_path: Pat
 def test_discrete_oat_single_replication_uses_null_sample_statistics(tmp_path: Path) -> None:
     root = _discrete_oat_campaign(tmp_path, (11,))
     result = _analyze(
-        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+        root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat",
+        options=DiscreteOATOptions(),
     )
     rows = pq.read_table(result.outputs["sensitivity"]).to_pylist()
     assert all(row["n"] == 2 and row["sigma"] == 0.0 for row in rows)
@@ -2484,7 +2478,8 @@ def test_discrete_oat_invalid_structure_preserves_all_previous_outputs(
         ValueError, match="Discrete OAT|role|rank|domain|runId|indicator|complet|marker"
     ):
         _analyze(
-            root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+            root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat",
+            options=DiscreteOATOptions(),
         )
     assert {path: path.read_bytes() for path in outputs} == outputs
 
@@ -2494,13 +2489,19 @@ def test_analysis_refuses_grid_discrete_oat_method_mismatch_before_publication(
 ) -> None:
     root, _ = _campaign(tmp_path)
     with pytest.raises(ValueError, match="grid.*discrete_oat"):
-        _analyze(root, (_age_indicator(),), method="discrete_oat")
+        _analyze(
+            root,
+            (_age_indicator(),),
+            method="discrete_oat",
+            options=DiscreteOATOptions(),
+        )
     assert not (root / "indicators.parquet").exists()
 
     discrete_oat = _discrete_oat_campaign(tmp_path)
     with pytest.raises(ValueError, match="discrete_oat.*grid"):
         _analyze(
-            discrete_oat, (_age_indicator(),), completeness_threshold=1.0, method="grid"
+            discrete_oat, (_age_indicator(),), completeness_threshold=1.0, method="grid",
+            options=GridOptions(),
         )
     assert not (discrete_oat / "indicators.parquet").exists()
 
@@ -2525,6 +2526,7 @@ def test_discrete_oat_analysis_requires_indicator_and_replication_seed_role(
             indicators,
             completeness_threshold=1.0,
             method="discrete_oat",
+            options=DiscreteOATOptions(),
             seed_role=seed_role,
         )
     assert not (root / "indicators.parquet").exists()
@@ -2558,7 +2560,8 @@ def test_discrete_oat_restores_all_views_if_ranking_publication_fails(
     monkeypatch.setattr(publication_module, "write_parquet_exclusive", fail_ranking)
     with pytest.raises(OSError, match="injected ranking"):
         _analyze(
-            root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+            root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat",
+            options=DiscreteOATOptions(),
         )
     assert {path: path.read_bytes() for path in outputs} == outputs
 
@@ -2815,7 +2818,13 @@ def test_discrete_oat_fake_pipeline_end_to_end_deduplicates_runs_and_ranks(
     indicator = scientific_indicator(
         "population", "seed", class_column="person_id", synthetic_column="value"
     )
-    analyzed = _analyze(root, (indicator,), completeness_threshold=1.0, method="discrete_oat")
+    analyzed = _analyze(
+        root,
+        (indicator,),
+        completeness_threshold=1.0,
+        method="discrete_oat",
+        options=DiscreteOATOptions(),
+    )
 
     assert planned.design_positions == 4 and planned.unique_runs == len(specs) == 2
     assert all(result.status == "completed" for result in results)
@@ -2925,6 +2934,7 @@ def test_adapter_preflights_current_plan_and_uses_committed_generation_paths(
             "indicators": (_age_indicator(),),
             "seed_role": "replication",
             "method": "grid",
+            "method_config": MethodConfig(None, GridOptions()),
             "completeness_threshold": 0.0,
         },
     )()
@@ -3096,6 +3106,8 @@ def test_completeness_refusal_calls_no_indicator_and_preserves_outputs(
             (_age_indicator(),),
             campaign="test",
             completeness_threshold=0.5,
+            method="grid",
+            options=GridOptions(),
         )
     assert _tree_snapshot(root) == before
     assert not (root / "analysis").exists()
@@ -3148,6 +3160,8 @@ def _hold_analysis(root: str, entered, release) -> None:  # type: ignore[no-unty
         (_age_indicator(),),
         campaign="test",
         completeness_threshold=0.0,
+        method="grid",
+        options=GridOptions(),
     )
 
 
@@ -3168,7 +3182,12 @@ def test_analyze_serializes_concurrent_publications(
     second = context.Process(
         target=analyze,
         args=(root, (_age_indicator(),)),
-        kwargs={"campaign": "test", "completeness_threshold": 0.0},
+        kwargs={
+            "campaign": "test",
+            "completeness_threshold": 0.0,
+            "method": "grid",
+            "options": GridOptions(),
+        },
     )
     second.start()
     time.sleep(0.2)
@@ -3277,6 +3296,7 @@ def test_analyze_adapter_passes_requested_method_and_exposes_sensitivity(
         completeness_threshold=1.0,
         seed_role="replication",
         method="discrete_oat",
+        method_config=MethodConfig(None, DiscreteOATOptions()),
     )
     result = SimpleNamespace(
         outputs={
@@ -3332,8 +3352,7 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=999,
-        confidence_level=0.95,
+        method_config=MethodConfig(None, SobolOptions(999, 0.95)),
     )
     result = SimpleNamespace(
         outputs={
@@ -3362,7 +3381,7 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
         lambda *args, **kwargs: seen.update(kwargs) or result,
     )
     payload = analyze_from_meta_config(Path("meta.yml"))
-    assert seen["bootstrap_resamples"] == 999 and seen["confidence_level"] == 0.95
+    assert seen["options"] == SobolOptions(999, 0.95)
     assert "dispersion" not in payload["outputs"]
     assert payload["sensitivityMethod"] == "sobol"
     assert payload["outputs"]["sensitivity"] == str(root / "sobol-indices.parquet")
@@ -3424,7 +3443,7 @@ def test_analysis_publishes_level_tables(tmp_path: Path, method: str) -> None:
         root = _grid_with_factor(tmp_path)
     elif method == "sobol":
         root = _sobol_campaign(tmp_path)
-        kwargs.update(seed_role="factor", bootstrap_resamples=31, confidence_level=0.9)
+        kwargs.update(seed_role="factor", options=SobolOptions(31, 0.9))
     else:
         design = multiscramble_design(tmp_path / "ms-levels")
         build_plan(design)
@@ -3442,7 +3461,7 @@ def test_analysis_publishes_level_tables(tmp_path: Path, method: str) -> None:
                 ),
                 execution_evidence(design.context_hash),
             )
-        kwargs.update(seed_role="factor", confidence_level=design.confidence_level)
+        kwargs.update(seed_role="factor", options=design_options(design))
     result = _analyze(root, (_age_indicator(),), **kwargs)
     summary, shares = _published_level_tables(root, result)
     assert summary and {r["factor"] for r in summary} >= {"a"}
@@ -3472,15 +3491,13 @@ def test_morris_and_oat_publish_no_level_tables(tmp_path: Path, method: str) -> 
             (indicator,),
             completeness_threshold=1.0,
             method="canonical_morris",
-            bootstrap_resamples=design.bootstrap_resamples,
-            confidence_level=design.confidence_level,
-            convergence_checkpoints=design.convergence_checkpoints,
-            screening_top_k=design.screening_top_k,
+            options=design_options(design),
         )
     else:
         root = _discrete_oat_campaign(tmp_path)
         _analyze(
-            root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat"
+            root, (_age_indicator(),), completeness_threshold=1.0, method="discrete_oat",
+            options=DiscreteOATOptions(),
         )
     outputs = json.loads((root / "analysis-generation.json").read_text())["outputs"]
     assert "sensitivity" in outputs

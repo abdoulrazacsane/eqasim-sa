@@ -18,6 +18,7 @@ from eqasim_sa.adapters.project_file import (
     missing_file_message,
 )
 from eqasim_sa.core.analysis_outputs import analyze_payload
+from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.run import RunSpec, run_one
 from eqasim_sa.utils import platform
 
@@ -306,8 +307,12 @@ def dispatch(
             "manifest": None,
             "readme": None,
             "metaConfigs": {
-                method: None
-                for method in ("calibration", "grid", "discrete_oat", "sobol")
+                name: None
+                for name in (
+                    "calibration",
+                    # A scientific method has no starter.
+                    *(key for key, method in METHODS.items() if not method.scientific),
+                )
             },
             "restored": [],
             "kept": [],

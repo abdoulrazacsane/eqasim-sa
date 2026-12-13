@@ -29,85 +29,86 @@ def _installed_version() -> str:
     return version
 
 
-def engine_descriptor(
-    method: str,
-    *,
-    sample_size: int,
-    sample_seeds: Sequence[int],
-    levels: int | None = None,
-    selected_trajectories: int | None = None,
-) -> dict[str, object]:
-    """Describe the exact SALib sampling and analysis contract for a method."""
+def _descriptor_version(sample_size: int, sample_seeds: Sequence[int]) -> str:
+    """Check what a descriptor draws from; return the installed version of SALib."""
 
     version = _installed_version()
     if type(sample_size) is not int or sample_size <= 0:
         raise ValueError("SALib descriptor sample_size must be positive")
     if not sample_seeds or any(type(seed) is not int for seed in sample_seeds):
         raise ValueError("SALib descriptor sample_seeds must contain integers")
-    if method == "canonical_morris":
-        if (
-            len(sample_seeds) != 1
-            or type(levels) is not int
-            or type(selected_trajectories) is not int
-        ):
-            raise ValueError("canonical Morris descriptor options are incomplete")
-        return {
-            "analyzeApi": "SALib.analyze.morris.analyze",
-            "analyzeOptions": {
-                "conf_level": 0.95,
+    return version
+
+
+def morris_engine_descriptor(
+    *, sample_size: int, sample_seed: int, levels: int, selected_trajectories: int
+) -> dict[str, object]:
+    """Describe the exact SALib calls that sample and analyze a Morris screening."""
+
+    version = _descriptor_version(sample_size, (sample_seed,))
+    if type(levels) is not int or type(selected_trajectories) is not int:
+        raise ValueError("canonical Morris descriptor options are incomplete")
+    return {
+        "analyzeApi": "SALib.analyze.morris.analyze",
+        "analyzeOptions": {
+            "conf_level": 0.95,
+            "num_levels": levels,
+            "num_resamples": 2,
+            "print_to_console": False,
+            "scaled": False,
+            "seed": 0,
+        },
+        "estimator": "salib-morris-mu-mu-star-sigma-v1",
+        "library": "SALib",
+        "sampleApi": "SALib.sample.morris.sample",
+        "sampleCalls": [
+            {
+                "N": sample_size,
+                "local_optimization": True,
                 "num_levels": levels,
-                "num_resamples": 2,
-                "print_to_console": False,
-                "scaled": False,
-                "seed": 0,
-            },
-            "estimator": "salib-morris-mu-mu-star-sigma-v1",
-            "library": "SALib",
-            "sampleApi": "SALib.sample.morris.sample",
-            "sampleCalls": [
-                {
-                    "N": sample_size,
-                    "local_optimization": True,
-                    "num_levels": levels,
-                    "optimal_trajectories": selected_trajectories,
-                    "seed": sample_seeds[0] % 2**64,
-                }
-            ],
-            "seedMapping": "signed-int64-mod-2^64-v1",
-            "version": version,
-        }
-    if method == "multiscramble_sobol":
-        if levels is not None or selected_trajectories is not None:
-            raise ValueError("multi-scramble Sobol descriptor options are invalid")
-        return {
-            "analyzeApi": "SALib.analyze.sobol.analyze",
-            "analyzeOptions": {
-                "calc_second_order": False,
-                "conf_level": 0.95,
-                "keep_resamples": False,
-                "n_processors": None,
-                "num_resamples": 2,
-                "parallel": False,
-                "print_to_console": False,
-                "seed": 0,
-            },
-            "estimator": "symmetric-forward-reverse-salib-v1",
-            "library": "SALib",
-            "sampleApi": "SALib.sample.sobol.sample",
-            "sampleCalls": [
-                {
-                    "N": sample_size,
-                    "calc_second_order": True,
-                    "scramble": True,
-                    "seed": seed,
-                    "skip_values": 0,
-                }
-                for seed in sample_seeds
-            ],
-            "uncertainty": "independent-scrambles-student-t-v1",
-            "version": version,
-        }
-    raise ValueError(f"unsupported SALib method {method!r}")
+                "optimal_trajectories": selected_trajectories,
+                "seed": sample_seed % 2**64,
+            }
+        ],
+        "seedMapping": "signed-int64-mod-2^64-v1",
+        "version": version,
+    }
+
+
+def sobol_engine_descriptor(
+    *, sample_size: int, sample_seeds: Sequence[int]
+) -> dict[str, object]:
+    """Describe the exact SALib calls that sample and analyze independent scrambles."""
+
+    version = _descriptor_version(sample_size, sample_seeds)
+    return {
+        "analyzeApi": "SALib.analyze.sobol.analyze",
+        "analyzeOptions": {
+            "calc_second_order": False,
+            "conf_level": 0.95,
+            "keep_resamples": False,
+            "n_processors": None,
+            "num_resamples": 2,
+            "parallel": False,
+            "print_to_console": False,
+            "seed": 0,
+        },
+        "estimator": "symmetric-forward-reverse-salib-v1",
+        "library": "SALib",
+        "sampleApi": "SALib.sample.sobol.sample",
+        "sampleCalls": [
+            {
+                "N": sample_size,
+                "calc_second_order": True,
+                "scramble": True,
+                "seed": seed,
+                "skip_values": 0,
+            }
+            for seed in sample_seeds
+        ],
+        "uncertainty": "independent-scrambles-student-t-v1",
+        "version": version,
+    }
 
 
 def _problem(names: Sequence[str]) -> dict[str, object]:

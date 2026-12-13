@@ -5,24 +5,23 @@ from eqasim_sa.core.methods.common import DegenerateOutput, sobol_evaluations
 from eqasim_sa.core.methods.sobol import _sobol_estimates
 from eqasim_sa.core.sensitivity import (
     SALIB_VERSION,
-    engine_descriptor,
+    morris_engine_descriptor,
     morris_statistics,
     morris_unit_trajectories,
+    sobol_engine_descriptor,
     sobol_symmetric_indices,
     sobol_unit_positions,
 )
 
 
 def test_engine_descriptors_seal_public_salib_apis() -> None:
-    morris = engine_descriptor(
-        "canonical_morris",
+    morris = morris_engine_descriptor(
         sample_size=12,
-        sample_seeds=(-7,),
+        sample_seed=-7,
         levels=4,
         selected_trajectories=3,
     )
-    sobol = engine_descriptor(
-        "multiscramble_sobol",
+    sobol = sobol_engine_descriptor(
         sample_size=16,
         sample_seeds=(13, 17),
     )

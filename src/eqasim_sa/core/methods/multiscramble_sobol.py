@@ -6,7 +6,7 @@ import math
 import re
 import statistics
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -17,11 +17,19 @@ from eqasim_sa.core.context_identity import ExecutionContextIdentity
 from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.methods.common import (
     _json,
+    check_confidence_level,
+    check_options_type,
     design_id,
     validate_scientific_software_binding,
 )
 from eqasim_sa.core.methods.design import MultiScrambleSobolDesign
-from eqasim_sa.core.methods.method import Cost, MethodTables, Position, Sealed
+from eqasim_sa.core.methods.method import (
+    Cost,
+    MethodTables,
+    Position,
+    Sealed,
+    SettingError,
+)
 from eqasim_sa.core.methods.multiscramble_sobol_plan import (
     MAX_MULTISCRAMBLE_DESIGN_POSITIONS,
     MAX_MULTISCRAMBLE_TABLE_CELLS,
@@ -38,6 +46,66 @@ from eqasim_sa.core.methods.structured import (
     validate_structured_factor_supports,
     validate_structured_plan_metadata,
 )
+
+
+@dataclass(frozen=True)
+class MultiScrambleSobolOptions:
+    """The level of the intervals between scrambles. The plan seals it."""
+
+    confidence_level: float
+
+
+def experiment_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``base_sample_sizes`` and ``scramble_seeds``, two tuples."""
+
+    sizes, scrambles = values["base_sample_sizes"], values["scramble_seeds"]
+    if (
+        not isinstance(sizes, tuple)
+        or not sizes
+        or any(type(value) is not int or value < 2 or value & (value - 1) for value in sizes)
+        or tuple(sorted(set(sizes))) != sizes
+        or any(right != 2 * left for left, right in zip(sizes, sizes[1:]))
+    ):
+        raise SettingError(
+            "base_sample_sizes", "must be sorted powers of two at least 2, each doubling"
+        )
+    if (
+        not isinstance(scrambles, tuple)
+        or len(scrambles) < 4
+        or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in scrambles)
+        or len(set(scrambles)) != len(scrambles)
+    ):
+        raise SettingError(
+            "scramble_seeds", "must contain at least four unique uint64 integers"
+        )
+
+
+def option_limits(values: Mapping[str, object]) -> None:
+    """The limits of ``MultiScrambleSobolOptions``."""
+
+    check_confidence_level(values["confidence_level"])
+
+
+def design_limits(
+    base_sample_sizes: tuple[int, ...], scrambles: int, dimensions: int
+) -> None:
+    """The limits of the size of the design. ``dimensions`` includes the seed."""
+
+    positions = scrambles * base_sample_sizes[-1] * (2 * dimensions + 2)
+    if not 2 <= dimensions <= 10_600:
+        raise ValueError("multi-scramble Sobol requires 2 to 10600 factors including seed")
+    if positions > 2**63 - 1:
+        raise ValueError("multi-scramble Sobol S*N*(2D+2) must fit in signed int64")
+    if positions > MAX_MULTISCRAMBLE_DESIGN_POSITIONS:
+        raise ValueError(
+            "multi-scramble Sobol allocation exceeds the safe cap of "
+            f"{MAX_MULTISCRAMBLE_DESIGN_POSITIONS} design positions"
+        )
+    if positions * (dimensions + 5) > MAX_MULTISCRAMBLE_TABLE_CELLS:
+        raise ValueError(
+            "multi-scramble Sobol allocation exceeds the safe cap of "
+            f"{MAX_MULTISCRAMBLE_TABLE_CELLS} table cells"
+        )
 
 
 @dataclass(frozen=True)
@@ -85,18 +153,14 @@ class MultiScrambleSobol:
     requires_complete = True
     requires_indicator = True
     distinct_levels = True
+    distinct_runs = False
+    warns_capacity = True
     accepts_reordered_rows = True
     formula = "S*N(2D+2)"
 
     def validate_options(self, options) -> None:  # type: ignore[no-untyped-def]
-        if (
-            type(options.confidence_level) is not float
-            or not math.isfinite(options.confidence_level)
-            or not 0 < options.confidence_level < 1
-        ):
-            raise ValueError(
-                "multiscramble_sobol confidence_level must be a finite float in (0,1)"
-            )
+        check_options_type(self, options, MultiScrambleSobolOptions)
+        option_limits(vars(options))
 
     def check_factors(self, design: MultiScrambleSobolDesign) -> None:
         if "seed" in design.factors:
@@ -105,27 +169,10 @@ class MultiScrambleSobol:
             )
 
     def check_settings(self, design: MultiScrambleSobolDesign) -> None:
-        dimensions = len(design.factors) + 1
-        if not 2 <= dimensions <= 10_600:
-            raise ValueError("multi-scramble Sobol requires 2 to 10600 factors including seed")
-        sizes = design.base_sample_sizes
-        if (
-            not isinstance(sizes, tuple)
-            or not sizes
-            or any(type(value) is not int or value < 2 or value & (value - 1) for value in sizes)
-            or tuple(sorted(set(sizes))) != sizes
-            or any(right != 2 * left for left, right in zip(sizes, sizes[1:]))
-        ):
-            raise ValueError("base_sample_sizes must be sorted powers of two at least 2, each doubling")
-        if (
-            not isinstance(design.scramble_seeds, tuple)
-            or len(design.scramble_seeds) < 4
-            or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in design.scramble_seeds)
-            or len(set(design.scramble_seeds)) != len(design.scramble_seeds)
-        ):
-            raise ValueError("scramble_seeds must contain at least four unique uint64 integers")
-        if len(design.scramble_seeds) * sizes[-1] * (2 * dimensions + 2) > 2**63 - 1:
-            raise ValueError("multi-scramble Sobol S*N*(2D+2) must fit in signed int64")
+        experiment_limits(vars(design))
+        design_limits(
+            design.base_sample_sizes, len(design.scramble_seeds), len(design.factors) + 1
+        )
 
     def validate(self, design: MultiScrambleSobolDesign) -> tuple[str, ...]:
         names = tuple(sorted((*design.factors, "seed")))
@@ -142,12 +189,7 @@ class MultiScrambleSobol:
                 or not distribution["provenance"]
             ):
                 raise ValueError(f"distribution for factor {name!r} is invalid")
-        if (
-            type(design.confidence_level) is not float
-            or not math.isfinite(design.confidence_level)
-            or not 0 < design.confidence_level < 1
-        ):
-            raise ValueError("confidence_level must be a finite float in (0,1)")
+        option_limits(vars(design))
         validate_multiscramble_scientific_contract(
             design.scientific_contract,
             {**design.factors, "seed": list(design.seeds)},
@@ -261,7 +303,7 @@ def _sealed_definition(
     definition and the context hash."""
 
     from eqasim_sa.core.run import validate_model_document
-    from eqasim_sa.core.sensitivity import engine_descriptor
+    from eqasim_sa.core.sensitivity import sobol_engine_descriptor
 
     metadata = plan.schema.metadata or {}
     required = {
@@ -333,8 +375,7 @@ def _sealed_definition(
         or len(set(scramble_seeds)) != len(scramble_seeds)
         or design["mapping"] != "equal-width-v1"
         or design["numericalEngine"]
-        != engine_descriptor(
-            "multiscramble_sobol",
+        != sobol_engine_descriptor(
             sample_size=sizes[-1],
             sample_seeds=scramble_seeds,
         )
@@ -408,12 +449,8 @@ def _sealed_definition(
         design["scientificContract"]["charter"]["stopping"],
         len(sizes),
     )
+    # The supports of the contract are equal to these: it was just checked.
     validate_structured_factor_supports(structured, supports)
-    contract_supports = {
-        parameter["name"]: parameter["support"]
-        for parameter in design["scientificContract"]["parameters"]
-    }
-    validate_structured_factor_supports(structured, contract_supports)
     columns = tuple(name for name in names if name != "seed")
     expected_schema = pa.schema(
         [

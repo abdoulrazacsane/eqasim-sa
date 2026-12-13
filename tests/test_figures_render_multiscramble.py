@@ -13,7 +13,7 @@ from eqasim_sa.core.figures.render_multiscramble import (
     render_multiscramble_indices,
 )
 from tests.figures_helpers import StubAnalysis
-from tests.provenance_helpers import scientific_indicator
+from tests.provenance_helpers import design_options, scientific_indicator
 from tests.test_governed_reporting import _complete_multiscramble
 from tests.test_multiscramble_sobol_plan import multiscramble_design
 
@@ -184,7 +184,7 @@ def test_multiscramble_end_to_end(tmp_path):
         completeness_threshold=1.0,
         seed_role="factor",
         method="multiscramble_sobol",
-        confidence_level=design.confidence_level,
+        options=design_options(design),
     )
     analysis = load_published_analysis(design.campaign_root)
     for render in (

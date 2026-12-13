@@ -6,13 +6,21 @@ import pytest
 
 from eqasim_sa.core.analyze import analyze
 from eqasim_sa.core.figures.published import load_published_analysis
+from eqasim_sa.core.methods.grid import GridOptions
 from tests.test_analyze import _age_indicator
 from tests.test_governed_reporting import _grid_with_duplicate_positions
 
 
 def _published(tmp_path: Path) -> Path:
     root = _grid_with_duplicate_positions(tmp_path)
-    analyze(root, (_age_indicator(),), campaign="test", completeness_threshold=1.0)
+    analyze(
+        root,
+        (_age_indicator(),),
+        campaign="test",
+        completeness_threshold=1.0,
+        method="grid",
+        options=GridOptions(),
+    )
     return root
 
 

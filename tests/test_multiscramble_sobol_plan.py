@@ -20,7 +20,7 @@ from eqasim_sa.core.plan import (
     estimate_plan,
     load_run_specs,
 )
-from eqasim_sa.core.sensitivity import engine_descriptor, sobol_unit_positions
+from eqasim_sa.core.sensitivity import sobol_engine_descriptor, sobol_unit_positions
 from eqasim_sa.adapters.application import (
     _design,
     analyze_from_meta_config,
@@ -224,8 +224,7 @@ def test_multiscramble_plan_exact_salib_roles_identity_nesting_and_cardinality(
     ).hexdigest()[:32]
     assert by_role[role]["designId"] == expected_id
     assert sealed["baseSampleSizes"] == [2, 4]
-    assert sealed["numericalEngine"] == engine_descriptor(
-        "multiscramble_sobol",
+    assert sealed["numericalEngine"] == sobol_engine_descriptor(
         sample_size=design.base_sample_sizes[-1],
         sample_seeds=design.scramble_seeds,
     )
@@ -471,13 +470,16 @@ def test_multiscramble_meta_serializes_seed_as_scientific_factor(
 
     loaded = load_meta_config(meta)
     design = _design(loaded)
-    assert loaded.base_sample_sizes == (2, 4)
-    assert loaded.scramble_seeds == (16, 20, 21, 27)
+    experiment = loaded.method_config.experiment
+    assert experiment.base_sample_sizes == (2, 4)
+    assert experiment.scramble_seeds == (16, 20, 21, 27)
     assert design.scientific_contract["parameters"][-1]["name"] == "seed"
     result = plan_from_meta_config(meta)
     assert result.design_positions == 4 * 4 * (2 * 3 + 2)
     cells = result.design_positions * (3 + 5)
-    monkeypatch.setattr("eqasim_sa.adapters.meta_config.MAX_MULTISCRAMBLE_TABLE_CELLS", cells - 1)
+    monkeypatch.setattr(
+        "eqasim_sa.core.methods.multiscramble_sobol.MAX_MULTISCRAMBLE_TABLE_CELLS", cells - 1
+    )
     with pytest.raises(ValueError, match="table cells"):
         load_meta_config(meta)
 

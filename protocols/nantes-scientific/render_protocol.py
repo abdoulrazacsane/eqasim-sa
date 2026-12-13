@@ -22,7 +22,7 @@ from eqasim_sa.adapters.eqasim.source_fingerprint import (
 )
 from eqasim_sa.core.indicators import validate_outputs_declaration
 from eqasim_sa.core.run import validate_model_document
-from eqasim_sa.core.sensitivity import engine_descriptor, morris_unit_trajectories
+from eqasim_sa.core.sensitivity import morris_engine_descriptor, morris_unit_trajectories
 from eqasim_sa.core.software_identity import read_software_identity
 from eqasim_sa.utils import platform
 from eqasim_sa.utils.arrow import read_parquet
@@ -297,10 +297,9 @@ def _sealed_morris_plan(
         != FACTOR_SUPPORTS
     ):
         raise ValueError("plan candidate design is incompatible with the protocol")
-    if design.get("numericalEngine") != engine_descriptor(
-        "canonical_morris",
+    if design.get("numericalEngine") != morris_engine_descriptor(
         sample_size=candidate["candidateTrajectories"],
-        sample_seeds=(candidate["designSeed"],),
+        sample_seed=candidate["designSeed"],
         levels=candidate["levels"],
         selected_trajectories=design["trajectories"],
     ):

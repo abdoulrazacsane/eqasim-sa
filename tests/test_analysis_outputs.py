@@ -9,7 +9,8 @@ from eqasim_sa.core.analysis_outputs import (
     output_filename,
 )
 from eqasim_sa.core.analyze import AnalyzeResult, analyze
-from tests.provenance_helpers import scientific_indicator
+from eqasim_sa.core.methods.sobol import SobolOptions
+from tests.provenance_helpers import OPTIONS_TYPES, design_options, scientific_indicator
 from tests.test_analyze import (
     _age_indicator,
     _discrete_oat_campaign,
@@ -52,7 +53,12 @@ ROLES = set().union(*PUBLISHED_ROLES.values())
 
 
 def _analyze_complete_campaign(tmp_path: Path, method: str) -> tuple[Path, AnalyzeResult]:
-    options: dict = {"campaign": "test", "completeness_threshold": 1.0, "method": method}
+    options: dict = {
+        "campaign": "test",
+        "completeness_threshold": 1.0,
+        "method": method,
+        "options": OPTIONS_TYPES[method]() if method in {"grid", "discrete_oat"} else None,
+    }
     indicator = _age_indicator()
     if method == "grid":
         root = _grid_with_factor(tmp_path)
@@ -60,21 +66,16 @@ def _analyze_complete_campaign(tmp_path: Path, method: str) -> tuple[Path, Analy
         root = _discrete_oat_campaign(tmp_path)
     elif method == "sobol":
         root = _sobol_campaign(tmp_path)
-        options.update(seed_role="factor", bootstrap_resamples=7, confidence_level=0.9)
+        options.update(seed_role="factor", options=SobolOptions(7, 0.9))
     elif method == "canonical_morris":
         design, indicator = _completed_campaign(tmp_path)
         root = design.campaign_root
-        options.update(
-            bootstrap_resamples=design.bootstrap_resamples,
-            confidence_level=design.confidence_level,
-            convergence_checkpoints=design.convergence_checkpoints,
-            screening_top_k=design.screening_top_k,
-        )
+        options.update(options=design_options(design))
     else:
         design = multiscramble_design(tmp_path)
         _complete_multiscramble(design)
         root, indicator = design.campaign_root, scientific_indicator("age")
-        options.update(seed_role="factor", confidence_level=design.confidence_level)
+        options.update(seed_role="factor", options=design_options(design))
     return root, analyze(root, (indicator,), **options)
 
 

@@ -142,7 +142,7 @@ def _selected_trajectories(
 def _canonical_definition(
     design: CanonicalMorrisDesign, names: tuple[str, ...]
 ) -> tuple[dict, list[tuple[str, list[list[int]]]]]:
-    from eqasim_sa.core.sensitivity import engine_descriptor
+    from eqasim_sa.core.sensitivity import morris_engine_descriptor
 
     candidate_definition = {
         "designSeed": design.design_seed,
@@ -177,10 +177,9 @@ def _canonical_definition(
             {"name": name, "support": design.factors[name]} for name in names
         ],
         "inverseCdfMap": "discrete-uniform-generalized-inverse-v1",
-        "numericalEngine": engine_descriptor(
-            design.method,
+        "numericalEngine": morris_engine_descriptor(
             sample_size=design.candidate_trajectories,
-            sample_seeds=(design.design_seed,),
+            sample_seed=design.design_seed,
             levels=design.levels,
             selected_trajectories=design.trajectories,
         ),

@@ -14,6 +14,7 @@ import pytest
 
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
 from eqasim_sa.core.analyze import analyze
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.plan import (
     DiscreteOATDesign,
     GridDesign,
@@ -312,8 +313,7 @@ def test_installed_wheel_sobol_plan_fake_runs_and_analysis_end_to_end(
         completeness_threshold=1.0,
         seed_role="factor",
         method="sobol",
-        bootstrap_resamples=7,
-        confidence_level=0.9,
+        options=SobolOptions(bootstrap_resamples=7, confidence_level=0.9),
     )
     rows = pq.read_table(result.outputs["sensitivity"]).to_pylist()
     assert planned.design_positions == 48

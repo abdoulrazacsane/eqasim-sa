@@ -7,6 +7,22 @@ from typing import NamedTuple, Protocol
 import pyarrow as pa
 
 
+class SettingError(ValueError):
+    """A setting outside the limits of its method.
+
+    ``field`` is the name of the setting, in the design or in the options of the
+    analysis. A configuration puts its YAML path before it.
+    """
+
+    def __init__(self, field: str, reason: str) -> None:
+        super().__init__(field, reason)  # both: a worker process may send it back
+        self.field = field
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return f"{self.field} {self.reason}"
+
+
 class Position(NamedTuple):
     """One row of a plan."""
 
@@ -87,6 +103,11 @@ class Method(Protocol):
     ``check_settings``, and ``validate`` may be expensive. Analysis calls
     ``validate_options``, then ``open`` once the common code has checked the plan
     file, its structured factors and its method.
+
+    The limits of the settings are functions of the module of the method, because a
+    configuration checks them before any design exists: ``experiment_limits`` and
+    ``option_limits`` take the settings by name and raise ``SettingError``, and
+    ``design_limits`` holds those that depend on the factors.
     """
 
     name: str
@@ -98,13 +119,16 @@ class Method(Protocol):
     requires_complete: bool  # the completeness threshold must be 1.0
     requires_indicator: bool
     distinct_levels: bool  # every factor has two or more values, all different
+    distinct_runs: bool  # ``check`` refuses two positions that are the same run
+    warns_capacity: bool  # ``run`` says how many waves of workers the runs need
     # In ``load_run_specs``, which compares a published plan with the one of its
     # configuration. ``open`` may accept more.
     accepts_reordered_rows: bool
     formula: str
 
     def validate_options(self, options: object) -> None:
-        """Check the analysis settings, before the plan is read."""
+        """Check the analysis settings, an instance of the options of the method,
+        before the plan is read."""
 
     def check_factors(self, design) -> None:  # type: ignore[no-untyped-def]
         """Refuse factors in the words of the method, before the common checks.

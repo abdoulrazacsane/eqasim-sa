@@ -15,6 +15,16 @@ MAX_MULTISCRAMBLE_DESIGN_POSITIONS = MAX_PLAN_POSITIONS
 MAX_MULTISCRAMBLE_TABLE_CELLS = MAX_PLAN_CELLS
 
 
+def check_practical_tolerance(objective: str, tolerance: float | None) -> None:
+    """The tolerance of factor fixing is a share of the output variance."""
+
+    if objective == "ff" and tolerance is not None and tolerance > 1:
+        raise ValueError(
+            "multiscramble_sobol practical_tolerance must be a dimensionless "
+            "total-order variance-share tolerance in [0,1]"
+        )
+
+
 def validate_multiscramble_scientific_contract(
     contract: dict,
     factors: dict[str, list],
@@ -33,18 +43,14 @@ def validate_multiscramble_scientific_contract(
             "multi-scramble Sobol scientific_contract requires finite_seed_factor"
         )
     decision = contract["charter"]["decision"]
-    if decision["objective"] == "ff" and decision["practical_tolerance"] > 1:
-        raise ValueError(
-            "multi-scramble Sobol practical_tolerance must be a dimensionless "
-            "total-order variance-share tolerance in [0,1]"
-        )
+    check_practical_tolerance(decision["objective"], decision["practical_tolerance"])
 
 
 def _multiscramble_definition(
     design: MultiScrambleSobolDesign, names: tuple[str, ...]
 ) -> dict:
     # Not at the top: the registry of the methods must not load SALib.
-    from eqasim_sa.core.sensitivity import engine_descriptor
+    from eqasim_sa.core.sensitivity import sobol_engine_descriptor
 
     domains = {**design.factors, "seed": list(design.seeds)}
     definition = {
@@ -60,8 +66,7 @@ def _multiscramble_definition(
         ],
         "mapping": "equal-width-v1",
         "maximumBaseSampleSize": design.base_sample_sizes[-1],
-        "numericalEngine": engine_descriptor(
-            design.method,
+        "numericalEngine": sobol_engine_descriptor(
             sample_size=design.base_sample_sizes[-1],
             sample_seeds=design.scramble_seeds,
         ),

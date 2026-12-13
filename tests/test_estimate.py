@@ -9,7 +9,14 @@ import pyarrow.parquet as pq
 import pytest
 
 from eqasim_sa.adapters import estimate as estimate_service
+from eqasim_sa.adapters.method_config.common import MethodConfig
+from eqasim_sa.adapters.method_config.discrete_oat import DiscreteOATExperiment
+from eqasim_sa.adapters.method_config.grid import GridExperiment
+from eqasim_sa.adapters.method_config.sobol import SobolExperiment
 from eqasim_sa.core.ledger import RunRecord
+from eqasim_sa.core.methods.discrete_oat import DiscreteOATOptions
+from eqasim_sa.core.methods.grid import GridOptions
+from eqasim_sa.core.methods.sobol import SobolOptions
 from eqasim_sa.core.plan import (
     GridDesign,
     DiscreteOATDesign,
@@ -264,9 +271,7 @@ def test_application_estimate_passes_sobol_formula_inputs_and_unique_runs(
         calibration_meta_configs=(),
         outputs={},
         method="sobol",
-        trajectories=None,
-        design_seed=7,
-        base_sample_size=8,
+        method_config=MethodConfig(SobolExperiment(8, 7), SobolOptions(999, 0.95)),
     )
     monkeypatch.setattr(estimate_service, "load_meta_config", lambda path: target)
 
@@ -339,8 +344,11 @@ def campaign(
         calibration_meta_configs=(),
         outputs={},
         method=design.method,
-        trajectories=getattr(design, "trajectories", None),
-        design_seed=getattr(design, "design_seed", None),
+        method_config=(
+            MethodConfig(DiscreteOATExperiment(2, 7), DiscreteOATOptions())
+            if discrete_oat
+            else MethodConfig(GridExperiment(), GridOptions())
+        ),
     )
 
 

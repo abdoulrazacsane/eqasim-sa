@@ -5,6 +5,9 @@ import ``campaign_folder`` or ``analysis_outputs``, which need them, even throug
 ``run``, ``ledger`` or ``levels``. Nor may it import scipy or SALib, even through
 ``sensitivity``: the command line reads the names when it starts. A method imports
 what depends on them in its functions.
+
+``["grid"] in METHODS`` raises TypeError: check that a value read from a file is a
+string before looking it up.
 """
 
 from collections.abc import Mapping

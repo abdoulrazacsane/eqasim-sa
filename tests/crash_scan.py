@@ -47,6 +47,7 @@ from eqasim_sa.core.campaign_folder import (
     is_temporary,
 )
 from eqasim_sa.core.figures.plot import FIGURES_DIRECTORY, INDEX_NAME, plot_campaign
+from eqasim_sa.core.methods.grid import GridOptions
 from eqasim_sa.core.plan import GridDesign, build_plan, load_run_specs
 from eqasim_sa.core.run import RunSpec, compute_run_id, execute_run
 from eqasim_sa.ports.simulator import Artifact, Manifest, SimulationError
@@ -258,6 +259,8 @@ def publish_analysis(work: Path, indicators: tuple = (scientific_indicator("age"
         indicators,
         campaign=CAMPAIGN,
         completeness_threshold=1.0,
+        method="grid",
+        options=GridOptions(),
     )
 
 

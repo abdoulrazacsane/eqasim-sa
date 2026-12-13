@@ -1170,8 +1170,6 @@ def test_sobol_capacity_warning_is_exact_and_precedes_backend_submission(
         factors={"a": [1, 2]},
         seeds=(1, 2),
         context_descriptor={"version": "test"},
-        base_sample_size=4,
-        design_seed=7,
         software_identity=software_identity,
         eqasim_sa_sha256=software_identity.sha256,
     )
@@ -1253,8 +1251,6 @@ def test_sobol_capacity_warning_is_absent_when_work_fits_or_is_complete(
         seeds=(1, 2),
         context_hash="c" * 64,
         context_descriptor={},
-        base_sample_size=2,
-        design_seed=1,
         software_identity=software_identity,
     )
     monkeypatch.setattr(application, "load_meta_config", lambda path: meta)
@@ -1276,7 +1272,7 @@ def test_sobol_capacity_warning_io_failure_never_blocks_submission(
     monkeypatch.setattr(
         "builtins.print", lambda *args, **kwargs: (_ for _ in ()).throw(error)
     )
-    application._warn_sobol_capacity(24, 5, 5, backend, 2)
+    application._warn_capacity(24, 5, 5, backend, 2, "sobol")
 
 
 def test_execution_never_changes_plan(tmp_path: Path) -> None:

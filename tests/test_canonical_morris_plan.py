@@ -27,7 +27,7 @@ from eqasim_sa.core.methods.canonical_morris_plan import (
     _discrete_uniform_generalized_inverse_index,
 )
 from eqasim_sa.core.methods.common import MAX_BOOTSTRAP_RESAMPLES
-from eqasim_sa.core.sensitivity import engine_descriptor, morris_unit_trajectories
+from eqasim_sa.core.sensitivity import morris_engine_descriptor, morris_unit_trajectories
 from tests.test_charter import _scientific
 from tests.test_plan import base, meta_fixture
 from tests.provenance_helpers import (
@@ -253,10 +253,9 @@ def test_canonical_exact_delta_grid_mapping_cardinality_crn_and_metadata(
     assert metadata["delta"] == {"numerator": 2, "denominator": 3}
     assert metadata["p"] == 4
     assert metadata["inverseCdfMap"] == "discrete-uniform-generalized-inverse-v1"
-    assert metadata["numericalEngine"] == engine_descriptor(
-        "canonical_morris",
+    assert metadata["numericalEngine"] == morris_engine_descriptor(
         sample_size=design.candidate_trajectories,
-        sample_seeds=(design.design_seed,),
+        sample_seed=design.design_seed,
         levels=design.levels,
         selected_trajectories=design.trajectories,
     )
@@ -396,10 +395,9 @@ def test_canonical_salib_selection_and_trajectory_ids_are_deterministic(
         for index, matrix in enumerate(matrices)
     ]
     assert selected == expected
-    assert definition["numericalEngine"] == engine_descriptor(
-        "canonical_morris",
+    assert definition["numericalEngine"] == morris_engine_descriptor(
         sample_size=design.candidate_trajectories,
-        sample_seeds=(design.design_seed,),
+        sample_seed=design.design_seed,
         levels=design.levels,
         selected_trajectories=design.trajectories,
     )
@@ -550,8 +548,9 @@ def test_canonical_meta_contract_is_typed_sealed_and_reconstructed(tmp_path: Pat
     meta = canonical_meta(tmp_path)
     loaded = load_meta_config(meta)
     assert loaded.method == "canonical_morris"
-    assert loaded.levels == 4 and loaded.candidate_trajectories == 8
-    assert loaded.convergence_checkpoints == (2, 3)
+    experiment, options = loaded.method_config.experiment, loaded.method_config.options
+    assert experiment.levels == 4 and experiment.candidate_trajectories == 8
+    assert options.convergence_checkpoints == (2, 3)
     contract = serialize_scientific_contract(
         loaded.charter,
         loaded.factors,

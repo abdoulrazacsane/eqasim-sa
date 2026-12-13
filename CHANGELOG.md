@@ -71,6 +71,52 @@ In detail:
   wrong columns or a wrong number of rows as well as wrong trajectories is now
   always refused for its columns, then for its number of rows; it was refused for
   its trajectories. The messages do not change.
+- The settings of each method, their limits and their reading from a
+  configuration are now next to the method. The command line keeps its messages,
+  and the published analyses keep their identifiers. The internal Python modules,
+  which may change without notice, do change:
+  - `analyze` takes `method` and `options`, both required, instead of
+    `bootstrap_resamples`, `confidence_level`, `convergence_checkpoints` and
+    `screening_top_k`. `options` is the object of the method: `GridOptions`,
+    `DiscreteOATOptions`, `SobolOptions`, `CanonicalMorrisOptions` or
+    `MultiScrambleSobolOptions`. The object of another method is refused with
+    "`<method>` analysis requires `<class>`".
+  - `MetaConfig.method_config`, with `experiment` and `options`, replaces
+    `trajectories`, `levels`, `candidate_trajectories`, `design_seed`,
+    `base_sample_size`, `base_sample_sizes`, `scramble_seeds`,
+    `bootstrap_resamples`, `confidence_level`, `convergence_checkpoints` and
+    `screening_top_k`.
+  - `engine_descriptor` becomes `morris_engine_descriptor` and
+    `sobol_engine_descriptor`.
+  - A setting outside its limits raises `SettingError`, a `ValueError` with the
+    `field` and the `reason`.
+- A design or an analysis built directly in Python is now refused with the text
+  of the configuration, without the YAML path:
+  - `canonical_morris`: "trajectories must be an integer at least 2" (was
+    "canonical Morris trajectories must be at least 2");
+    "candidate_trajectories must be an integer strictly greater than trajectories
+    and at most 500" or "candidate_trajectories exceeds canonical candidate count
+    `<count>`" (was one message, with the smaller of the two limits);
+    "canonical_morris pilot replication seed count ..." and "canonical_morris
+    production replication seed count ..." (was "canonical Morris pilot seed
+    count ..." and "canonical Morris production seed count ...");
+  - `sobol`: "seeds requires at least two values for sobol" (was "Sobol seed
+    requires at least two distinct values"); "base_sample_size must be a power of
+    two greater than or equal to 2" (was two messages);
+  - `multiscramble_sobol`: "multi-scramble Sobol allocation exceeds ..." (was
+    "multiscramble_sobol allocation exceeds ..."); "multiscramble_sobol
+    practical_tolerance must be ..." (was "multi-scramble Sobol
+    practical_tolerance must be ..."), also when a plan is read;
+  - the options of an analysis, and those that a design seals:
+    `bootstrap_resamples`, `confidence_level`,
+    `convergence_checkpoints`, `screening_top_k` and "completeness_threshold must
+    equal 1.0" no longer start with the name of the method; the messages on
+    `convergence_checkpoints` and `screening_top_k` now end as in the
+    configuration, with "ending at trajectories" and "no greater than factor
+    count".
+- When a design built directly in Python has several mistakes, another one may be
+  reported first: the settings of a method are checked together, before the size
+  of the design. The command line reports the same one as before.
 
 ### Fixed
 
