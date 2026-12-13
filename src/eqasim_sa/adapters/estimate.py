@@ -29,6 +29,8 @@ def _estimate_state(
     looks at the state of the file.
     """
 
+    if target.plan_read:
+        raise RuntimeError("estimate requires a campaign that has not read its plan")
     target.require_plan()
     target_root = target.meta.campaign_root.resolve(strict=True)
     target_plan_state = None

@@ -10,7 +10,6 @@ import time
 import copy
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pyarrow as pa
@@ -25,6 +24,7 @@ from eqasim_sa.adapters.application import analyze_from_meta_config
 from eqasim_sa.adapters.fake.simulator import FakeSimulator
 from eqasim_sa.cli import dispatch
 from eqasim_sa.core.analyze import (
+    AnalyzeResult,
     _dispersion_table,
     analyze,
 )
@@ -32,7 +32,6 @@ from eqasim_sa.core.methods.registry import METHODS
 from eqasim_sa.core.methods.method import OpenedPlan
 from eqasim_sa.core.methods.multiscramble_sobol import _finite_population_variance, MultiScrambleSobolOptions
 from eqasim_sa.core.methods.sobol import (
-    _sobol_bootstrap,
     _sobol_estimates,
     _sobol_interval,
     _sobol_resamples,
@@ -317,6 +316,21 @@ def test_sobol_estimators_match_independent_additive_and_interaction_analytics(
     )
     assert first == pytest.approx(expected_first, abs=2e-4)
     assert total == pytest.approx(expected_total, abs=2e-4)
+
+
+def _sobol_bootstrap(
+    f_a, f_b, f_ab, f_ba, count: int, confidence: float, design: bytes, indicator: str
+):  # type: ignore[no-untyped-def]
+    """The intervals of S1 and ST, as ``_sobol_tables`` computes them."""
+
+    first, total, _, attempts = _sobol_resamples(
+        f_a, f_b, f_ab, f_ba, count, design, indicator
+    )
+    return (
+        _sobol_interval(first, confidence),
+        _sobol_interval(total, confidence),
+        attempts,
+    )
 
 
 def test_sobol_bootstrap_matches_paired_seeded_percentile_reference(
@@ -1224,12 +1238,18 @@ def test_multiscramble_uses_independent_estimates_student_t_and_diagnostics(
         (run_id, AGE, float(row["a"] + row["seed"] / 10 + row["a"] * row["seed"] / 20))
         for run_id, row in unique.items()
     ]
-    monkeypatch.setattr(
-        "eqasim_sa.core.methods.sobol._sobol_bootstrap",
-        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("bootstrap called")),
-    )
-    indices, by_scramble, convergence, diagnostics = _multiscramble_tables(
-        plan, rows, design.confidence_level
+    opened = _open_multiscramble(plan, design.confidence_level)
+
+    # Opening draws the scrambled samples again; the tables draw nothing: neither
+    # the bootstrap of ``sobol`` nor any other resample.
+    def refuse(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise AssertionError("bootstrap called")
+
+    monkeypatch.setattr("eqasim_sa.core.methods.sobol._sobol_resamples", refuse)
+    monkeypatch.setattr("numpy.random.default_rng", refuse)
+    outputs = opened.tables(rows).outputs
+    indices, by_scramble, convergence, diagnostics = (
+        outputs[role] for role in ("sensitivity", "byScramble", "convergence", "diagnostics")
     )
 
     assert len(by_scramble) == 2 * 4 * 2
@@ -3284,7 +3304,7 @@ def test_analyze_adapter_passes_requested_method_and_exposes_sensitivity(
         campaign_root=root,
         method="discrete_oat",
     )
-    result = SimpleNamespace(
+    result = AnalyzeResult(
         outputs={
             "indicators": root / "indicators.parquet",
             "dispersion": root / "replication-dispersion.parquet",
@@ -3333,7 +3353,7 @@ def test_analyze_adapter_passes_sobol_bootstrap_contract(
         campaign_root=root,
         method="sobol",
     )
-    result = SimpleNamespace(
+    result = AnalyzeResult(
         outputs={
             "indicators": root / "indicators.parquet",
             "sensitivity": root / "sobol-indices.parquet",

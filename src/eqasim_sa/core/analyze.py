@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 import pyarrow as pa
-from scipy.stats import t as student_t
 
 from eqasim_sa.core.analysis_publication import (
     AnalysisPublication,
@@ -229,112 +228,111 @@ def _analyze_campaign(
                 f"{completion_rate:.17g} is below threshold {completeness_threshold:.17g}: "
                 f"missing={len(missing_ids)}, failed={len(failed_ids)}"
             )
-        try:
-            rows = []
-            for run_id in sorted(completed_ids):
-                artifacts = run_capture.artifacts[run_id]
-                for indicator in indicators:
-                    try:
-                        value = indicator.compute(artifacts)
-                    except Exception as error:
-                        raise ValueError(
-                            f"run {run_id}, indicator {indicator.name!r}: {error}"
-                        ) from error
-                    if type(value) is not float or not math.isfinite(value):
-                        raise ValueError(
-                            f"run {run_id}, indicator {indicator.name!r}: must return a finite float"
-                        )
-                    rows.append((run_id, indicator.name, value))
-            schema = pa.schema(
-                [
-                    ("runId", pa.string()),
-                    ("indicator", pa.string()),
-                    ("value", pa.float64()),
-                ]
-            )
-            table = pa.Table.from_arrays(
-                [
-                    pa.array((row[index] for row in rows), type=field.type)
-                    for index, field in enumerate(schema)
-                ],
-                schema=schema,
-            )
-            outputs = {
-                "indicators": table,
-                "outputSummary": _output_summary_table(
-                    plan_table,
-                    rows,
-                    tuple(indicator.name for indicator in indicators),
-                ),
-            }
-            if seed_role == "replication":
-                outputs["dispersion"] = _dispersion_table(plan_capture.path, rows)
-            inference_status = None
-            scientific_contract = sealed_scientific_contract
-            sensitivity_table = None
-            convergence_table = None
-            if not descriptive_only:
-                tables = opened.tables(rows)
-                outputs.update(tables.outputs)
-                sensitivity_table = tables.sensitivity
-                convergence_table = tables.convergence
-                if opened.pilot:
-                    inference_status = "pilot_only"
-            complete = (
-                len(completed_ids) == len(expected_ids)
-                and not missing_ids
-                and not failed_ids
-            )
-            if not complete:
-                inference_status = "incomplete_noninferential"
-            elif descriptive_only:
-                inference_status = "descriptive_noninferential"
-            elif scientific_contract is None:
-                inference_status = "demonstration_noninferential"
-            criterion_reports = []
-            converged = False
-            if scientific_contract is not None and not descriptive_only:
-                evidence_table, converged, criterion_reports = _convergence_evidence_table(
-                    method,
-                    scientific_contract["charter"],
-                    convergence_table,
-                    {
-                        parameter["name"]
-                        for parameter in scientific_contract["parameters"]
-                        if parameter["name"] != "seed"
-                        or scientific_contract["charter"]["stochastic"]["target"]
-                        != "finite_seed_factor"
-                    },
-                )
-                outputs["convergenceEvidence"] = evidence_table
-                if inference_status != "pilot_only":
-                    inference_status = "conditional" if converged else "unstable"
-            def build_governed_report(
-                records: Mapping[str, Mapping[str, object]],
-            ) -> Mapping[str, object]:
-                return _governed_report(
-                    method=method,
-                    inference_status=inference_status,
-                    completion_rate=completion_rate,
-                    expected=len(expected_ids),
-                    completed=len(completed_ids),
-                    missing=len(missing_ids),
-                    failed=len(failed_ids),
-                    output_records=records,
-                    scientific_contract=scientific_contract,
-                    sensitivity_table=sensitivity_table,
-                    converged=converged,
-                    criterion_reports=criterion_reports,
-                )
-
-            def guard_indicators() -> None:
-                if tuple(_current_indicator_identities(indicators)) != indicator_identities:
-                    raise RuntimeError("indicator implementation changed during analysis")
-
-            guard_indicators()
-            published = publication.publish(
-                outputs,
+        rows = []
+        for run_id in sorted(completed_ids):
+            artifacts = run_capture.artifacts[run_id]
+            for indicator in indicators:
+                try:
+                    value = indicator.compute(artifacts)
+                except Exception as error:
+                    raise ValueError(
+                        f"run {run_id}, indicator {indicator.name!r}: {error}"
+                    ) from error
+                if type(value) is not float or not math.isfinite(value):
+                    raise ValueError(
+                        f"run {run_id}, indicator {indicator.name!r}: must return a finite float"
+                    )
+                rows.append((run_id, indicator.name, value))
+        schema = pa.schema(
+            [
+                ("runId", pa.string()),
+                ("indicator", pa.string()),
+                ("value", pa.float64()),
+            ]
+        )
+        table = pa.Table.from_arrays(
+            [
+                pa.array((row[index] for row in rows), type=field.type)
+                for index, field in enumerate(schema)
+            ],
+            schema=schema,
+        )
+        outputs = {
+            "indicators": table,
+            "outputSummary": _output_summary_table(
+                plan_table,
+                rows,
+                tuple(indicator.name for indicator in indicators),
+            ),
+        }
+        if seed_role == "replication":
+            outputs["dispersion"] = _dispersion_table(plan_capture.path, rows)
+        inference_status = None
+        scientific_contract = sealed_scientific_contract
+        sensitivity_table = None
+        convergence_table = None
+        if not descriptive_only:
+            tables = opened.tables(rows)
+            outputs.update(tables.outputs)
+            sensitivity_table = tables.sensitivity
+            convergence_table = tables.convergence
+            if opened.pilot:
+                inference_status = "pilot_only"
+        complete = (
+            len(completed_ids) == len(expected_ids)
+            and not missing_ids
+            and not failed_ids
+        )
+        if not complete:
+            inference_status = "incomplete_noninferential"
+        elif descriptive_only:
+            inference_status = "descriptive_noninferential"
+        elif scientific_contract is None:
+            inference_status = "demonstration_noninferential"
+        criterion_reports = []
+        converged = False
+        if scientific_contract is not None and not descriptive_only:
+            evidence_table, converged, criterion_reports = _convergence_evidence_table(
+                method,
+                scientific_contract["charter"],
+                convergence_table,
                 {
+                    parameter["name"]
+                    for parameter in scientific_contract["parameters"]
+                    if parameter["name"] != "seed"
+                    or scientific_contract["charter"]["stochastic"]["target"]
+                    != "finite_seed_factor"
+                },
+            )
+            outputs["convergenceEvidence"] = evidence_table
+            if inference_status != "pilot_only":
+                inference_status = "conditional" if converged else "unstable"
+        def build_governed_report(
+            records: Mapping[str, Mapping[str, object]],
+        ) -> Mapping[str, object]:
+            return _governed_report(
+                method=method,
+                inference_status=inference_status,
+                completion_rate=completion_rate,
+                expected=len(expected_ids),
+                completed=len(completed_ids),
+                missing=len(missing_ids),
+                failed=len(failed_ids),
+                output_records=records,
+                scientific_contract=scientific_contract,
+                sensitivity_table=sensitivity_table,
+                converged=converged,
+                criterion_reports=criterion_reports,
+            )
+
+        def guard_indicators() -> None:
+            if tuple(_current_indicator_identities(indicators)) != indicator_identities:
+                raise RuntimeError("indicator implementation changed during analysis")
+
+        guard_indicators()
+        published = publication.publish(
+            outputs,
+            {
                 "sensitivityMethod": method if "sensitivity" in outputs else None,
                 "completionRate": completion_rate,
                 "expected": len(expected_ids),
@@ -342,45 +340,43 @@ def _analyze_campaign(
                 "missing": len(missing_ids),
                 "failed": len(failed_ids),
                 "inferenceStatus": inference_status,
-                },
-                governed_report=build_governed_report,
-                meta_config_sha256=meta_config_sha256,
-                # One document for every method: a setting it does not have is null.
-                analysis_options={
-                    "campaign": campaign,
-                    "completenessThreshold": completeness_threshold,
-                    "seedRole": seed_role,
-                    "method": method,
-                    "bootstrapResamples": settings.get("bootstrap_resamples"),
-                    "confidenceLevel": settings.get("confidence_level"),
-                    "convergenceCheckpoints": (
-                        None if checkpoints is None else list(checkpoints)
-                    ),
-                    "screeningTopK": settings.get("screening_top_k"),
-                    "descriptiveOnly": descriptive_only,
-                },
-                numerical_engine=opened.numerical_engine,
-                plan=plan_capture,
-                runs=run_capture,
-                indicator_identities=indicator_identities,
-                software_identity=analysis_software,
-                indicator_guard=guard_indicators,
-            )
-            return AnalyzeResult(
-                outputs=published.paths,
-                sensitivity_method=method if "sensitivity" in outputs else None,
-                runs=len(completed_ids),
-                indicators=len(indicators),
-                values=len(rows),
-                completion_rate=completion_rate,
-                expected=len(expected_ids),
-                completed=len(completed_ids),
-                missing=len(missing_ids),
-                failed=len(failed_ids),
-                inference_status=inference_status,
-            )
-        except BaseException:
-            raise
+            },
+            governed_report=build_governed_report,
+            meta_config_sha256=meta_config_sha256,
+            # One document for every method: a setting it does not have is null.
+            analysis_options={
+                "campaign": campaign,
+                "completenessThreshold": completeness_threshold,
+                "seedRole": seed_role,
+                "method": method,
+                "bootstrapResamples": settings.get("bootstrap_resamples"),
+                "confidenceLevel": settings.get("confidence_level"),
+                "convergenceCheckpoints": (
+                    None if checkpoints is None else list(checkpoints)
+                ),
+                "screeningTopK": settings.get("screening_top_k"),
+                "descriptiveOnly": descriptive_only,
+            },
+            numerical_engine=opened.numerical_engine,
+            plan=plan_capture,
+            runs=run_capture,
+            indicator_identities=indicator_identities,
+            software_identity=analysis_software,
+            indicator_guard=guard_indicators,
+        )
+        return AnalyzeResult(
+            outputs=published.paths,
+            sensitivity_method=method if "sensitivity" in outputs else None,
+            runs=len(completed_ids),
+            indicators=len(indicators),
+            values=len(rows),
+            completion_rate=completion_rate,
+            expected=len(expected_ids),
+            completed=len(completed_ids),
+            missing=len(missing_ids),
+            failed=len(failed_ids),
+            inference_status=inference_status,
+        )
 
 
 def _current_indicator_identities(
@@ -453,6 +449,9 @@ def _failure_ids(campaign_root: Path, incomplete: set[str]) -> set[str]:
 
 
 def _dispersion_table(plan: Path, rows: list[tuple[str, str, float]]) -> pa.Table:
+    # Not at the top: the command line must not load scipy when it starts.
+    from scipy.stats import t as student_t
+
     table = read_parquet(plan)
     fixed = {"designId", "method", "role", "runId", "seed", "contextHash"}
     parameters = tuple(sorted(set(table.column_names) - fixed))

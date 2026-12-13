@@ -314,7 +314,7 @@ def analyze_from_meta_config(path: Path, descriptive_only: bool = False) -> dict
         missing=result.missing,
         failed=result.failed,
         sensitivityMethod=result.sensitivity_method,
-        inferenceStatus=getattr(result, "inference_status", None),
+        inferenceStatus=result.inference_status,
         analyses=counts,
         warnings=list(warnings),
     )

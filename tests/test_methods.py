@@ -501,6 +501,20 @@ def test_the_registry_loads_neither_its_users_nor_the_numerical_libraries() -> N
     assert result.stdout.strip() == "[]"
 
 
+def test_the_command_line_starts_without_the_numerical_libraries() -> None:
+    """``analyze`` and ``plot`` load them when they need them."""
+
+    unwanted = ["scipy", "SALib", "matplotlib"]
+    code = (
+        "import sys, eqasim_sa.cli, eqasim_sa.adapters.application\n"
+        f"print([name for name in {unwanted} if name in sys.modules])"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "[]"
+
+
 COSTS = {
     "grid": Cost({"R": 2, "L": {"a": 2, "b": 3}}, 12),
     "discrete_oat": Cost({"D": 2, "T": 3, "R": 2}, 18),

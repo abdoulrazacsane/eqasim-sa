@@ -106,6 +106,12 @@ class PlannedCampaign:
 
         return self._specs
 
+    @property
+    def plan_read(self) -> bool:
+        """Whether ``specs`` has read the sealed plan, which it will not read again."""
+
+        return "_specs" in self.__dict__
+
     def pending(self) -> tuple[RunSpec, ...]:
         """The runs that remain to be executed."""
 

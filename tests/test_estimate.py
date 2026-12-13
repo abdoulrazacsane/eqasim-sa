@@ -171,6 +171,23 @@ def test_estimate_without_completed_run_says_which_campaign_to_run(
     assert str(caught.value) == message
 
 
+def test_estimate_refuses_a_campaign_that_has_read_its_plan(tmp_path: Path) -> None:
+    """It would not read the plan again between its two looks at the file."""
+
+    meta = campaign(tmp_path / "target")
+    fresh = planned_campaign.PlannedCampaign(meta, Path("target.yml"))
+    payload, _ = estimate_service._estimate_state(fresh, ())
+    assert fresh.plan_read
+
+    with pytest.raises(RuntimeError) as caught:
+        estimate_service._estimate_state(fresh, ())
+    assert str(caught.value) == (
+        "estimate requires a campaign that has not read its plan"
+    )
+    again = planned_campaign.PlannedCampaign(meta, Path("target.yml"))
+    assert estimate_service._estimate_state(again, ())[0] == payload
+
+
 def test_estimate_plan_exposes_and_validates_sobol_formula() -> None:
     payload = estimate_plan(
         12, ("a", "a", "b"), 7, ((1.0, 3, 5),), 1, "sobol", {"D": 2, "N": 2}

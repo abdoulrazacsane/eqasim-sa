@@ -325,19 +325,6 @@ def _sobol_interval(values: np.ndarray, confidence: float) -> np.ndarray:
     return np.quantile(values, (alpha / 2, 1 - alpha / 2), axis=0)
 
 
-def _sobol_bootstrap(
-    f_a, f_b, f_ab, f_ba, count: int, confidence: float, design: bytes, indicator: str
-):  # type: ignore[no-untyped-def]
-    first, total, _, attempts = _sobol_resamples(
-        f_a, f_b, f_ab, f_ba, count, design, indicator
-    )
-    return (
-        _sobol_interval(first, confidence),
-        _sobol_interval(total, confidence),
-        attempts,
-    )
-
-
 def _sobol_second_order_admitted(
     dimensions: int, base_sample_size: int, bootstrap_resamples: int
 ) -> bool:
